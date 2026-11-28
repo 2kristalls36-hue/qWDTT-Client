@@ -1,6 +1,7 @@
 package com.wdtt.client.ui.festive
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -85,9 +86,39 @@ internal var festiveDateOverride: LocalDate? = null
 fun rememberFestive(level: PowerLevel, travelling: State<Boolean>): FestiveState {
     val context = LocalContext.current
     var today by remember { mutableStateOf(festiveDateOverride ?: LocalDate.now()) }
+    // The decoration comes and goes without restarting the app. The date is read again
+    // whenever the app is shown, at least once a minute while it is on the screen (a
+    // single wait until midnight stands still while the phone sleeps and would end hours
+    // late), and when the date, the time or the time zone is changed.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) today = festiveDateOverride ?: LocalDate.now()
+        }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                today = festiveDateOverride ?: LocalDate.now()
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_DATE_CHANGED)
+            addAction(android.content.Intent.ACTION_TIME_CHANGED)
+            addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        val registered = runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.isSuccess
+        onDispose { if (registered) runCatching { context.unregisterReceiver(receiver) } }
+    }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(FestiveCalendar.msToMidnight(LocalDateTime.now()) + 500L)
+            delay(minOf(FestiveCalendar.msToMidnight(LocalDateTime.now()) + 500L, 60_000L))
             today = festiveDateOverride ?: LocalDate.now()
         }
     }

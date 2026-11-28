@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.security.MessageDigest
 
@@ -27,6 +29,16 @@ object AppUpdate {
     const val REPO = "2kristalls36-hue/qWDTT-Client"
     private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases"
+
+    /**
+     * Local entrance the Go client opens into the RAW tunnel for GitHub releases only
+     * (go_client/release_proxy.go). The app is left out of its own VPN, so without it
+     * the check goes directly and fails on networks with whitelists.
+     */
+    const val TUNNEL_PROXY = "127.0.0.1:9124"
+
+    /** The client reported that the entrance is open. */
+    @Volatile var tunnelReady: Boolean = false
 
     data class Release(
         val version: String,
@@ -135,8 +147,9 @@ object AppUpdate {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, release.apkName)
-        val conn = open(release.apkUrl)
+        var conn: HttpURLConnection? = null
         try {
+            conn = connect(release.apkUrl)
             val total = conn.contentLengthLong
             val digest = MessageDigest.getInstance("SHA-256")
             conn.inputStream.use { input ->
@@ -180,7 +193,7 @@ object AppUpdate {
             RawLog.add("[UPDATE] download failed: ${e.javaClass.simpleName}: ${e.message}")
             emit(Download.Error("Не удалось скачать обновление."))
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
     }.flowOn(Dispatchers.IO)
 
@@ -203,8 +216,37 @@ object AppUpdate {
         )
     }
 
-    private fun open(url: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
+    /** Through the running tunnel first, then directly; without the tunnel — directly. */
+    internal fun routes(tunnelUp: Boolean = tunnelReady && com.wdtt.client.TunnelManager.running.value): List<Proxy> {
+        if (!tunnelUp) return listOf(Proxy.NO_PROXY)
+        val (host, port) = TUNNEL_PROXY.split(':').let { it[0] to it[1].toInt() }
+        return listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port)), Proxy.NO_PROXY)
+    }
+
+    /** [url] opened by the first route that answers with 2xx. */
+    private fun connect(url: String): HttpURLConnection {
+        var last: Exception? = null
+        for (route in routes()) {
+            val way = if (route == Proxy.NO_PROXY) "directly" else "through the tunnel"
+            val conn = open(url, route)
+            try {
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    if (route != Proxy.NO_PROXY) RawLog.add("[UPDATE] ${URL(url).host} $way")
+                    return conn
+                }
+                last = IllegalStateException("HTTP $code")
+            } catch (e: Exception) {
+                last = e
+            }
+            conn.disconnect()
+            RawLog.add("[UPDATE] ${URL(url).host} $way: ${last?.javaClass?.simpleName}: ${last?.message}")
+        }
+        throw last ?: IllegalStateException("no route")
+    }
+
+    private fun open(url: String, route: Proxy): HttpURLConnection =
+        (URL(url).openConnection(route) as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 20_000
             instanceFollowRedirects = true
@@ -213,10 +255,8 @@ object AppUpdate {
         }
 
     private fun get(url: String): String {
-        val conn = open(url)
+        val conn = connect(url)
         try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()

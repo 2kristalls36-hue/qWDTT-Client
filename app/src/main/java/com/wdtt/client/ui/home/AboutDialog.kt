@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,7 +76,7 @@ internal object AboutLinks {
  * licence. It comes in with a short rise and goes with a tap beside it or «Назад».
  */
 @Composable
-fun AboutDialog(onDismiss: () -> Unit) {
+fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -158,6 +159,14 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         .clip(RoundedCornerShape(20.dp))
                         .background(scheme.surfaceVariant),
                 ) {
+                    if (onWhatsNew != null) {
+                        // Inside the app: no «opens outside» mark.
+                        AboutLink(Icons.Outlined.NewReleases, "Что нового", "Изменения в версии ${BuildConfig.VERSION_NAME}", external = false) {
+                            haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                            onWhatsNew()
+                        }
+                        AboutDivider()
+                    }
                     AboutLink(Icons.Outlined.Code, "Исходный код", "github.com/2kristalls36-hue/qWDTT-Client") { open(AboutLinks.SOURCE) }
                     AboutDivider()
                     AboutLink(Icons.Outlined.Handshake, "Основано на qWDTT", "github.com/SpaceNeuroX/proxy-turn-vk-android") { open(AboutLinks.QWDTT) }
@@ -175,12 +184,12 @@ fun AboutDialog(onDismiss: () -> Unit) {
 
 /** One link: its sign in a round plate, what it is, where it leads, the «opens outside» mark. */
 @Composable
-private fun AboutLink(icon: ImageVector, title: String, address: String, onClick: () -> Unit) {
+private fun AboutLink(icon: ImageVector, title: String, address: String, external: Boolean = true, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Открыть ссылку", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = if (external) "Открыть ссылку" else "Открыть", onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -204,12 +213,14 @@ private fun AboutLink(icon: ImageVector, title: String, address: String, onClick
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            Icons.AutoMirrored.Outlined.OpenInNew,
-            contentDescription = null,
-            tint = scheme.outline,
-            modifier = Modifier.size(18.dp),
-        )
+        if (external) {
+            Icon(
+                Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                tint = scheme.outline,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

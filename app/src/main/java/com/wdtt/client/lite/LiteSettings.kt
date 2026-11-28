@@ -40,6 +40,7 @@ class LiteSettings(context: Context) {
         private val MAGNET = booleanPreferencesKey("magnet")
         private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
+        private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         /** Set whenever the glass is turned on. */
         const val DEFAULT_GLASS_TRANSPARENCY = 0.9f
         const val DEFAULT_WARN_DAYS = 3
@@ -79,6 +80,10 @@ class LiteSettings(context: Context) {
     /** Vibration on presses, switches and results; on by default. */
     val haptics: Flow<Boolean> = store.data.map { it[HAPTICS] ?: true }
     suspend fun saveHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
+
+    /** The version «Что нового» was last shown for (or the app first started with). */
+    suspend fun whatsNewSeen(): String? = store.data.first()[WHATS_NEW_SEEN]
+    suspend fun saveWhatsNewSeen(version: String) = store.edit { it[WHATS_NEW_SEEN] = version }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

@@ -264,8 +264,29 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
         )
     }
 
+    // «Что нового»: the parts of this version's description, shown once after an update
+    // (not over the crash report) and from «О приложении».
+    val releaseSections = remember {
+        com.wdtt.client.lite.WhatsNew.notes(context)?.let(com.wdtt.client.lite.ReleaseNotes::sections).orEmpty()
+    }
+    var whatsNewOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val lite = com.wdtt.client.lite.LiteSettings(context)
+        val current = com.wdtt.client.BuildConfig.VERSION_NAME
+        val seen = lite.whatsNewSeen()
+        val due = com.wdtt.client.lite.WhatsNew.due(seen, current, com.wdtt.client.lite.WhatsNew.wasUpdated(context))
+        if (seen != current) lite.saveWhatsNewSeen(current)
+        if (due && releaseSections.isNotEmpty()) {
+            kotlinx.coroutines.delay(600)
+            whatsNewOpen = true
+        }
+    }
+
     // A long press on the logo: about the app. The journal is in the settings.
-    if (aboutOpen) AboutDialog(onDismiss = { aboutOpen = false })
+    if (aboutOpen) AboutDialog(
+        onDismiss = { aboutOpen = false },
+        onWhatsNew = if (releaseSections.isEmpty()) null else ({ aboutOpen = false; whatsNewOpen = true }),
+    )
 
 
     // The app crashed last time: show what happened so it can be sent to the developer.
@@ -291,6 +312,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             )
         }
+    }
+
+    if (whatsNewOpen && crash == null) {
+        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, onDismiss = { whatsNewOpen = false })
     }
 
     if (sheetOpen && profile != null) {

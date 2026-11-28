@@ -10,6 +10,8 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.lite.RawLog
 import com.wdtt.client.ui.home.LogsSheet
+import com.wdtt.client.ui.home.WhatsNewSheet
+import com.wdtt.client.lite.ReleaseNotes
 import com.wdtt.client.ui.profiles.ProfileSheet
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Rule
@@ -71,4 +73,25 @@ class SheetScreenshots {
         compose.mainClock.advanceTimeBy(2000)
         captureScreenRoboImage("build/outputs/roborazzi/sheet_logs.png")
     }
+
+    /** «Что нового» with the description of 1.2.0. */
+    private fun whatsNew(theme: String) {
+        val dir = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "docs/releases") }.first { it.isDirectory }
+        val sections = ReleaseNotes.sections(java.io.File(dir, "v1.2.0.md").readText())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme(theme) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    WhatsNewSheet("1.2.0", sections, onDismiss = {})
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2000)
+        captureScreenRoboImage("build/outputs/roborazzi/sheet_whats_new_$theme.png")
+    }
+
+    @Test fun whatsNewLight() = whatsNew("light")
+
+    @Test fun whatsNewDark() = whatsNew("dark")
 }

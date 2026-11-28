@@ -39,9 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import com.wdtt.client.ui.festive.SleighTrain
+import com.wdtt.client.ui.festive.drawSleighTab
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
+import com.wdtt.client.ui.festive.frost
+import com.wdtt.client.ui.festive.snowCap
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -80,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
@@ -390,6 +395,11 @@ fun ArdttNavigationBar(
     val committedNow by rememberUpdatedState(committedIndex)
     val glassBar = LocalGlassBackdrop.current != null && LiquidGlass.supported
     val glassNow by rememberUpdatedState(glassBar)
+    // New Year, in the glass bar only: the tabs are Santa's train (see SleighTrain).
+    val festiveNow = com.wdtt.client.ui.festive.LocalFestive.current
+    val sleigh = if (festiveNow.active && glassBar && count == SleighTrain.count) {
+        com.wdtt.client.ui.festive.rememberSleighMotion(festiveNow) { selPos.value }
+    } else null
     // Where the finger took the droplet. A drag moves it by the finger's travel from there,
     // so taking it off-centre does not make it (and the screens with it) jump to the finger.
     val grab = remember { NavGrab() }
@@ -538,6 +548,7 @@ fun ArdttNavigationBar(
                         else if (index == tintIndex) 1f else 0f,
                     selectedColor = selectedColor,
                     unselectedColor = unselectedColor,
+                    sleigh = sleigh,
                     onSelect = {
                         navTabPendingRoute(selectedRoute, item.route)?.let { pendingRoute = it }
                         selectTab.value(item.route)
@@ -558,6 +569,7 @@ fun ArdttNavigationBar(
             dark = dark,
             blur = backdrop.frost(),
             modifier = outer
+                .snowCap(barRadius, seed = 1)
                 .shadow(18.dp, barShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .height(ArdttSize.NavTrack)
                 .then(grabWatch)
@@ -579,6 +591,7 @@ fun ArdttNavigationBar(
                 Box(
                     Modifier
                         .matchParentSize()
+                        .frost(seed = 2, strength = 0.8f)
                         .onGloballyPositioned { panelGlass.origin = it.positionInRoot() }
                         .drawWithContent {
                             val offset = panelGlass.origin - backdrop.origin
@@ -598,6 +611,16 @@ fun ArdttNavigationBar(
                             drawContent()
                         },
                 ) {
+                    // New Year: snow inside the glass, stirred by the droplet and a shake; Santa's
+                    // train rides on the drift along its bottom.
+                    val groundOf: ((Float, Float) -> Float)? = if (sleigh != null) {
+                        val padX = with(densityNow) { NavBarDefaults.TrackPadding.toPx() }
+                        val padY = with(densityNow) { ArdttSpacing.Tiny.toPx() }
+                        val tallest = with(densityNow) { SleighTrain.height.toPx() }
+                        val at: (Float, Float) -> Float = { w, h -> SleighTrain.groundIn(w, h, padX, padY, tallest) }
+                        at
+                    } else null
+                    com.wdtt.client.ui.festive.SnowGlobe({ selPos.value }, count, barRadius / ArdttSize.NavTrack, Modifier.matchParentSize(), groundOf)
                     tabs()
                 }
                 val trackH = ArdttSize.NavTrack
@@ -639,6 +662,9 @@ fun ArdttNavigationBar(
                         blur = 0.dp,
                         underlay = lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f),
                         fringe = 0.45f, dispersion = 0.2f,
+                        // Gentler bend across the top and bottom edges: the snow lying under
+                        // the droplet is not drawn out into streaks.
+                        verticalBend = 0.5f,
                         modifier = Modifier.fillMaxSize(),
                     ) {}
                 }
@@ -655,12 +681,13 @@ fun ArdttNavigationBar(
         tonalElevation = ArdttElevation.None,
         // A shadow graphics layer paints this translucent shell opaque for a frame.
         shadowElevation = ArdttElevation.None,
-        modifier = outer,
+        modifier = outer.snowCap(barRadius, seed = 1),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(ArdttSize.NavTrack)
+                .frost(seed = 2, strength = 0.8f)
                 .then(grabWatch)
                 .then(dragToSelect),
         ) {
@@ -762,6 +789,8 @@ private fun Modifier.navTint(
     color: Color,
     accent: NavAccent,
     clock: () -> Float,
+    /** False where the tab draws its own colours under the droplet (the New Year train). */
+    recolour: Boolean = true,
 ): Modifier {
     val period = with(androidx.compose.ui.platform.LocalDensity.current) { 220.dp.toPx() }
     val trackPad = with(androidx.compose.ui.platform.LocalDensity.current) { NavBarDefaults.TrackPadding.toPx() }
@@ -769,6 +798,7 @@ private fun Modifier.navTint(
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
+            if (!recolour) return@drawWithContent
             val w = size.width
             // The droplet in this tab's coordinates, kept inside the bar as the droplet is.
             val (l, r) = dropletRangeInTab(droplet(), index, count, w, trackPad)
@@ -965,6 +995,8 @@ private fun NavBarTab(
     unselectedColor: Color,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    /** New Year: the tab is a figure of Santa's train, posed by this. */
+    sleigh: com.wdtt.client.ui.festive.SleighMotion? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -983,6 +1015,11 @@ private fun NavBarTab(
         )
     }
     val iconPose = tabIconPose(iconMotion, iconProgress.value)
+    // New Year: the tabs are Santa's train (see SleighTrain), joined across the gaps, in
+    // their own colours under the droplet instead of the accent colour; by night in the
+    // dark theme.
+    val train = sleigh != null
+    val isDarkNow = isDarkSurface()
     // Over clear glass the page shows right behind the tab: a halo follows the outline of
     // the icon and the label, and the faded grey of the other tabs turns full-strength, so
     // they stand apart from the text of the page.
@@ -1015,8 +1052,21 @@ private fun NavBarTab(
     Column(
         modifier = modifier
             .fillMaxHeight()
+            // New Year: the ropes and the trees going by are drawn behind the figures, outside
+            // the legibility border, so the border does not leave a band without snow along
+            // the ropes between the figures.
+            .then(
+                if (sleigh != null) Modifier.drawBehind {
+                    sleigh.frames[index].intValue
+                    val (l, r) = dropletRangeInTab(droplet(), index, count, size.width, NavBarDefaults.TrackPadding.toPx())
+                    drawSleighTab(
+                        index, size.width, size.height, SleighTrain.height.toPx(), paint.color, l, r, sleigh.pose,
+                        com.wdtt.client.ui.festive.SleighLayers.BACKDROP, night = isDarkNow,
+                    )
+                } else Modifier,
+            )
             .haloOutsideDroplet(halo, index, count, droplet)
-            .navTint(index, count, droplet, selectedColor, accent, clock = accentClock)
+            .navTint(index, count, droplet, selectedColor, accent, clock = accentClock, recolour = !train)
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
@@ -1030,10 +1080,31 @@ private fun NavBarTab(
                     onSelect()
                 },
             )
-            .semantics { this.selected = selected },
+            .semantics { this.selected = selected }
+            .drawBehind {
+                if (sleigh != null) {
+                    // Drawn again whenever this figure moves.
+                    sleigh.frames[index].intValue
+                    val (l, r) = dropletRangeInTab(droplet(), index, count, size.width, NavBarDefaults.TrackPadding.toPx())
+                    drawSleighTab(
+                        index, size.width, size.height, SleighTrain.height.toPx(), paint.color, l, r, sleigh.pose,
+                        com.wdtt.client.ui.festive.SleighLayers.FIGURE, night = isDarkNow,
+                    )
+                }
+            },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (train) {
+            // Drawn behind (see above), in place of the icon and the label; the label is read out.
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .height(SleighTrain.height)
+                    .semantics { contentDescription = item.label },
+            )
+            return@Column
+        }
         Box(contentAlignment = Alignment.TopEnd) {
             val glyph = Modifier.size(ArdttSize.Icon)
             if (iconMotion == TabIconMotion.Sift) {

@@ -29,12 +29,15 @@ android {
         versionCode = buildMinute
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
-        versionName = "1.1.0"
+        versionName = "1.2.1"
 
         // -PlogcatMirror=true: test builds copy the journal to logcat (tag qWDTT),
         // so a phone on USB can be checked with adb. Off in published builds.
         val logcatMirror = providers.gradleProperty("logcatMirror").orNull.toBoolean()
         buildConfigField("boolean", "LOGCAT_MIRROR", logcatMirror.toString())
+        // -PfestivePreview=true: the New Year decoration on any date (preview builds only).
+        val festivePreview = providers.gradleProperty("festivePreview").orNull.toBoolean()
+        buildConfigField("boolean", "FESTIVE_PREVIEW", festivePreview.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

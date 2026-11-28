@@ -16,6 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
@@ -94,7 +99,17 @@ fun AppRoot(settingsStore: SettingsStore) {
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Setting off: as if the corners were unknown, everything keeps its usual shape.
     val screenShape = if (screenFitOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
+    // New Year: wakes up only from 31 December to 2 January.
+    // Santa's train goes while the connection is on or being made, not while it is paused.
+    val tunnelOn by com.wdtt.client.TunnelManager.running.collectAsState()
+    val tunnelConnecting by com.wdtt.client.TunnelManager.isConnecting.collectAsState()
+    val tunnelReconnecting by com.wdtt.client.TunnelManager.isReconnecting.collectAsState()
+    val tunnelPaused by com.wdtt.client.TunnelManager.trustedPause.collectAsState()
+    val travelling = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    travelling.value = tunnelPaused == null && (tunnelOn || tunnelConnecting || tunnelReconnecting)
+    val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling)
     androidx.compose.runtime.CompositionLocalProvider(
+        com.wdtt.client.ui.festive.LocalFestive provides festive,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
@@ -115,10 +130,21 @@ fun AppRoot(settingsStore: SettingsStore) {
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (pageOrder[page]) {
-                Routes.HOME -> com.wdtt.client.ui.home.HomeScreen(
-                    settingsStore = settingsStore,
-                    onOpenProfiles = { route = Routes.PROFILES },
-                )
+                Routes.HOME -> Box(Modifier.fillMaxSize()) {
+                    com.wdtt.client.ui.home.HomeScreen(
+                        settingsStore = settingsStore,
+                        onOpenProfiles = { route = Routes.PROFILES },
+                    )
+                    // New Year, maximum level: one garland across the top of the main screen,
+                    // under the status bar; it slides away with the screen.
+                    com.wdtt.client.ui.festive.TopGarland(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                            .height(18.dp),
+                    )
+                }
                 Routes.PROFILES -> com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore)
                 Routes.SETTINGS -> com.wdtt.client.ui.home.SettingsScreen()
                 else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
@@ -136,9 +162,12 @@ fun AppRoot(settingsStore: SettingsStore) {
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
-                com.wdtt.client.lite.PowerLevel.Maximum -> com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.neon)
+                // New Year: garland lights instead of the neon, the tab glints warm.
+                com.wdtt.client.lite.PowerLevel.Maximum -> if (festive.active) com.wdtt.client.ui.components.layout.NavAccent.Sheen(com.wdtt.client.ui.festive.GarlandColors[1])
+                    else com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.neon)
             },
         )
+        com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
     }
     }
 }

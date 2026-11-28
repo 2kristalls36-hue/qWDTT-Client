@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.festive.frost
+import com.wdtt.client.ui.festive.snowCap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -338,6 +340,14 @@ fun SettingsScreen() {
                 UpdateSection()
                 }
             }
+            // Voluntary support: a quiet section at the end, nothing asks for it elsewhere.
+            if (AboutLinks.DONATE.isNotBlank()) {
+                item {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        SupportCard(Modifier.fillMaxWidth())
+                    }
+                }
+            }
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 ArdttButton(
@@ -427,9 +437,10 @@ private fun UpdateSection() {
             else -> ""
         }
         if (status.isNotEmpty()) Hint(status)
-        if (c is AppUpdate.Check.Available && c.release.notes.isNotBlank()) {
+        val brief = if (c is AppUpdate.Check.Available) com.wdtt.client.lite.ReleaseNotes.brief(c.release.notes) else emptyList()
+        if (brief.isNotEmpty()) {
             Text(
-                c.release.notes.lines().filter { it.isNotBlank() }.take(6).joinToString("\n"),
+                brief.joinToString("\n"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -475,8 +486,10 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     Column(
         Modifier
             .fillMaxWidth()
+            .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = title.length)
             .clip(com.wdtt.client.ui.components.layout.fitShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .frost(seed = title.length, strength = 0.45f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

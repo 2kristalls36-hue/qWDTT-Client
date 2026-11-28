@@ -260,16 +260,46 @@ func getVkCredsCached(ctx context.Context, link string, streamID int) (string, s
 		return "", "", nil, err
 	}
 
+	expires, fromVK := credentialsExpiry(user, time.Now())
+	if fromVK {
+		log.Printf("[STREAM %d] [VK Auth] Credentials valid until %s by VK (cache=%d)", streamID, expires.Add(cacheSafetyMargin).UTC().Format("15:04:05"), cacheID)
+	}
 	cache.creds = TurnCredentials{
 		Username:    user,
 		Password:    pass,
 		ServerAddrs: addrs,
-		ExpiresAt:   time.Now().Add(credentialLifetime - cacheSafetyMargin),
+		ExpiresAt:   expires,
 		Link:        link,
 	}
 	// Вне лока этого кэша: persistCreds читает все кэши.
 	go persistCreds()
 	return user, pass, cloneStringSlice(addrs), nil
+}
+
+// credentialsExpiry — до какого момента кэш держит креды. По умолчанию
+// credentialLifetime (10 мин) с запасом. Если VK отдал имя в формате TURN REST
+// «<unix-время окончания>:…» и это время позже, креды живут до него (с тем же
+// запасом): за долгую сессию к VK реже ходят за новыми, и реже приходит
+// проверка «Я не робот». Время раньше 10 минут, в прошлом или дальше недели —
+// не срок окончания, тогда остаётся значение по умолчанию.
+func credentialsExpiry(user string, now time.Time) (time.Time, bool) {
+	def := now.Add(credentialLifetime - cacheSafetyMargin)
+	i := strings.IndexByte(user, ':')
+	if i <= 0 || i > 13 {
+		return def, false
+	}
+	ts, err := strconv.ParseInt(user[:i], 10, 64)
+	if err != nil || ts <= 0 {
+		return def, false
+	}
+	if ts > 100_000_000_000 { // миллисекунды
+		ts /= 1000
+	}
+	end := time.Unix(ts, 0)
+	if end.Before(now.Add(credentialLifetime)) || end.After(now.Add(7*24*time.Hour)) {
+		return def, false
+	}
+	return end.Add(-cacheSafetyMargin), true
 }
 
 // ─── Serialized (throttled) fetcher ───

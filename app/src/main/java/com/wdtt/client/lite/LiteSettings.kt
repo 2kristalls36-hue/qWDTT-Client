@@ -41,6 +41,8 @@ class LiteSettings(context: Context) {
         private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
+        private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
+        private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
         /** Set whenever the glass is turned on. */
         const val DEFAULT_GLASS_TRANSPARENCY = 0.9f
         const val DEFAULT_WARN_DAYS = 3
@@ -84,6 +86,13 @@ class LiteSettings(context: Context) {
     /** The version «Что нового» was last shown for (or the app first started with). */
     suspend fun whatsNewSeen(): String? = store.data.first()[WHATS_NEW_SEEN]
     suspend fun saveWhatsNewSeen(version: String) = store.edit { it[WHATS_NEW_SEEN] = version }
+
+    /** A notification once per new version; on by default. */
+    val updateNotices: Flow<Boolean> = store.data.map { it[UPDATE_NOTICES] ?: true }
+    suspend fun saveUpdateNotices(enabled: Boolean) = store.edit { it[UPDATE_NOTICES] = enabled }
+    /** The version the last update notification was shown for. */
+    suspend fun updateToldFor(): String? = store.data.first()[UPDATE_TOLD_FOR]
+    suspend fun saveUpdateToldFor(version: String) = store.edit { it[UPDATE_TOLD_FOR] = version }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

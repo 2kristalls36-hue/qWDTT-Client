@@ -49,7 +49,14 @@ fun AppRoot(settingsStore: SettingsStore) {
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val update by com.wdtt.client.lite.AppUpdate.available.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { com.wdtt.client.lite.AppUpdate.checkIfDue(context) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // The version the update notification told about is installed: the notice goes.
+        val told = com.wdtt.client.lite.LiteSettings(context).updateToldFor()
+        if (told != null && !com.wdtt.client.lite.AppUpdate.isNewer(com.wdtt.client.lite.AppUpdate.installedVersion(context), told)) {
+            com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        }
+        com.wdtt.client.lite.AppUpdate.checkIfDue(context)
+    }
     // The installed apps read in the background once the first screen is up, so «Обход»
     // shows its list at once.
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -90,6 +97,9 @@ fun AppRoot(settingsStore: SettingsStore) {
     // A link or file opened from another app is imported on the profiles tab.
     val incoming by com.wdtt.client.MainActivity.pendingFileUri
     androidx.compose.runtime.LaunchedEffect(incoming) { if (incoming != null) route = Routes.PROFILES }
+    // The update notification opens the settings at «Обновления» (see SettingsScreen).
+    val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
+    androidx.compose.runtime.LaunchedEffect(openUpdates) { if (openUpdates) route = Routes.SETTINGS }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
     ) {

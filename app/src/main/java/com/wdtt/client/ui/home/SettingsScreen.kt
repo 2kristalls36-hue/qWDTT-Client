@@ -77,6 +77,15 @@ fun SettingsScreen() {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.wdtt.client.ui.motion.MagnetSnapTick(listState)
     val snap = com.wdtt.client.ui.motion.rememberMagnetSnapFling(listState)
+    // From the update notification: down to «Обновления», near the end of the list.
+    val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
+    LaunchedEffect(openUpdates) {
+        if (!openUpdates) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val last = listState.layoutInfo.totalItemsCount - 1
+        if (last >= 0) listState.animateScrollToItem(last)
+        com.wdtt.client.MainActivity.pendingUpdates.value = false
+    }
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Настройки",
         scrolled = listState.canScrollBackward,
@@ -363,6 +372,12 @@ fun SettingsScreen() {
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
 }
 
+/** The switch «Сообщать о новых версиях» and what it means. */
+internal object UpdateNoticeText {
+    const val ON = "Приложение сообщит о выходе новой версии уведомлением."
+    const val OFF = "Приложение не будет сообщать о новых версиях."
+}
+
 /** Version, check for a newer GitHub release, download with progress, install. */
 @Composable
 private fun UpdateSection() {
@@ -423,11 +438,18 @@ private fun UpdateSection() {
         }
     }
 
+    val lite = remember { LiteSettings(context) }
+    val notices by lite.updateNotices.collectAsStateWithLifecycle(true)
     Section("Обновления") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Установлена версия", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(installed, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
         }
+        SwitchLine("Сообщать о новых версиях", notices) { on ->
+            scope.launch { lite.saveUpdateNotices(on) }
+            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        }
+        Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
         val c = check
         val status = when {
             checking -> "Проверка обновлений…"

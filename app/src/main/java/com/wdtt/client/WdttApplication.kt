@@ -19,6 +19,7 @@ class WdttApplication : Application() {
         NotificationHelper.ensureTunnelChannel(this)
         AppShortcuts.refreshAsync(this)
         com.wdtt.client.lite.ExpiryWarningWorker.schedule(this)
+        com.wdtt.client.lite.UpdateNoticeWorker.schedule(this)
     }
 
     fun getBackend(context: Context): GoBackend {

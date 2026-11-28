@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -445,11 +446,6 @@ private fun UpdateSection() {
             Text("Установлена версия", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(installed, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
         }
-        SwitchLine("Сообщать о новых версиях", notices) { on ->
-            scope.launch { lite.saveUpdateNotices(on) }
-            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
-        }
-        Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
         val c = check
         val status = when {
             checking -> "Проверка обновлений…"
@@ -500,6 +496,13 @@ private fun UpdateSection() {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        // The version and its check first, then the setting.
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+        SwitchLine("Сообщать о новых версиях", notices) { on ->
+            scope.launch { lite.saveUpdateNotices(on) }
+            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        }
+        Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
     }
 }
 

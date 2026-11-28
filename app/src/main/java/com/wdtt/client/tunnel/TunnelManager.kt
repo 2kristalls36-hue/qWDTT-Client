@@ -186,6 +186,7 @@ object TunnelManager {
         if (!value) {
             resetLiveStats()
             com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
+            com.wdtt.client.lite.AppUpdate.tunnelReady = false
         }
     }
     
@@ -610,6 +611,9 @@ object TunnelManager {
                         // Requests to the server API go through the tunnel (see go_client/api_tunnel.go).
                         val apiTarget = PeerAddress.host(params.peer) + ":" + com.wdtt.client.lite.ProfileStatusClient.API_PORT
                         cmd += listOf("-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY, "-api-target", apiTarget)
+                        // Update checks and downloads go through the tunnel too (go_client/release_proxy.go).
+                        cmd += listOf("-release-proxy", com.wdtt.client.lite.AppUpdate.TUNNEL_PROXY)
+                        com.wdtt.client.lite.AppUpdate.tunnelReady = false
                         com.wdtt.client.lite.ProfileStatusClient.tunnelHost = PeerAddress.host(params.peer)
                         com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
                         updateLog("conn_mode", "[СЕТЬ] Режим: VPN (raw-IP, без WireGuard)", 1, false)
@@ -910,6 +914,9 @@ object TunnelManager {
                     com.wdtt.client.lite.RawLog.add(line)
                     if (line.contains("[API] Запросы к серверу через туннель")) {
                         com.wdtt.client.lite.ProfileStatusClient.tunnelReady = true
+                    }
+                    if (line.contains("[UPDATE] Проверка обновлений через туннель")) {
+                        com.wdtt.client.lite.AppUpdate.tunnelReady = true
                     }
                     // Периодический сброс счетчиков ошибок (раз в 60 сек)
                     val now = System.currentTimeMillis()

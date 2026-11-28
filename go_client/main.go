@@ -194,6 +194,7 @@ func main() {
 	turnTCP := flag.Bool("turn-tcp", false, "то же, что -turn-transport tcp (оставлено для совместимости)")
 	turnTransport := flag.String("turn-transport", "", "транспорт до TURN-relay VK: udp или tcp (по умолчанию udp, или tcp при -turn-tcp)")
 	apiProxy := flag.String("api-proxy", "", "rawtun: локальный адрес 127.0.0.1:порт для запросов приложения к API сервера через туннель")
+	releaseProxy := flag.String("release-proxy", "", "rawtun: локальный HTTP-прокси 127.0.0.1:порт для проверки обновлений приложения через туннель (только релизы GitHub)")
 	apiTarget := flag.String("api-target", "", "rawtun: адрес HTTP API сервера ip:порт (цель прокси API)")
 	tunFdSock := flag.String("tun-fd-sock", "", "unix-сокет для получения TUN fd от Android (только -mode rawtun)")
 	diagOnly := flag.Bool("diag", false, "проверить соединение через VK (TURN, сервер, пароль, порты, MTU) и выйти")
@@ -493,7 +494,7 @@ func main() {
 				rawDiagf("recvTunFD успешен на попытке #%d, fd=%v", attempt, tunFile.Fd())
 				disp.AttachTUN(tunFile)
 				log.Println("[RAW] TUN подключён, трафик пошёл")
-				startAPIProxy(ctx, disp, ip, mtuStr, *apiProxy, *apiTarget)
+				startAPIProxy(ctx, disp, ip, mtuStr, *apiProxy, *apiTarget, *releaseProxy)
 				return
 			}
 
@@ -588,10 +589,12 @@ func main() {
 	log.Println("[КЛИЕНТ] Все воркеры завершены")
 }
 
-// startAPIProxy поднимает стек api_tunnel.go для запросов приложения к API
-// сервера через туннель. Ошибка здесь не влияет на сам туннель.
-func startAPIProxy(ctx context.Context, disp *Dispatcher, ipStr, mtuStr, listen, target string) {
-	if listen == "" || target == "" {
+// startAPIProxy поднимает стек api_tunnel.go для запросов приложения через
+// туннель: к API сервера (listen → target) и к релизам GitHub (releaseListen,
+// см. release_proxy.go). Ошибка здесь не влияет на сам туннель.
+func startAPIProxy(ctx context.Context, disp *Dispatcher, ipStr, mtuStr, listen, target, releaseListen string) {
+	api := listen != "" && target != ""
+	if !api && releaseListen == "" {
 		return
 	}
 	tunIP, err := netip.ParseAddr(strings.TrimSpace(strings.SplitN(ipStr, "/", 2)[0]))
@@ -599,9 +602,14 @@ func startAPIProxy(ctx context.Context, disp *Dispatcher, ipStr, mtuStr, listen,
 		log.Printf("[API] Адрес туннеля не распознан (%q): %v", ipStr, err)
 		return
 	}
-	dst, err := resolveAPITarget(ctx, target)
-	if err != nil {
-		log.Printf("[API] Адрес API сервера не распознан (%q): %v", target, err)
+	var dst netip.AddrPort
+	if api {
+		if dst, err = resolveAPITarget(ctx, target); err != nil {
+			log.Printf("[API] Адрес API сервера не распознан (%q): %v", target, err)
+			api = false
+		}
+	}
+	if !api && releaseListen == "" {
 		return
 	}
 	mtu, _ := strconv.Atoi(strings.TrimSpace(mtuStr))
@@ -611,11 +619,28 @@ func startAPIProxy(ctx context.Context, disp *Dispatcher, ipStr, mtuStr, listen,
 		return
 	}
 	disp.AttachAPI(t)
+	var wg sync.WaitGroup
+	if api {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := serveAPIProxy(ctx, listen, dst, t); err != nil {
+				log.Printf("[API] Прокси остановлен: %v", err)
+			}
+		}()
+	}
+	if releaseListen != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := serveReleaseProxy(ctx, releaseListen, t.dial); err != nil {
+				log.Printf("[UPDATE] Прокси обновлений остановлен: %v", err)
+			}
+		}()
+	}
 	go func() {
-		defer t.close()
-		if err := serveAPIProxy(ctx, listen, dst, t); err != nil {
-			log.Printf("[API] Прокси остановлен: %v", err)
-		}
+		wg.Wait()
+		t.close()
 	}()
 }
 

@@ -28,4 +28,16 @@ class AppUpdateTest {
         assertEquals("qwdtt-client-1.1.0-armeabi-v7a.apk", AppUpdate.pickApk(names, listOf("armeabi-v7a")))
         assertEquals("qwdtt-client-1.1.0-universal.apk", AppUpdate.pickApk(names, listOf("riscv64")))
     }
+
+    /** While the RAW tunnel is up, GitHub is tried through it first (networks with whitelists). */
+    @Test fun updatesGoThroughTheTunnelFirstWhileItIsUp() {
+        assertEquals(listOf(java.net.Proxy.NO_PROXY), AppUpdate.routes(tunnelUp = false))
+        val up = AppUpdate.routes(tunnelUp = true)
+        assertEquals(2, up.size)
+        assertEquals(java.net.Proxy.Type.HTTP, up[0].type())
+        val at = up[0].address() as java.net.InetSocketAddress
+        assertEquals("127.0.0.1:${at.port}", AppUpdate.TUNNEL_PROXY)
+        assertEquals("127.0.0.1", at.hostString)
+        assertEquals(java.net.Proxy.NO_PROXY, up[1])
+    }
 }

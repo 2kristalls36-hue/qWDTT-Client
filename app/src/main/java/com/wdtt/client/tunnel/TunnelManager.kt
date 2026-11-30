@@ -1458,6 +1458,9 @@ object TunnelManager {
                 try {
                     val exitCode = observedProcess.exitValue()
                     com.wdtt.client.lite.RawLog.marker("клиент завершился, код $exitCode")
+                    // Its local entrances into the tunnel closed with it.
+                    com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
+                    com.wdtt.client.lite.AppUpdate.tunnelReady = false
                     if (exitCode != 0 && !transportRestartInProgress) {
                         updateLog("sys_exit", "Процесс крашнулся с кодом $exitCode", 99, true)
                     }

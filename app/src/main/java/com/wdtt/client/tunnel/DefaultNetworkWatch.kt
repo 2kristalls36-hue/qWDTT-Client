@@ -36,6 +36,9 @@ internal class DefaultNetworkWatch<N : Any> {
         }
     }
 
+    /** The default network now, or null after it was lost. */
+    @Synchronized fun current(): N? = current
+
     /** Null when the lost network is not the default one (nothing changes). */
     @Synchronized fun lost(network: N): Event<N>? {
         if (network != current) return null

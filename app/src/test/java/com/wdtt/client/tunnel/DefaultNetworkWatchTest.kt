@@ -27,7 +27,9 @@ class DefaultNetworkWatchTest {
         val w = DefaultNetworkWatch<String>()
         w.available("wifi")
         assertEquals(Event.Lost, w.lost("wifi"))
+        assertNull(w.current())
         assertEquals(Event.Returned("mobile"), w.available("mobile"))
+        assertEquals("mobile", w.current())
         assertEquals(Event.Switched("mobile", "wifi"), w.available("wifi"))
     }
 }

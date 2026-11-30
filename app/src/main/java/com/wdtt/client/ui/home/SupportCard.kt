@@ -13,11 +13,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.theme.isDarkSurface
 
-/** The words of the voluntary support, the same in the settings and in «О приложении». */
+/**
+ * The words of the voluntary support, the same in the settings and in «О приложении».
+ * Warmer than the rest of the app by the owner's choice (CLAUDE.md), and still without
+ * pressure: an invitation, nothing more.
+ */
 internal object SupportText {
-    const val TITLE = "Поддержка автора"
-    const val BODY = "qWDTT Client бесплатный и развивается в свободное время.\n" +
-        "Если приложение пригодилось, автора можно угостить чашкой кофе."
+    const val TITLE = "Кофе для автора"
+    const val BODY = "qWDTT Client бесплатный и делается по вечерам за чашкой кофе.\n" +
+        "Если приложение пригодилось, можно налить автору ещё одну."
     const val ACTION = "Угостить кофе"
 }
 

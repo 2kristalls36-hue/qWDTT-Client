@@ -178,7 +178,7 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                     AboutLink(Icons.Outlined.Gavel, "Лицензия", "GNU GPL v3") { open(AboutLinks.LICENCE) }
                     if (AboutLinks.DONATE.isNotBlank()) {
                         AboutDivider()
-                        AboutLink(Icons.Outlined.LocalCafe, SupportText.TITLE, "Угостить автора чашкой кофе") { open(AboutLinks.DONATE) }
+                        AboutLink(Icons.Outlined.LocalCafe, SupportText.TITLE, "pay.cloudtips.ru") { open(AboutLinks.DONATE) }
                     }
                 }
             }

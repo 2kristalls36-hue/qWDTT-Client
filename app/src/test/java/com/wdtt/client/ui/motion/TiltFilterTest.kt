@@ -1,0 +1,49 @@
+package com.wdtt.client.ui.motion
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+/** The bar leans with a change of the phone's tilt, then settles flat at the new angle. */
+class TiltFilterTest {
+    @Test fun heldStillIsFlatWhateverTheAngle() {
+        val f = TiltFilter()
+        // Held at 45° towards the eyes and 10° to the side: flat from the first reading.
+        val t = f.update(10f, 45f, 0f)
+        assertEquals(0f, t.x, 1e-6f)
+        assertEquals(0f, t.y, 1e-6f)
+    }
+
+    @Test fun aQuickTurnLeansThenSettles() {
+        val f = TiltFilter()
+        f.update(0f, 30f, 0f)
+        // 10° to the side at once: half of the whole lean.
+        val now = f.update(10f, 30f, 0.02f)
+        assertTrue(now.x in 0.45f..0.5f)
+        // Kept there for eight seconds: back to flat, for the new angle.
+        var t = now
+        repeat(400) { t = f.update(10f, 30f, 0.02f) }
+        assertTrue("settled: ${t.x}", abs(t.x) < 0.05f)
+    }
+
+    @Test fun leanIsCappedAndCrossesTheRollSeamWithoutAJump() {
+        val f = TiltFilter()
+        f.update(0f, 0f, 0f)
+        assertEquals(-1f, f.update(0f, -60f, 0.02f).y, 1e-6f)
+        val g = TiltFilter()
+        g.update(179f, 0f, 0f)
+        // 179° → −179° is 2° on, not 358° back.
+        val t = g.update(-179f, 0f, 0.02f)
+        assertTrue("small: ${t.x}", t.x in 0.05f..0.12f)
+    }
+
+    @Test fun anglesFromGravity() {
+        // Flat on the table: no roll, no pitch.
+        val (r0, p0) = TiltFilter.angles(0f, 0f, 9.81f)
+        assertEquals(0f, r0, 1e-4f)
+        assertEquals(0f, p0, 1e-4f)
+        // Stood up facing the eyes: pitch 90°.
+        assertEquals(90f, TiltFilter.angles(0f, 9.81f, 0f).second, 1e-3f)
+    }
+}

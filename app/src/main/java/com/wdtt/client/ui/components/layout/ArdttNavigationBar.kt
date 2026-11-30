@@ -407,6 +407,10 @@ fun ArdttNavigationBar(
     // Liquid glass: the droplet swells as soon as the bar is touched (touching another tab
     // brings it there) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
+    // «Объёмная панель»: whether a finger is down on the bar and where along it (−1..1).
+    val volumetric = LocalVolumetricBar.current
+    var held by remember { mutableStateOf(false) }
+    var pressN by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val grabWatch = Modifier.pointerInput(count) {
         val pad = NavBarDefaults.TrackPadding.toPx()
         awaitEachGesture {
@@ -421,16 +425,31 @@ fun ArdttNavigationBar(
             val onDroplet = at == selPos.value.roundToInt()
             val from = if (onDroplet) selPos.value else at.toFloat()
             grab.anchor = from - raw
-            if (!glassNow) return@awaitEachGesture
+            held = true
+            pressN = Volumetric.along(down.position.x, size.width.toFloat())
+            if (!glassNow) {
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val finger = event.changes.firstOrNull { it.pressed } ?: break
+                        pressN = Volumetric.along(finger.position.x, size.width.toFloat())
+                    }
+                } finally {
+                    held = false
+                }
+                return@awaitEachGesture
+            }
             touching = true
             haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
             if (!onDroplet && !dragging) scope.launch { selPos.magnetTo(from, fullRange = range, enabled = magnetOn) }
             try {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (event.changes.none { it.pressed }) break
+                    val finger = event.changes.firstOrNull { it.pressed } ?: break
+                    pressN = Volumetric.along(finger.position.x, size.width.toFloat())
                 }
             } finally {
+                held = false
                 touching = false
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Drop)
                 // A tap selects the tab on release. A press that ends without selecting
@@ -508,6 +527,39 @@ fun ArdttNavigationBar(
         spring(dampingRatio = 0.6f, stiffness = 420f),
         label = "tabLens",
     )
+    // «Объёмная панель»: the press goes in and springs back a little past rest on release;
+    // the plate's turn follows the finger along the bar.
+    val pressAmount by animateFloatAsState(
+        if (held && volumetric) 1f else 0f,
+        spring(dampingRatio = 0.5f, stiffness = 500f),
+        label = "plateHeld",
+    )
+    val pressTurn by animateFloatAsState(
+        if (held && volumetric) Volumetric.pressTurn(pressN) else 0f,
+        spring(dampingRatio = 0.6f, stiffness = 380f),
+        label = "plateTurn",
+    )
+    val deviceTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(volumetric)
+    val plate = if (volumetric) Modifier.graphicsLayer {
+        val t = deviceTilt.value
+        // The phone's tilt is held back while a finger holds the plate.
+        val free = 1f - (1f - Volumetric.HELD_TILT_SHARE) * pressAmount
+        // The plate stays level with the world as the phone tilts: tipped to the right,
+        // its right end comes towards the eyes, as a press on the left would make it.
+        rotationY = pressTurn + t.x * Volumetric.DEVICE_TURN_DEG * free
+        rotationX = -t.y * Volumetric.DEVICE_NOD_DEG * free
+        val sc = Volumetric.pressScale(pressN, pressAmount)
+        scaleX = sc
+        scaleY = sc
+        cameraDistance = Volumetric.CAMERA * density
+    } else Modifier
+    // The droplet: classic — swells while touched; 3D — raised at rest, pressed flush.
+    val dropletHeightK: () -> Float = {
+        if (volumetric) 0.86f * (1f + Volumetric.RAISE * (1f - lens)) else 0.86f + 0.14f * lens
+    }
+    val dropletWidthK: () -> Float = {
+        if (volumetric) NavDropletWidth * (1f + Volumetric.RAISE * (1f - lens)) else NavDropletWidth + 0.2f * lens
+    }
     // Where the droplet is, in tab slots: its centre and its half width. The tabs take
     // their colour only inside it, so the colour moves exactly with the droplet.
     val densityNow = androidx.compose.ui.platform.LocalDensity.current
@@ -515,8 +567,8 @@ fun ArdttNavigationBar(
         else items.indexOfFirst { it.route == (pendingRoute ?: selectedRoute) }
     val dropletSpan: () -> DropletSpan = {
         if (glassBar) {
-            val lh = with(densityNow) { (ArdttSize.NavTrack - 8.dp).toPx() } * (0.86f + 0.14f * lens)
-            DropletSpan(selPos.value, (NavDropletWidth + 0.2f * lens) / 2f, (with(densityNow) { ArdttSize.NavTrack.toPx() } - lh) / 2f)
+            val lh = with(densityNow) { (ArdttSize.NavTrack - 8.dp).toPx() } * dropletHeightK()
+            DropletSpan(selPos.value, dropletWidthK() / 2f, (with(densityNow) { ArdttSize.NavTrack.toPx() } - lh) / 2f)
         } else {
             // Without glass the colour does not travel with the droplet: the chosen tab
             // takes it at once, the others lose it at once, as before the glass mode.
@@ -570,6 +622,7 @@ fun ArdttNavigationBar(
             dark = dark,
             blur = backdrop.frost(),
             modifier = outer
+                .then(plate)
                 .snowCap(barRadius, seed = 1)
                 .shadow(18.dp, barShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .height(ArdttSize.NavTrack)
@@ -622,6 +675,36 @@ fun ArdttNavigationBar(
                         at
                     } else null
                     com.wdtt.client.ui.festive.SnowGlobe({ selPos.value }, count, barRadius / ArdttSize.NavTrack, Modifier.matchParentSize(), groundOf)
+                    if (volumetric) {
+                        // 3D: where the droplet is pressed in, the plate gives around it: a
+                        // soft shade ring, deeper while held.
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .drawBehind {
+                                    if (pressAmount <= 0.01f) return@drawBehind
+                                    val pad = NavBarDefaults.TrackPadding.toPx()
+                                    val slot = (size.width - pad * 2) / count
+                                    val lh = (ArdttSize.NavTrack.toPx() - 8.dp.toPx()) * dropletHeightK()
+                                    val lw = slot * dropletWidthK()
+                                    val top = (size.height - lh) / 2f
+                                    val cx = dropletCenter(size.width, pad, slot, selPos.value, lw / 2f, top)
+                                    val r = dropletRadius.toPx()
+                                    val step = 1.4.dp.toPx()
+                                    val a = pressAmount.coerceIn(0f, 1f)
+                                    for (i in 1..4) {
+                                        val grow = step * i
+                                        drawRoundRect(
+                                            color = Color.Black.copy(alpha = 0.07f * a * (5 - i) / 4f),
+                                            topLeft = Offset(cx - lw / 2f - grow, top - grow),
+                                            size = Size(lw + grow * 2f, lh + grow * 2f),
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r + grow),
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = step * 1.2f),
+                                        )
+                                    }
+                                },
+                        )
+                    }
                     tabs()
                 }
                 val trackH = ArdttSize.NavTrack
@@ -631,9 +714,9 @@ fun ArdttNavigationBar(
                         .layout { measurable, constraints ->
                             val pad = NavBarDefaults.TrackPadding.toPx()
                             val slot = (constraints.maxWidth - pad * 2) / count
-                            val lh = (trackH.toPx() - 8.dp.toPx()) * (0.86f + 0.14f * lens)
+                            val lh = (trackH.toPx() - 8.dp.toPx()) * dropletHeightK()
                             // Nearly the slot width: the longest label must fit inside the flat middle.
-                            val lw = slot * (NavDropletWidth + 0.2f * lens)
+                            val lw = slot * dropletWidthK()
                             val placeable = measurable.measure(
                                 androidx.compose.ui.unit.Constraints.fixed(lw.roundToInt(), lh.roundToInt())
                             )
@@ -644,7 +727,21 @@ fun ArdttNavigationBar(
                                 placeable.place((cx - lw / 2f).roundToInt(), ((constraints.maxHeight - lh) / 2f).roundToInt())
                             }
                         }
-                        .shadow((2f + 4f * lens).dp, androidx.compose.foundation.shape.RoundedCornerShape(dropletRadius), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+                        // 3D: the droplet leans with the phone like a drop of liquid, a little
+                        // stretched and shifted downhill.
+                        .then(
+                            if (volumetric) Modifier.graphicsLayer {
+                                val t = deviceTilt.value.x
+                                scaleX = 1f + Volumetric.LIQUID_STRETCH * kotlin.math.abs(t)
+                                translationX = -t * Volumetric.LIQUID_SHIFT_DP * density
+                            } else Modifier
+                        )
+                        // Raised in 3D at rest: a deeper shadow; pressed flush: almost none.
+                        .shadow(
+                            (if (volumetric) 1f + 5f * (1f - lens) else 2f + 4f * lens).dp,
+                            androidx.compose.foundation.shape.RoundedCornerShape(dropletRadius),
+                            ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f),
+                        ),
                 ) {
                     LiquidGlassPanel(
                         backdrop = panelGlass,
@@ -656,10 +753,10 @@ fun ArdttNavigationBar(
                         // stay in the flat middle, not curl along the rim.
                         bezel = NavDropletBezel,
                         // Held, the swollen droplet bends the light more at its rim.
-                        depth = 2.dp + 3.dp * lens,
+                        depth = if (volumetric) 2.dp + 2.dp * (1f - lens) else 2.dp + 3.dp * lens,
                         // A little magnification, like a magnifying lens over the tab; the
                         // labels are kept narrow enough to stay in the flat middle (see NavBarTab).
-                        zoom = NavDropletZoom + 0.04f * lens,
+                        zoom = if (volumetric) NavDropletZoom + 0.03f * (1f - lens) else NavDropletZoom + 0.04f * lens,
                         blur = 0.dp,
                         underlay = lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f),
                         fringe = 0.45f, dispersion = 0.2f,
@@ -682,7 +779,7 @@ fun ArdttNavigationBar(
         tonalElevation = ArdttElevation.None,
         // A shadow graphics layer paints this translucent shell opaque for a frame.
         shadowElevation = ArdttElevation.None,
-        modifier = outer.snowCap(barRadius, seed = 1),
+        modifier = outer.then(plate).snowCap(barRadius, seed = 1),
     ) {
         Box(
             modifier = Modifier

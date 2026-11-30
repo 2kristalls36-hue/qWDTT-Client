@@ -346,6 +346,9 @@ fun SettingsScreen() {
                         if (screenFit) "Панель вкладок, карточки и поля повторяют скругление углов экрана."
                         else "Панель вкладок, карточки и поля имеют стандартную форму."
                     )
+                    val volumetric by lite.volumetricBar.collectAsStateWithLifecycle(false)
+                    SwitchLine(VolumetricText.TITLE, volumetric) { scope.launch { lite.saveVolumetricBar(it) } }
+                    Hint(if (volumetric) VolumetricText.ON else VolumetricText.OFF)
                 }
                 }
             }
@@ -375,6 +378,13 @@ fun SettingsScreen() {
         }
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
+}
+
+/** The beta switch «Объёмная панель» and what it means. */
+internal object VolumetricText {
+    const val TITLE = "Объёмная панель"
+    const val ON = "Панель вкладок наклоняется вслед за телефоном и прогибается при нажатии."
+    const val OFF = "Панель вкладок остаётся плоской."
 }
 
 /** The switch «Сообщать о новых версиях» and what it means. */

@@ -73,6 +73,11 @@ fun AppRoot(settingsStore: SettingsStore) {
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
     val magnetOn by lite.magnet.collectAsState(false)
+    // «Объёмная панель» (beta): not with the system's animations off or in battery saver.
+    val volumetricSaved by lite.volumetricBar.collectAsState(false)
+    val volumetricOn = volumetricSaved && androidx.compose.runtime.remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -124,6 +129,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,
+        com.wdtt.client.ui.components.layout.LocalVolumetricBar provides volumetricOn,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
     Box(Modifier.fillMaxSize()) {

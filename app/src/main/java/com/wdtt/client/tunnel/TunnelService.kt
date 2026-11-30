@@ -38,6 +38,13 @@ class TunnelService : Service() {
         const val DEFAULT_SWITCH_DELAY_ASLEEP_MS = 5_000L
         /** Least time between two restarts for a network switch or loss. */
         const val SWITCH_RESTART_GAP_MS = 20_000L
+        /**
+         * The default-network watch (restart at once when the transport's network is lost).
+         * Off until it is tried on a test server: with it on, a phone that moved its default
+         * between Wi‑Fi and mobile lost the internet for minutes. Off, the app behaves on a
+         * network change as 1.2.2 does.
+         */
+        const val FAST_NETWORK_SWITCH = false
         /** Stop because Android gave the VPN to another app: forced, no connect grace. */
         const val ACTION_STOP_REVOKED = "STOP_REVOKED"
     }
@@ -85,7 +92,7 @@ class TunnelService : Service() {
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
-        setupDefaultNetworkCallback()
+        if (FAST_NETWORK_SWITCH) setupDefaultNetworkCallback()
         setupScreenStateReceiver()
     }
 
@@ -532,7 +539,7 @@ class TunnelService : Service() {
                     Log.d("TunnelService", "Сеть потеряна, приостанавливаем туннель")
                     TunnelManager.pause()
                     updateNotification("Ожидание сети...")
-                } else if (carriedTransport && TunnelManager.running.value && !isTunnelPaused) {
+                } else if (FAST_NETWORK_SWITCH && carriedTransport && TunnelManager.running.value && !isTunnelPaused) {
                     // The network the streams went out through is gone, another one is up:
                     // start again on it at once, not after 15 s of silence in every stream.
                     onTransportNetworkLost()

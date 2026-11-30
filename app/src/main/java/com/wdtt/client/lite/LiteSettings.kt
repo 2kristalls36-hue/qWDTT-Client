@@ -39,6 +39,7 @@ class LiteSettings(context: Context) {
         private val HAPTICS = booleanPreferencesKey("haptics")
         private val MAGNET = booleanPreferencesKey("magnet")
         private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
+        private val VOLUMETRIC_BAR = booleanPreferencesKey("volumetric_bar")
         /** Set once the beta defaults below have been settled for this install. */
         private val BETA_DEFAULTS_SETTLED = booleanPreferencesKey("beta_defaults_settled")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
@@ -97,6 +98,10 @@ class LiteSettings(context: Context) {
      */
     suspend fun settleBetaDefaults(updated: Boolean) = store.edit { settleBetaDefaults(it, updated) }
     suspend fun saveScreenFit(enabled: Boolean) = store.edit { it[SCREEN_FIT] = enabled }
+
+    /** Beta: «Объёмная панель» — the tab bar leans with the phone and gives under the finger; off by default. */
+    val volumetricBar: Flow<Boolean> = store.data.map { it[VOLUMETRIC_BAR] ?: false }
+    suspend fun saveVolumetricBar(enabled: Boolean) = store.edit { it[VOLUMETRIC_BAR] = enabled }
 
     /** Vibration on presses, switches and results; on by default. */
     val haptics: Flow<Boolean> = store.data.map { it[HAPTICS] ?: true }

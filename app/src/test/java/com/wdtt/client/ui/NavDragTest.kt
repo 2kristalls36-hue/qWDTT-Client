@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -279,4 +280,28 @@ class NavDragTest {
     @Test fun tabLensDark() = lensShot("dark")
     @Test fun tabLensClearDark() = lensShot("dark", clear = 1f)
     @Test fun tabLensClearLight() = lensShot("light", clear = 1f)
+
+    /**
+     * The bold part of a label goes with the droplet: held halfway between two tabs, the
+     * droplet covers part of each label, and only that part is bold (shot for review). The
+     * bold copy is not read out: each label is still one node.
+     */
+    @Test fun labelWeightFollowsTheDroplet() {
+        val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
+        glassBar(felt) {}
+        val a = compose.onNodeWithText("Tab a").fetchSemanticsNode().boundsInRoot.center
+        val b = compose.onNodeWithText("Tab b").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput {
+            down(a)
+            val steps = 20
+            for (i in 1..steps) moveTo(Offset(a.x + (b.x - a.x) * 0.45f * i / steps, a.y))
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/nav_label_weight_midway.png")
+        assertEquals(1, compose.onAllNodesWithText("Tab a").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Tab b").fetchSemanticsNodes().size)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/nav_label_weight_rest.png")
+    }
 }

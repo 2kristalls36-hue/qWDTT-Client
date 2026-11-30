@@ -7,13 +7,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -41,8 +42,7 @@ import com.wdtt.client.ui.theme.isDarkSurface
  */
 internal object SupportText {
     const val TITLE = "Кофе для автора"
-    // «чашкой кофе» kept on one line: next to the cup the text wraps, and «кофе.» alone looked lost.
-    const val BODY = "qWDTT Client бесплатный и делается по вечерам за чашкой\u00A0кофе.\n" +
+    const val BODY = "qWDTT Client бесплатный и делается по вечерам за чашкой кофе.\n" +
         "Если приложение пригодилось, можно налить автору ещё одну."
     const val ACTION = "Угостить кофе"
 }
@@ -78,8 +78,8 @@ internal const val STEAM_MS = 3_600
 
 /**
  * The cup of the support card, as on the cover of the support page: a cup on a saucer
- * and three wisps of steam waving slowly. With animations off in the system the steam
- * stands still.
+ * and three wisps of steam rising slowly and melting away in turn. With animations off in
+ * the system the steam stands still.
  */
 @Composable
 internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier) {
@@ -101,9 +101,9 @@ internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier)
 }
 
 /**
- * The cup in a 56 × 62 box (scaled to the canvas), symmetric about x = 26: three equal
- * wisps of steam waving in step and fading upwards, a round bowl, the handle on the right
- * and the saucer under the bowl. [t] — the steam's wave, 0..1 per turn.
+ * The cup in a 56 × 62 box (scaled to the canvas), symmetric about x = 26: three wisps
+ * of steam, a round bowl, the handle on the right and the saucer under the bowl.
+ * [t] — the steam, 0..1 per turn.
  */
 internal fun DrawScope.drawCoffeeCup(c: SupportColors.Set, t: Float) {
     val k = size.width / 56f
@@ -111,22 +111,17 @@ internal fun DrawScope.drawCoffeeCup(c: SupportColors.Set, t: Float) {
     val width = 2.4f * k
     val stroke = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val cx = 26f
-    // Steam: the same wave for the three wisps, 8 apart, fading towards the top.
-    val top = 8f
-    val bottom = 23f
-    val fade = Brush.verticalGradient(
-        listOf(line.copy(alpha = 0f), line.copy(alpha = 0.7f)),
-        startY = top * k, endY = bottom * k,
-    )
-    for (dx in floatArrayOf(-8f, 0f, 8f)) {
-        val wisp = Path()
-        var y = bottom
-        while (y >= top - 0.01f) {
-            val x = cx + dx + 1.6f * kotlin.math.sin(((bottom - y) / (bottom - top) + t) * 2.0 * Math.PI).toFloat()
-            if (y == bottom) wisp.moveTo(x * k, y * k) else wisp.lineTo(x * k, y * k)
-            y -= 0.5f
+    // Steam: three wisps over the bowl rising by 8 and fading out, a third of a turn apart.
+    for (i in 0..2) {
+        val p = (t + i / 3f) % 1f
+        val alpha = kotlin.math.sin(p * Math.PI).toFloat() * 0.75f
+        val x = (cx - 9f + i * 9f) * k
+        val y = (23f - p * 8f) * k
+        val wisp = Path().apply {
+            moveTo(x, y)
+            cubicTo(x - 4f * k, y - 3f * k, x + 4f * k, y - 7f * k, x, y - 10f * k)
         }
-        drawPath(wisp, fade, style = Stroke(width = 2.2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(wisp, line.copy(alpha = alpha), style = Stroke(width = 2f * k, cap = StrokeCap.Round))
     }
     // The bowl: straight sides, a round bottom.
     val bowl = Path().apply {
@@ -156,7 +151,7 @@ internal fun DrawScope.drawCoffeeCup(c: SupportColors.Set, t: Float) {
 /**
  * The support card at the end of the settings: the same section as the others (name in
  * small capitals, two lines, a button across the card), told apart by its coffee colours
- * and the cup beside the text, steam waving over it. «Угостить кофе» opens the support page in the browser; nothing else asks for it.
+ * and the cup beside the text, steam rising over it. «Угостить кофе» opens the support page in the browser; nothing else asks for it.
  */
 @Composable
 internal fun SupportCard(modifier: Modifier = Modifier) {
@@ -164,10 +159,26 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val c = if (isDarkSurface()) SupportColors.Night else SupportColors.Day
-    Section(SupportText.TITLE, modifier, container = c.container, label = c.label) {
+    Section(SupportText.TITLE, modifier, container = c.container, label = c.label, labeled = false) {
+        // The name and the text on the left, the cup on the right, halfway between the
+        // top edge of the card and the button (16 dp above the row, 12 dp below it).
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(SupportText.BODY, style = MaterialTheme.typography.bodySmall, color = c.body, modifier = Modifier.weight(1f))
-            CoffeeCup(c, Modifier.size(width = 60.dp, height = 66.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionLabel(SupportText.TITLE, c.label)
+                // Balanced lines: both sentences break into lines of about one length.
+                Text(
+                    SupportText.BODY,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        lineBreak = androidx.compose.ui.text.style.LineBreak(
+                            strategy = androidx.compose.ui.text.style.LineBreak.Strategy.Balanced,
+                            strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
+                            wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Default,
+                        ),
+                    ),
+                    color = c.body,
+                )
+            }
+            CoffeeCup(c, Modifier.offset(y = (-2).dp).size(width = 60.dp, height = 66.dp))
         }
         ArdttButton(
             text = SupportText.ACTION,

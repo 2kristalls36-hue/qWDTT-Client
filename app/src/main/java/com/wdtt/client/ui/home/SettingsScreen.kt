@@ -518,6 +518,8 @@ internal fun Section(
     modifier: Modifier = Modifier,
     container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant,
     label: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline,
+    /** False: the content places the name itself with [SectionLabel] (the support card). */
+    labeled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -530,13 +532,19 @@ internal fun Section(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            title.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
-            color = label,
-        )
+        if (labeled) SectionLabel(title, label)
         content()
     }
+}
+
+/** The name of a section in small capitals. */
+@Composable
+internal fun SectionLabel(title: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline) {
+    Text(
+        title.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
+        color = color,
+    )
 }
 
 @Composable

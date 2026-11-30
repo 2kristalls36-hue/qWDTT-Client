@@ -510,14 +510,22 @@ private fun UpdateSection() {
     }
 }
 
+/** A settings section: a rounded card with its name in small capitals. The support card
+ *  is the same section in its own colours ([container], [label]). */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(
+    title: String,
+    modifier: Modifier = Modifier,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant,
+    label: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = title.length)
             .clip(com.wdtt.client.ui.components.layout.fitShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(container)
             .frost(seed = title.length, strength = 0.45f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -525,7 +533,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
         Text(
             title.uppercase(),
             style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.outline,
+            color = label,
         )
         content()
     }

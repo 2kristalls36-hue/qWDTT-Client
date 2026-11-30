@@ -2,6 +2,7 @@ package com.wdtt.client.ui.home
 
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -117,7 +120,8 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                 Modifier
                     .fillMaxWidth()
                     .height(148.dp)
-                    .background(Brush.linearGradient(Brand.IconNeon)),
+                    .flowingNeon()
+                    .testTag(ABOUT_NEON_TAG),
                 contentAlignment = Alignment.Center,
             ) {
                 BrandWordmark(
@@ -229,5 +233,82 @@ private fun AboutDivider() {
     HorizontalDivider(
         Modifier.padding(start = 62.dp),
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+    )
+}
+
+internal const val ABOUT_NEON_TAG = "about_neon"
+
+/** One full turn of the flowing neon behind the logo, ms. */
+internal const val NEON_FLOW_MS = 24_000
+
+/**
+ * The neon of the app icon (#B026FF → #3D5AFE → #FF2BD6), flowing slowly: the colours
+ * drift along a diagonal that sways a little, and two soft lights wander over it, one
+ * white, one pink. A whole turn takes [NEON_FLOW_MS]; with animations off in the system
+ * it stands still, as on the icon.
+ */
+@Composable
+internal fun Modifier.flowingNeon(): Modifier {
+    val context = LocalContext.current
+    val moving = remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) > 0f
+    }
+    val phase = if (moving) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "neon").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(NEON_FLOW_MS, easing = androidx.compose.animation.core.LinearEasing),
+            ),
+            label = "flow",
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
+    return drawBehind { drawFlowingNeon(phase.value) }
+}
+
+/** The neon at [t] (0..1, one turn): also used to draw single frames in tests. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlowingNeon(t: Float) {
+    val (b, v, p) = Brand.IconNeon
+    val turn = (2.0 * Math.PI * t).toFloat()
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+    val cy = h / 2f
+    // The diagonal of the icon, swaying ±14° and back.
+    val angle = (Math.PI / 4).toFloat() + 0.25f * kotlin.math.sin(turn)
+    val half = kotlin.math.hypot(w, h) / 2f
+    val dx = kotlin.math.cos(angle) * half
+    val dy = kotlin.math.sin(angle) * half
+    // The colours slide along it by one period per turn: the stripe repeats seamlessly.
+    val shift = t * 2f * half
+    val sx = kotlin.math.cos(angle) * shift
+    val sy = kotlin.math.sin(angle) * shift
+    drawRect(
+        Brush.linearGradient(
+            0f to b, 0.25f to v, 0.5f to p, 0.75f to v, 1f to b,
+            start = androidx.compose.ui.geometry.Offset(cx - dx - sx, cy - dy - sy),
+            end = androidx.compose.ui.geometry.Offset(cx + dx - sx, cy + dy - sy),
+            tileMode = androidx.compose.ui.graphics.TileMode.Repeated,
+        )
+    )
+    // Two soft lights wandering on slow loops.
+    val r = h * 0.9f
+    val light = androidx.compose.ui.geometry.Offset(cx + w * 0.32f * kotlin.math.cos(turn), cy + h * 0.28f * kotlin.math.sin(2f * turn))
+    drawRect(
+        Brush.radialGradient(
+            listOf(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f), androidx.compose.ui.graphics.Color.Transparent),
+            center = light, radius = r,
+        )
+    )
+    val pink = androidx.compose.ui.geometry.Offset(cx - w * 0.34f * kotlin.math.cos(turn + 1.3f), cy - h * 0.3f * kotlin.math.sin(turn + 1.3f))
+    drawRect(
+        Brush.radialGradient(
+            listOf(p.copy(alpha = 0.28f), androidx.compose.ui.graphics.Color.Transparent),
+            center = pink, radius = r * 1.1f,
+        )
     )
 }

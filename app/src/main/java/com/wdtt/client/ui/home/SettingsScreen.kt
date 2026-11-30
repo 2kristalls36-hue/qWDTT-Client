@@ -201,6 +201,10 @@ fun SettingsScreen() {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            // A dead link replaced by a new call (TunnelManager.recreateCallLinkOrStop).
+                            val recreate by lite.recreateCallLink.collectAsStateWithLifecycle(true)
+                            SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
+                            Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
                         }
                     }
                     if (confirmSignOut) {
@@ -318,7 +322,7 @@ fun SettingsScreen() {
                             else -> "Панель вкладок отображается в стандартном виде."
                         }
                     )
-                    val magnet by lite.magnet.collectAsStateWithLifecycle(true)
+                    val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         com.wdtt.client.ui.components.control.LiteSwitch(
@@ -330,7 +334,7 @@ fun SettingsScreen() {
                         if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
                         else "Ползунки, вкладки и списки останавливаются без притягивания."
                     )
-                    val screenFit by lite.screenFit.collectAsStateWithLifecycle(true)
+                    val screenFit by lite.screenFit.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Форма под экран", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         com.wdtt.client.ui.components.control.LiteSwitch(
@@ -388,14 +392,25 @@ private fun UpdateSection() {
     val installed = remember { AppUpdate.installedVersion(context) }
     var check by remember { mutableStateOf<AppUpdate.Check?>(null) }
     var checking by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // The download lives in UpdateDownloadService: it goes on when another tab is opened
+    // or the app is put away, and the screen shows where it is when it comes back.
+    val download by com.wdtt.client.lite.UpdateDownload.state.collectAsStateWithLifecycle()
+    val progress = (download as? com.wdtt.client.lite.UpdateDownload.State.Running)?.fraction
+    val error = (download as? com.wdtt.client.lite.UpdateDownload.State.Failed)?.message
+    val downloaded = download as? com.wdtt.client.lite.UpdateDownload.State.Done
     var needsPermission by remember { mutableStateOf(false) }
+    LaunchedEffect(download) {
+        when (download) {
+            is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
+            is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+            else -> Unit
+        }
+    }
 
     fun runCheck() {
         if (checking) return
         checking = true
-        error = null
+        com.wdtt.client.lite.UpdateDownload.acknowledge()
         scope.launch {
             check = AppUpdate.check(context)
             checking = false
@@ -418,25 +433,7 @@ private fun UpdateSection() {
             needsPermission = true
             return
         }
-        error = null
-        progress = 0f
-        scope.launch {
-            AppUpdate.download(context, release).collect { d ->
-                when (d) {
-                    is AppUpdate.Download.Progress -> progress = d.fraction
-                    is AppUpdate.Download.Done -> {
-                        progress = null
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                        AppUpdate.install(context, d.file)
-                    }
-                    is AppUpdate.Download.Error -> {
-                        progress = null
-                        error = d.message
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
-                    }
-                }
-            }
-        }
+        com.wdtt.client.lite.UpdateDownload.start(context.applicationContext, release)
     }
 
     val lite = remember { LiteSettings(context) }
@@ -479,7 +476,14 @@ private fun UpdateSection() {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (progress != null) Hint("Приложение продолжит загрузку в фоновом режиме.")
         when {
+            // Downloaded while the app was away (or the installer was closed): install it.
+            c is AppUpdate.Check.Available && downloaded?.version == c.release.version -> ArdttButton(
+                text = "Установить",
+                onClick = { AppUpdate.install(context, downloaded.file) },
+                modifier = Modifier.fillMaxWidth(),
+            )
             c is AppUpdate.Check.Available -> ArdttButton(
                 text = "Скачать и установить",
                 busy = progress != null,

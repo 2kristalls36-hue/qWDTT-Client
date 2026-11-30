@@ -35,6 +35,8 @@ object StartupSettings {
         if (ready) return
         try {
             val lite = LiteSettings(context)
+            // Before anything is read: beta functions off on a fresh install (see there).
+            runCatching { lite.settleBetaDefaults(WhatsNew.wasUpdated(context)) }
             themeMode = SettingsStore(context).themeMode.first()
             powerLevel = lite.powerLevel.first()
             liquidGlass = lite.liquidGlass.first()

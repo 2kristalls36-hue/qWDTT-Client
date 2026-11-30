@@ -57,6 +57,8 @@ class ScreenFitScreenshots {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(level)
             LiteSettings(ctx).saveLiquidGlass(glass)
+            // The screen fit is a beta function, off by default since 1.3.
+            LiteSettings(ctx).saveScreenFit(true)
             LiteSettings(ctx).saveGlassTransparency(clear)
             if (theme != null) com.wdtt.client.SettingsStore(ctx).saveThemeMode(theme)
         }

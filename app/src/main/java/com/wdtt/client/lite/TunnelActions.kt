@@ -79,6 +79,20 @@ object TunnelActions {
     }
 
     /**
+     * The call link VK reports gone is replaced by a new call: the profile's own link if it
+     * has one, otherwise the default link from the settings. The engine settings are then
+     * filled again from the profile, so they carry the new link.
+     */
+    suspend fun recreateDeadCallLink(context: Context): Result<String> {
+        val profileId = SettingsStore(context).currentProfileId.first()
+        val profile = ProfilesStore(context).getProfileOnce(profileId)
+            ?: return Result.failure(IllegalStateException("Профиль не выбран."))
+        val made = if (profile.vkHashes.isNotBlank()) createCallLink(context, profileId) else createDefaultCallLink(context)
+        if (made.isSuccess) prepareSettings(context, profileId)
+        return made
+    }
+
+    /**
      * Creates a VK call through the signed-in account and saves it as the default link in
      * the settings (used by profiles without their own link).
      */

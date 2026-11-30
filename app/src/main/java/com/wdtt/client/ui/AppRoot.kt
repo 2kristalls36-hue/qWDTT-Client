@@ -72,7 +72,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     val backdrop = androidx.compose.runtime.remember(glassLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(glassLayer) }
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
-    val magnetOn by lite.magnet.collectAsState(true)
+    val magnetOn by lite.magnet.collectAsState(false)
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -105,7 +105,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     ) {
     // The physical screen (rounded corners, navigation): the tab bar fits itself to it.
     val screenFitSaved by lite.screenFit.collectAsState(null)
-    val screenFitOn = screenFitSaved ?: startup.screenFit ?: true
+    val screenFitOn = screenFitSaved ?: startup.screenFit ?: false
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Setting off: as if the corners were unknown, everything keeps its usual shape.
     val screenShape = if (screenFitOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown

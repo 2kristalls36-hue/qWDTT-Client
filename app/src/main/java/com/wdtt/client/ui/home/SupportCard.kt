@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -50,8 +51,8 @@ internal object SupportText {
 internal object SupportColors {
     data class Set(
         val container: Color, val label: Color, val body: Color, val button: Color, val onButton: Color,
-        /** The cup's inside, its heart and the steam. */
-        val cup: Color, val heart: Color,
+        /** The cup's inside. */
+        val cup: Color,
     )
 
     val Day = Set(
@@ -61,7 +62,6 @@ internal object SupportColors {
         button = Color(0xFFA86410),
         onButton = Color.White,
         cup = Color(0xFFFFF7E8),
-        heart = Color(0xFFE0607E),
     )
     val Night = Set(
         container = Color(0xFF3D2F1F),
@@ -70,7 +70,6 @@ internal object SupportColors {
         button = Color(0xFFF0B357),
         onButton = Color(0xFF2B1A05),
         cup = Color(0xFF4E3C28),
-        heart = Color(0xFFFF8FAB),
     )
 }
 
@@ -78,9 +77,9 @@ internal object SupportColors {
 internal const val STEAM_MS = 3_600
 
 /**
- * The cup of the support card, the same as on the cover of the support page: a cup with
- * a heart on a saucer, and three wisps of steam rising slowly and melting away. With
- * animations off in the system the steam stands still.
+ * The cup of the support card, as on the cover of the support page: a cup on a saucer
+ * and three wisps of steam waving slowly. With animations off in the system the steam
+ * stands still.
  */
 @Composable
 internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier) {
@@ -101,57 +100,63 @@ internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier)
     Canvas(modifier.clearAndSetSemantics {}) { drawCoffeeCup(colors, phase.value) }
 }
 
-/** The cup in a 56 × 62 box (scaled to the canvas); [t] — the steam, 0..1 per turn. */
+/**
+ * The cup in a 56 × 62 box (scaled to the canvas), symmetric about x = 26: three equal
+ * wisps of steam waving in step and fading upwards, a round bowl, the handle on the right
+ * and the saucer under the bowl. [t] — the steam's wave, 0..1 per turn.
+ */
 internal fun DrawScope.drawCoffeeCup(c: SupportColors.Set, t: Float) {
     val k = size.width / 56f
     val line = c.label
-    val stroke = Stroke(width = 2.4f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    // Steam: three wisps, each rising by 8 and fading out, a third of a turn apart.
-    for (i in 0..2) {
-        val p = (t + i / 3f) % 1f
-        val alpha = kotlin.math.sin(p * Math.PI).toFloat() * 0.75f
-        val x = (19f + i * 9f) * k
-        val y = (22f - p * 8f) * k
-        val wisp = Path().apply {
-            moveTo(x, y)
-            cubicTo(x - 4f * k, y - 3f * k, x + 4f * k, y - 7f * k, x, y - 10f * k)
+    val width = 2.4f * k
+    val stroke = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val cx = 26f
+    // Steam: the same wave for the three wisps, 8 apart, fading towards the top.
+    val top = 8f
+    val bottom = 23f
+    val fade = Brush.verticalGradient(
+        listOf(line.copy(alpha = 0f), line.copy(alpha = 0.7f)),
+        startY = top * k, endY = bottom * k,
+    )
+    for (dx in floatArrayOf(-8f, 0f, 8f)) {
+        val wisp = Path()
+        var y = bottom
+        while (y >= top - 0.01f) {
+            val x = cx + dx + 1.6f * kotlin.math.sin(((bottom - y) / (bottom - top) + t) * 2.0 * Math.PI).toFloat()
+            if (y == bottom) wisp.moveTo(x * k, y * k) else wisp.lineTo(x * k, y * k)
+            y -= 0.5f
         }
-        drawPath(wisp, line.copy(alpha = alpha), style = Stroke(width = 2f * k, cap = StrokeCap.Round))
+        drawPath(wisp, fade, style = Stroke(width = 2.2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-    // The cup: a rounded bowl with a handle on the right.
+    // The bowl: straight sides, a round bottom.
     val bowl = Path().apply {
-        moveTo(10f * k, 27f * k)
-        lineTo(44f * k, 27f * k)
-        lineTo(44f * k, 38f * k)
-        cubicTo(44f * k, 49f * k, 37f * k, 55f * k, 27f * k, 55f * k)
-        cubicTo(17f * k, 55f * k, 10f * k, 49f * k, 10f * k, 38f * k)
+        moveTo((cx - 16f) * k, 28f * k)
+        lineTo((cx + 16f) * k, 28f * k)
+        lineTo((cx + 16f) * k, 38f * k)
+        cubicTo((cx + 16f) * k, 48f * k, (cx + 9f) * k, 54f * k, cx * k, 54f * k)
+        cubicTo((cx - 9f) * k, 54f * k, (cx - 16f) * k, 48f * k, (cx - 16f) * k, 38f * k)
         close()
     }
     drawPath(bowl, c.cup)
     drawPath(bowl, line, style = stroke)
-    val handle = Path().apply {
-        moveTo(44f * k, 31f * k)
-        cubicTo(52f * k, 31f * k, 53f * k, 44f * k, 42.5f * k, 45f * k)
-    }
-    drawPath(handle, line, style = stroke)
-    // The saucer.
-    drawLine(line, Offset(6f * k, 59f * k), Offset(48f * k, 59f * k), strokeWidth = 2.4f * k, cap = StrokeCap.Round)
-    // A heart on the cup.
-    val cx = 27f * k
-    val cy = 39f * k
-    val heart = Path().apply {
-        moveTo(cx, cy + 6f * k)
-        cubicTo(cx - 8f * k, cy + 1f * k, cx - 6f * k, cy - 6f * k, cx, cy - 2.5f * k)
-        cubicTo(cx + 6f * k, cy - 6f * k, cx + 8f * k, cy + 1f * k, cx, cy + 6f * k)
-        close()
-    }
-    drawPath(heart, c.heart)
+    // The handle: a half ring on the right side.
+    drawArc(
+        color = line,
+        startAngle = -90f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset((cx + 16f - 6f) * k, 31f * k),
+        size = androidx.compose.ui.geometry.Size(12f * k, 12f * k),
+        style = stroke,
+    )
+    // The saucer, centred under the bowl.
+    drawLine(line, Offset((cx - 20f) * k, 58f * k), Offset((cx + 20f) * k, 58f * k), strokeWidth = width, cap = StrokeCap.Round)
 }
 
 /**
  * The support card at the end of the settings: the same section as the others (name in
  * small capitals, two lines, a button across the card), told apart by its coffee colours
- * and the cup with a heart beside the text, steam rising over it. «Угостить кофе» opens the support page in the browser; nothing else asks for it.
+ * and the cup beside the text, steam waving over it. «Угостить кофе» opens the support page in the browser; nothing else asks for it.
  */
 @Composable
 internal fun SupportCard(modifier: Modifier = Modifier) {

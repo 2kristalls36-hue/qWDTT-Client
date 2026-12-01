@@ -547,27 +547,49 @@ fun ArdttNavigationBar(
         spring(dampingRatio = 0.5f, stiffness = 420f),
         label = "plateTurn",
     )
-    val deviceTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(volumetric)
-    val plate = if (volumetric) Modifier.graphicsLayer {
+    // «Объёмная панель» turned on or off (not at launch): the flat glass bar becomes the tray
+    // and back. On, the groove sinks in, the drop lifts a little and settles into it with
+    // one soft bounce, the tray giving under it (about 0.6 s); off, all of it smooths out
+    // without a bounce.
+    val vol by animateFloatAsState(if (volumetric) 1f else 0f, Volumetric.CHANGE, label = "volumetric")
+    val volShown = volumetric || vol > 0.002f
+    val seat = remember { Animatable(0f) }
+    var volSeen by remember { mutableStateOf(volumetric) }
+    LaunchedEffect(volumetric) {
+        val turnedOn = volumetric && !volSeen
+        volSeen = volumetric
+        if (turnedOn) {
+            seat.snapTo(1f)
+            seat.animateTo(0f, Volumetric.SETTLE)
+        } else if (!volumetric) {
+            seat.snapTo(0f)
+        }
+    }
+    val deviceTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(volShown)
+    val plate = if (volShown) Modifier.graphicsLayer {
         val t = deviceTilt.value
+        val k = vol.coerceIn(0f, 1f)
         // The phone's tilt is held back while a finger holds the plate.
         val free = 1f - (1f - Volumetric.HELD_TILT_SHARE) * pressAmount
         // The plate stays level with the world as the phone tilts: tipped to the right,
         // its right end comes towards the eyes, as a press on the left would make it.
-        rotationY = pressTurn + t.x * Volumetric.DEVICE_TURN_DEG * free
-        rotationX = -t.y * Volumetric.DEVICE_NOD_DEG * free
-        val sc = Volumetric.pressScale(pressN, pressAmount)
+        rotationY = (pressTurn + t.x * Volumetric.DEVICE_TURN_DEG * free) * k
+        rotationX = -t.y * Volumetric.DEVICE_NOD_DEG * free * k
+        val sc = Volumetric.pressScale(pressN, pressAmount) * Volumetric.landing(seat.value)
         scaleX = sc
         scaleY = sc
         cameraDistance = Volumetric.CAMERA * density
     } else Modifier
     // The droplet: classic — swells while touched; 3D — a puck a little proud of the tray at
     // rest, pushed down under the finger.
+    // Turning the 3D bar on or off goes from one to the other (see vol, seat).
     val dropletHeightK: () -> Float = {
-        if (volumetric) 0.86f * Volumetric.puckScale(puckPress) else 0.86f + 0.14f * lens
+        val flat = 0.86f + 0.14f * lens
+        if (volShown) flat + (0.86f * Volumetric.puckScale(puckPress, seat.value) - flat) * vol.coerceIn(0f, 1f) else flat
     }
     val dropletWidthK: () -> Float = {
-        if (volumetric) NavDropletWidth * Volumetric.puckScale(puckPress) else NavDropletWidth + 0.2f * lens
+        val flat = NavDropletWidth + 0.2f * lens
+        if (volShown) flat + (NavDropletWidth * Volumetric.puckScale(puckPress, seat.value) - flat) * vol.coerceIn(0f, 1f) else flat
     }
     // Where the droplet is, in tab slots: its centre and its half width. The tabs take
     // their colour only inside it, so the colour moves exactly with the droplet.
@@ -674,7 +696,7 @@ fun ArdttNavigationBar(
                             drawContent()
                         },
                 ) {
-                    if (volumetric) {
+                    if (volShown) {
                         // 3D: the groove along the tray, the puck's shadow on its floor (the
                         // glass puck shows the floor through it, so not under it).
                         Box(
@@ -687,13 +709,14 @@ fun ArdttNavigationBar(
                                         size.width, size.height, puckRestHeight(ArdttSize.NavTrack.toPx(), density),
                                         Volumetric.GROOVE_CLEAR_DP * density, dropletRadius.toPx(),
                                     )
-                                    drawGroove(groove, shade, dark)
+                                    val amount = vol.coerceIn(0f, 1f)
+                                    drawGroove(groove, shade, dark, amount)
                                     val puck = puckRect(
                                         size.width, size.height, NavBarDefaults.TrackPadding.toPx(), count, selPos.value,
                                         (ArdttSize.NavTrack.toPx() - 8.dp.toPx()) * dropletHeightK(), dropletWidthK(),
                                         dropletRadius.toPx(), Volumetric.slide(t) * density,
                                     )
-                                    drawPuckShadow(puck, groove, shade, raise = 1f - puckPress, dark = dark, cutOut = true)
+                                    drawPuckShadow(puck, groove, shade, raise = 1f - puckPress + seat.value, dark = dark, cutOut = true, amount = amount)
                                 },
                         )
                     }
@@ -731,10 +754,17 @@ fun ArdttNavigationBar(
                         }
                         // 3D: the puck slides a little in its groove with the phone's tilt; its
                         // shadow lies on the groove's floor (above), the glare on its top.
+                        // The flat glass droplet's own shadow gives way to the drawn one as the
+                        // 3D bar comes in.
+                        .shadow(
+                            ((2f + 4f * lens) * (1f - vol.coerceIn(0f, 1f))).dp,
+                            androidx.compose.foundation.shape.RoundedCornerShape(dropletRadius),
+                            ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f),
+                        )
                         .then(
-                            if (volumetric) Modifier
+                            if (volShown) Modifier
                                 .graphicsLayer {
-                                    val d = Volumetric.slide(deviceTilt.value)
+                                    val d = Volumetric.slide(deviceTilt.value) * vol.coerceIn(0f, 1f)
                                     translationX = d.x * density
                                     translationY = d.y * density
                                 }
@@ -743,14 +773,10 @@ fun ArdttNavigationBar(
                                     val r = minOf(dropletRadius.toPx(), size.height / 2f)
                                     drawPuckGlare(
                                         androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)),
-                                        deviceTilt.value, dark,
+                                        deviceTilt.value, dark, vol.coerceIn(0f, 1f),
                                     )
                                 }
-                            else Modifier.shadow(
-                                (2f + 4f * lens).dp,
-                                androidx.compose.foundation.shape.RoundedCornerShape(dropletRadius),
-                                ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f),
-                            )
+                            else Modifier
                         ),
                 ) {
                     LiquidGlassPanel(
@@ -763,10 +789,10 @@ fun ArdttNavigationBar(
                         // stay in the flat middle, not curl along the rim.
                         bezel = NavDropletBezel,
                         // Held, the swollen droplet bends the light more at its rim.
-                        depth = if (volumetric) 2.dp + 2.dp * (1f - puckPress).coerceAtLeast(0f) else 2.dp + 3.dp * lens,
+                        depth = androidx.compose.ui.unit.lerp(2.dp + 3.dp * lens, 2.dp + 2.dp * (1f - puckPress).coerceAtLeast(0f), vol.coerceIn(0f, 1f)),
                         // A little magnification, like a magnifying lens over the tab; the
                         // labels are kept narrow enough to stay in the flat middle (see NavBarTab).
-                        zoom = if (volumetric) NavDropletZoom + 0.03f * (1f - puckPress).coerceAtLeast(0f) else NavDropletZoom + 0.04f * lens,
+                        zoom = androidx.compose.ui.util.lerp(NavDropletZoom + 0.04f * lens, NavDropletZoom + 0.03f * (1f - puckPress).coerceAtLeast(0f), vol.coerceIn(0f, 1f)),
                         blur = 0.dp,
                         underlay = lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f),
                         fringe = 0.45f, dispersion = 0.2f,

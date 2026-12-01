@@ -45,6 +45,8 @@ class VolumetricBarShots {
 
     @After fun reset() { com.wdtt.client.ui.motion.deviceTiltOverride = null }
 
+    private val volumetric = mutableStateOf(true)
+
     private fun bar(withGlass: Boolean = true, theme: String = "light") {
         com.wdtt.client.ui.motion.deviceTiltOverride = tilt
         compose.mainClock.autoAdvance = false
@@ -53,7 +55,7 @@ class VolumetricBarShots {
                 val glass = com.wdtt.client.ui.components.surface.GlassBackdrop(androidx.compose.ui.graphics.rememberGraphicsLayer())
                 CompositionLocalProvider(
                     com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass.takeIf { withGlass },
-                    LocalVolumetricBar provides true,
+                    LocalVolumetricBar provides volumetric.value,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         // The page behind the bar, recorded for the glass as in the app.
@@ -114,6 +116,24 @@ class VolumetricBarShots {
         tilt.value = Offset(0.8f, -0.5f)
         bar(withGlass = false)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_flat.png")
+    }
+
+    /** Turning the 3D bar on: frames of the change for review (volumetric_on_<ms>.png). */
+    @Test fun turningOn() {
+        volumetric.value = false
+        bar()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_on_0000.png")
+        volumetric.value = true
+        var t = 0L
+        listOf(16L, 64L, 80L, 80L, 80L, 100L, 120L, 200L, 400L).forEach {
+            compose.mainClock.advanceTimeBy(it)
+            t += it
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_on_%04d.png".format(t))
+        }
+        // Turning off goes back without a jump.
+        volumetric.value = false
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_off.png")
     }
 
     @Test fun darkGlass() {

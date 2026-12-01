@@ -75,8 +75,9 @@ fun AppRoot(settingsStore: SettingsStore) {
     val magnetOn by lite.magnet.collectAsState(false)
     // «Объёмная панель» (beta): a kind of the glass bar, only with the glass on; not with the
     // system's animations off or in battery saver.
-    val volumetricSaved by lite.volumetricBar.collectAsState(false)
-    val volumetricOn = volumetricSaved && backdrop != null && androidx.compose.runtime.remember {
+    // Read at the start (see StartupSettings): the bar does not play its turning-on at launch.
+    val volumetricSaved by lite.volumetricBar.collectAsState(null)
+    val volumetricOn = (volumetricSaved ?: startup.volumetricBar ?: false) && backdrop != null && androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)

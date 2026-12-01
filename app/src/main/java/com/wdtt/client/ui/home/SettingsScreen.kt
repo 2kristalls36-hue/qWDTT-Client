@@ -324,13 +324,7 @@ fun SettingsScreen() {
                     )
                     val parallax by lite.parallax.collectAsStateWithLifecycle(false)
                     SwitchLine(ParallaxText.TITLE, parallax) { scope.launch { lite.saveParallax(it) } }
-                    Hint(
-                        when {
-                            !parallax -> ParallaxText.OFF
-                            glass && glassSupported -> ParallaxText.ON_GLASS
-                            else -> ParallaxText.ON
-                        }
-                    )
+                    Hint(if (parallax) ParallaxText.ON else ParallaxText.OFF)
                     val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -390,8 +384,6 @@ fun SettingsScreen() {
 internal object ParallaxText {
     const val TITLE = "Параллакс"
     const val ON = "Фон и элементы интерфейса смещаются при наклоне телефона."
-    /** With the glass on the parallax also makes the glass bar a tray with a groove. */
-    const val ON_GLASS = "Фон и элементы интерфейса смещаются при наклоне телефона.\nПанель вкладок в виде стекла становится объёмной."
     const val OFF = "Интерфейс не реагирует на наклон телефона."
 }
 
@@ -410,14 +402,23 @@ private fun UpdateSection() {
     val installed = remember { AppUpdate.installedVersion(context) }
     var check by remember { mutableStateOf<AppUpdate.Check?>(null) }
     var checking by remember { mutableStateOf(false) }
-    // The download lives in UpdateDownloadService: it goes on when another tab is opened
-    // or the app is put away, and the screen shows where it is when it comes back.
+    // The download lives in UpdateDownload: it goes on when another tab is opened or the
+    // app is put away, and the screen shows where it is when it comes back.
     val download by com.wdtt.client.lite.UpdateDownload.state.collectAsStateWithLifecycle()
     val progress = (download as? com.wdtt.client.lite.UpdateDownload.State.Running)?.fraction
     val error = (download as? com.wdtt.client.lite.UpdateDownload.State.Failed)?.message
     val downloaded = download as? com.wdtt.client.lite.UpdateDownload.State.Done
     var needsPermission by remember { mutableStateOf(false) }
+    // Finished while this screen was shown: the installer opens, as in 1.2. Finished
+    // elsewhere: the button «Установить» waits for a tap.
+    var watchedRunning by remember { mutableStateOf(false) }
     LaunchedEffect(download) {
+        val d = download
+        if (d is com.wdtt.client.lite.UpdateDownload.State.Running) watchedRunning = true
+        if (d is com.wdtt.client.lite.UpdateDownload.State.Done && watchedRunning) {
+            watchedRunning = false
+            runCatching { AppUpdate.install(context, d.file) }
+        }
         when (download) {
             is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
             is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
@@ -494,7 +495,7 @@ private fun UpdateSection() {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (progress != null) Hint("Приложение продолжит загрузку в фоновом режиме.")
+        if (progress != null) Hint("Приложение продолжит загрузку при переходе на другую вкладку.")
         when {
             // Downloaded while the app was away (or the installer was closed): install it.
             c is AppUpdate.Check.Available && downloaded?.version == c.release.version -> ArdttButton(

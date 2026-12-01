@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** «Параллакс» is a beta switch of its own, after the glass; «Объёмная панель» is gone (it is the glass bar now). */
+/** «Параллакс» is a beta switch of its own, after the glass, not tied to it; «Объёмная панель» is gone. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h4000dp-xhdpi")
@@ -46,12 +46,10 @@ class ParallaxSwitchTest {
 
         runBlocking { lite.saveParallax(true) }
         compose.waitForIdle()
-        // With the glass on the parallax also makes the glass bar a tray.
-        compose.onNodeWithText(ParallaxText.ON_GLASS).fetchSemanticsNode()
+        compose.onNodeWithText(ParallaxText.ON).fetchSemanticsNode()
         // Not tied to the glass.
         runBlocking { lite.saveLiquidGlass(false) }
         compose.waitForIdle()
         compose.onNodeWithText(ParallaxText.TITLE).fetchSemanticsNode()
-        compose.onNodeWithText(ParallaxText.ON).fetchSemanticsNode()
     }
 }

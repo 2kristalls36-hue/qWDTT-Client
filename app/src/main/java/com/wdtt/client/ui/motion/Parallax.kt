@@ -8,10 +8,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * «Параллакс» (beta): the interface in layers that move against each other as the phone
- * tilts. The background lies far behind the screen and slides most, downhill; the screens
- * float a little in front of it and move a little the other way; the tab bar leans a
- * little. The tilt is the change from the way the phone is held (see TiltFilter): held
- * still at any angle, everything comes back to its place.
+ * tilts. The background lies far behind the screen and slides, downhill; the screens
+ * float a little in front of it and move a little the other way. The tilt is the change
+ * from the way the phone is held (see TiltFilter): held still at any angle, everything
+ * comes back to its place.
  *
  * The phone's tilt while the parallax is on; null while it is off (also with the system's
  * animations off and in battery saver).

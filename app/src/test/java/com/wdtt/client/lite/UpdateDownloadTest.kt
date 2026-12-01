@@ -13,13 +13,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** The update downloads in its own service and says when it is ready if the app is away. */
+/**
+ * The update downloads in the app (no service of its own, see UpdateDownload) and says when
+ * it is ready if the app is away; the notification opens the app, never the installer.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class UpdateDownloadTest {
@@ -46,8 +48,6 @@ class UpdateDownloadTest {
 
     private fun run() {
         UpdateDownload.start(context, release)
-        assertTrue(UpdateDownload.running)
-        Robolectric.buildService(UpdateDownloadService::class.java).create().startCommand(0, 1)
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -59,8 +59,9 @@ class UpdateDownloadTest {
         val nm = context.getSystemService(NotificationManager::class.java)
         val shown = shadowOf(nm).allNotifications.single { it.extras.getCharSequence(Notification.EXTRA_TITLE) == "Обновление загружено" }
         assertEquals("Версия 1.3.0 готова к установке.", shown.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-        assertEquals(android.content.Intent.ACTION_VIEW, shadowOf(shown.contentIntent).savedIntent.action)
-        assertEquals(NotificationManager.IMPORTANCE_LOW, nm.getNotificationChannel(UpdateDownloadService.CHANNEL_ID).importance)
+        // The app at «Обновления», not the installer.
+        assertEquals(MainActivity.ACTION_OPEN_UPDATES, shadowOf(shown.contentIntent).savedIntent.action)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, nm.getNotificationChannel(UpdateDownload.CHANNEL_ID).importance)
     }
 
     @Test fun aFailureIsKeptForTheScreen() {
@@ -75,5 +76,16 @@ class UpdateDownloadTest {
         UpdateDownload.set(UpdateDownload.State.Running("1.3.0", 0.3f))
         UpdateDownload.start(context, release.copy(version = "1.3.1"))
         assertEquals(UpdateDownload.State.Running("1.3.0", 0.3f), UpdateDownload.state.value)
+    }
+
+    @Test fun noInstallerFromTheDownloadItself() {
+        val file = File(File(context.cacheDir, "updates").apply { mkdirs() }, "update.apk").apply { writeText("apk") }
+        MainActivity.activeActivities = 1
+        UpdateDownload.fetch = { _, _ -> flowOf(AppUpdate.Download.Done(file)) }
+        run()
+        assertEquals(UpdateDownload.State.Done("1.3.0", file), UpdateDownload.state.value)
+        // With the app shown nothing is started from here: the screen opens the installer.
+        val app = shadowOf(context as android.app.Application)
+        assertEquals(null, app.nextStartedActivity)
     }
 }

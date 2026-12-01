@@ -22,12 +22,12 @@ import kotlin.math.atan2
  * left (−) or right (+), y — the top edge away (−) or towards the eyes (+), each −1..1.
  *
  * Measured from where the phone has been held lately, not from the horizon: held at 45°
- * the bar lies flat and only answers to a change; after a couple of seconds still, it is
- * flat again at the new angle. A change of [FULL_DEG] gives the whole effect.
+ * the bar lies flat and only answers to a change; after some seconds still, it is flat
+ * again at the new angle. A change of [FULL_DEG] gives the whole effect.
  */
 class TiltFilter(
     /** How fast the resting angle follows the hand, s. */
-    private val settleSeconds: Float = 2.5f,
+    private val settleSeconds: Float = 5f,
 ) {
     private var baseRoll = Float.NaN
     private var basePitch = Float.NaN
@@ -56,7 +56,7 @@ class TiltFilter(
     }
 
     companion object {
-        const val FULL_DEG = 20f
+        const val FULL_DEG = 12f
 
         /** Roll and pitch, degrees, from the direction of gravity in the phone's axes. */
         fun angles(gx: Float, gy: Float, gz: Float): Pair<Float, Float> {

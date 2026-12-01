@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import com.wdtt.client.ui.components.surface.glassBackdropSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
@@ -42,17 +45,31 @@ class VolumetricBarShots {
 
     @After fun reset() { com.wdtt.client.ui.motion.deviceTiltOverride = null }
 
-    private fun bar() {
+    private fun bar(withGlass: Boolean = true, theme: String = "light") {
         com.wdtt.client.ui.motion.deviceTiltOverride = tilt
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ArdttTheme("light") {
+            ArdttTheme(theme) {
                 val glass = com.wdtt.client.ui.components.surface.GlassBackdrop(androidx.compose.ui.graphics.rememberGraphicsLayer())
                 CompositionLocalProvider(
-                    com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass,
+                    com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass.takeIf { withGlass },
                     LocalVolumetricBar provides true,
                 ) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        // The page behind the bar, recorded for the glass as in the app.
+                        androidx.compose.foundation.layout.Column(
+                            Modifier.fillMaxSize()
+                                .then(if (withGlass) Modifier.glassBackdropSource(glass) else Modifier)
+                                .background(MaterialTheme.colorScheme.background),
+                        ) {
+                            repeat(9) { i ->
+                                androidx.compose.material3.Text(
+                                    "Строка страницы под панелью $i",
+                                    Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                        }
                         Box(Modifier.fillMaxWidth()) {
                             ArdttNavigationBar(
                                 items = listOf(
@@ -84,8 +101,29 @@ class VolumetricBarShots {
         tilt.value = Offset(-0.8f, 0f)
         compose.mainClock.advanceTimeBy(100)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_tilt_right.png")
+        tilt.value = Offset(0.8f, 0f)
+        compose.mainClock.advanceTimeBy(100)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_tilt_left.png")
         tilt.value = Offset(0f, 0.8f)
         compose.mainClock.advanceTimeBy(100)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_tilt_up.png")
+    }
+
+    @Test fun plainAndDark() {
+        bar(withGlass = false)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_rest.png")
+        tilt.value = Offset(0.8f, -0.5f)
+        compose.mainClock.advanceTimeBy(100)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_tilt.png")
+    }
+
+    @Test fun darkGlass() {
+        bar(theme = "dark")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_dark_rest.png")
+    }
+
+    @Test fun darkPlain() {
+        bar(withGlass = false, theme = "dark")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_dark_plain.png")
     }
 }

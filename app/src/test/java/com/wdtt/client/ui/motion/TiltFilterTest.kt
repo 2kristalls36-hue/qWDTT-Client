@@ -18,12 +18,12 @@ class TiltFilterTest {
     @Test fun aQuickTurnLeansThenSettles() {
         val f = TiltFilter()
         f.update(0f, 30f, 0f)
-        // 10° to the side at once: half of the whole lean.
-        val now = f.update(10f, 30f, 0.02f)
-        assertTrue(now.x in 0.45f..0.5f)
-        // Kept there for eight seconds: back to flat, for the new angle.
+        // 6° to the side at once: half of the whole lean.
+        val now = f.update(6f, 30f, 0.02f)
+        assertTrue("${now.x}", now.x in 0.45f..0.5f)
+        // Kept there for twenty seconds: back to flat, for the new angle.
         var t = now
-        repeat(400) { t = f.update(10f, 30f, 0.02f) }
+        repeat(1000) { t = f.update(6f, 30f, 0.02f) }
         assertTrue("settled: ${t.x}", abs(t.x) < 0.05f)
     }
 
@@ -35,7 +35,7 @@ class TiltFilterTest {
         g.update(179f, 0f, 0f)
         // 179° → −179° is 2° on, not 358° back.
         val t = g.update(-179f, 0f, 0.02f)
-        assertTrue("small: ${t.x}", t.x in 0.05f..0.12f)
+        assertTrue("small: ${t.x}", t.x in 0.1f..0.2f)
     }
 
     @Test fun anglesFromGravity() {

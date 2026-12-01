@@ -109,7 +109,6 @@ fun ProfileSheet(
                     Text(view.untilText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            view.barFraction?.let { SubscriptionBar(it, view.tone) }
             Text(view.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -244,30 +243,6 @@ private fun Block(title: String?, content: @Composable ColumnScope.() -> Unit) {
             )
         }
         content()
-    }
-}
-
-@Composable
-private fun SubscriptionBar(fraction: Float, tone: SubscriptionTone) {
-    val target = when (tone) {
-        SubscriptionTone.Warn -> ToneColors.Warn
-        SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
-        else -> Color(0xFF22C55E)
-    }
-    val color by animateColorAsState(target, tween(300), label = "bar")
-    // Grows from zero when the sheet opens, then follows changes.
-    val width = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(fraction) {
-        width.animateTo(fraction, tween(700, delayMillis = 150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-    ) {
-        Box(Modifier.fillMaxWidth(width.value).height(8.dp).clip(RoundedCornerShape(8.dp)).background(color))
     }
 }
 

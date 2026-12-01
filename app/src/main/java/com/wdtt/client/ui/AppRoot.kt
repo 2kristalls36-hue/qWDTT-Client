@@ -26,6 +26,7 @@ import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
+import com.wdtt.client.ui.motion.parallax
 
 internal object Routes {
     const val HOME = "tunnel"
@@ -73,13 +74,14 @@ fun AppRoot(settingsStore: SettingsStore) {
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
     val magnetOn by lite.magnet.collectAsState(false)
-    // «Объёмная панель» (beta): a kind of the glass bar, only with the glass on; not with the
-    // system's animations off or in battery saver.
-    // Read at the start (see StartupSettings): the bar does not play its turning-on at launch.
-    val volumetricSaved by lite.volumetricBar.collectAsState(null)
-    val volumetricOn = (volumetricSaved ?: startup.volumetricBar ?: false) && backdrop != null && androidx.compose.runtime.remember {
+    // «Параллакс» (beta): not with the system's animations off or in battery saver. Read at
+    // the start with the others (see StartupSettings).
+    val parallaxSaved by lite.parallax.collectAsState(null)
+    val parallaxOn = (parallaxSaved ?: startup.parallax ?: false) && androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
+    val tiltState = com.wdtt.client.ui.motion.rememberDeviceTilt(parallaxOn)
+    val parallaxTilt = tiltState.takeIf { parallaxOn }
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -131,13 +133,18 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,
-        com.wdtt.client.ui.components.layout.LocalVolumetricBar provides volumetricOn,
+        com.wdtt.client.ui.motion.LocalParallax provides parallaxTilt,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(modifier = Modifier.fillMaxSize())
+        // With the parallax the background is in layers that slide as the phone tilts; it
+        // comes in and goes with a fade.
+        androidx.compose.animation.Crossfade(parallaxTilt != null, label = "backdrop") { layered ->
+            if (layered) com.wdtt.client.ui.components.layout.ParallaxBackdrop(tiltState, Modifier.fillMaxSize())
+            else ArdttBackdrop(modifier = Modifier.fillMaxSize())
+        }
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -145,7 +152,8 @@ fun AppRoot(settingsStore: SettingsStore) {
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
-            modifier = Modifier.fillMaxSize(),
+            // The screens float a little in front of the background.
+            modifier = Modifier.fillMaxSize().parallax(parallaxTilt, com.wdtt.client.ui.motion.Parallax.SCREEN_DP),
         ) { page ->
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {

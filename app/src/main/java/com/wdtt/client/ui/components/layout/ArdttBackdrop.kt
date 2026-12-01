@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import com.wdtt.client.ui.motion.parallax
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -55,12 +57,12 @@ private object ArdttBackdropDefaults {
     const val LightSecondaryGlowAlpha = 0.14f
 }
 
-/** Soft gradient + glow orbs behind non-tunnel screens. */
+/** The soft vertical gradient under every background. */
 @Composable
-fun ArdttBackdrop(modifier: Modifier = Modifier) {
+private fun rememberBackdropBrush(): Brush {
     val colors = MaterialTheme.colorScheme
     val dark = isDarkSurface()
-    val baseBrush = remember(colors.background, colors.surface, colors.surfaceVariant, dark) {
+    return remember(colors.background, colors.surface, colors.surfaceVariant, dark) {
         Brush.verticalGradient(
             colors = if (dark) {
                 listOf(
@@ -85,6 +87,75 @@ fun ArdttBackdrop(modifier: Modifier = Modifier) {
             },
         )
     }
+}
+
+/**
+ * The background with «Параллакс» on: the same soft gradient, and over it two layers far
+ * behind the screen that slide against the screens as the phone tilts ([tilt]): two wide
+ * glows in the colours of the app icon, deepest, and a fine grid of dots, nearer. The
+ * grid is what the eye follows; the glows give the depth.
+ */
+@Composable
+fun ParallaxBackdrop(tilt: androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val dark = isDarkSurface()
+    val violet = Color(0xFFB026FF).copy(alpha = if (dark) 0.15f else 0.09f)
+    val blue = Color(0xFF3D5AFE).copy(alpha = if (dark) 0.13f else 0.08f)
+    val dot = colors.onBackground.copy(alpha = if (dark) 0.12f else 0.10f)
+    Box(modifier.fillMaxSize().background(rememberBackdropBrush())) {
+        androidx.compose.foundation.Canvas(
+            Modifier.matchParentSize().parallax(tilt, com.wdtt.client.ui.motion.Parallax.BACK_GLOW_DP),
+        ) {
+            val w = size.width
+            val h = size.height
+            // Past the edges: the layer slides, the screen's edge never shows its end.
+            val m = 24.dp.toPx()
+            val all = androidx.compose.ui.geometry.Size(w + m * 2, h + m * 2)
+            val from = androidx.compose.ui.geometry.Offset(-m, -m)
+            drawRect(
+                Brush.radialGradient(listOf(violet, Color.Transparent), center = androidx.compose.ui.geometry.Offset(w * 0.08f, h * 0.16f), radius = w * 0.9f),
+                topLeft = from, size = all,
+            )
+            drawRect(
+                Brush.radialGradient(listOf(blue, Color.Transparent), center = androidx.compose.ui.geometry.Offset(w * 0.95f, h * 0.8f), radius = w * 0.95f),
+                topLeft = from, size = all,
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(
+            Modifier
+                .matchParentSize()
+                .parallax(tilt, com.wdtt.client.ui.motion.Parallax.BACK_GRID_DP)
+                .drawWithCache {
+                    val step = 22.dp.toPx()
+                    val m = step * 2
+                    val w = size.width
+                    val h = size.height
+                    val points = buildList {
+                        var y = -m
+                        while (y < h + m) {
+                            var x = -m + step / 2f
+                            while (x < w + m) {
+                                add(androidx.compose.ui.geometry.Offset(x, y))
+                                x += step
+                            }
+                            y += step
+                        }
+                    }
+                    val r = 2.2.dp.toPx()
+                    onDrawBehind {
+                        drawPoints(points, androidx.compose.ui.graphics.PointMode.Points, dot, strokeWidth = r, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                },
+        )
+    }
+}
+
+/** Soft gradient + glow orbs behind non-tunnel screens. */
+@Composable
+fun ArdttBackdrop(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val dark = isDarkSurface()
+    val baseBrush = rememberBackdropBrush()
 
     val glowColors = if (dark) {
         listOf(

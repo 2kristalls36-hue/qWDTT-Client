@@ -25,7 +25,6 @@ import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
-import com.wdtt.client.ui.components.layout.LocalVolumetricBar
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.After
 import org.junit.Rule
@@ -35,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** «Объёмная панель» for review: at rest, pressed at an end and in the middle, the phone tilted. */
+/** The glass tray for review: at rest, pressed at an end, the phone tilted (parallax on). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h220dp-xhdpi")
@@ -45,7 +44,8 @@ class VolumetricBarShots {
 
     @After fun reset() { com.wdtt.client.ui.motion.deviceTiltOverride = null }
 
-    private val volumetric = mutableStateOf(true)
+    /** The glass on or off: the glass bar is the tray with the drop. */
+    private val glassOn = mutableStateOf(true)
 
     private fun bar(withGlass: Boolean = true, theme: String = "light") {
         com.wdtt.client.ui.motion.deviceTiltOverride = tilt
@@ -54,8 +54,8 @@ class VolumetricBarShots {
             ArdttTheme(theme) {
                 val glass = com.wdtt.client.ui.components.surface.GlassBackdrop(androidx.compose.ui.graphics.rememberGraphicsLayer())
                 CompositionLocalProvider(
-                    com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass.takeIf { withGlass },
-                    LocalVolumetricBar provides volumetric.value,
+                    com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass.takeIf { withGlass && glassOn.value },
+                    com.wdtt.client.ui.motion.LocalParallax provides tilt,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         // The page behind the bar, recorded for the glass as in the app.
@@ -112,18 +112,18 @@ class VolumetricBarShots {
     }
 
     @Test fun withoutGlassFlat() {
-        // Without the glass the bar stays as it is: no groove, no tilt.
+        // Without the glass: no groove, no drop; with the parallax the bar only leans a little.
         tilt.value = Offset(0.8f, -0.5f)
         bar(withGlass = false)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_flat.png")
     }
 
-    /** Turning the 3D bar on: frames of the change for review (volumetric_on_<ms>.png). */
+    /** Turning the glass on: frames of the change for review (volumetric_on_<ms>.png). */
     @Test fun turningOn() {
-        volumetric.value = false
+        glassOn.value = false
         bar()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_on_0000.png")
-        volumetric.value = true
+        glassOn.value = true
         var t = 0L
         listOf(16L, 64L, 80L, 80L, 80L, 100L, 120L, 200L, 400L).forEach {
             compose.mainClock.advanceTimeBy(it)
@@ -131,7 +131,7 @@ class VolumetricBarShots {
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_on_%04d.png".format(t))
         }
         // Turning off goes back without a jump.
-        volumetric.value = false
+        glassOn.value = false
         compose.mainClock.advanceTimeBy(1000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_off.png")
     }

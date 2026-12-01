@@ -408,8 +408,8 @@ fun ArdttNavigationBar(
     // brings it there) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
     // «Объёмная панель»: whether a finger is down on the bar and where along it (−1..1).
-    // Only in the glass bar (the settings offer it only with the glass on).
-    val volumetric = LocalVolumetricBar.current && glassBar
+    // The glass bar is a tray with a groove and a drop on a spring (see Volumetric).
+    val volumetric = glassBar
     var held by remember { mutableStateOf(false) }
     var pressN by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val grabWatch = Modifier.pointerInput(count) {
@@ -565,16 +565,19 @@ fun ArdttNavigationBar(
             seat.snapTo(0f)
         }
     }
-    val deviceTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(volShown)
-    val plate = if (volShown) Modifier.graphicsLayer {
-        val t = deviceTilt.value
+    // «Параллакс»: the phone's tilt, or null while it is off (the light then stays put).
+    val tiltState = com.wdtt.client.ui.motion.LocalParallax.current
+    val tiltNow: () -> Offset = { tiltState?.value ?: Offset.Zero }
+    val plate = if (volShown || tiltState != null) Modifier.graphicsLayer {
+        val t = tiltNow()
         val k = vol.coerceIn(0f, 1f)
         // The phone's tilt is held back while a finger holds the plate.
         val free = 1f - (1f - Volumetric.HELD_TILT_SHARE) * pressAmount
-        // The plate stays level with the world as the phone tilts: tipped to the right,
-        // its right end comes towards the eyes, as a press on the left would make it.
-        rotationY = (pressTurn + t.x * Volumetric.DEVICE_TURN_DEG * free) * k
-        rotationX = -t.y * Volumetric.DEVICE_NOD_DEG * free * k
+        // With the parallax the bar leans a little with the phone, staying level with the
+        // world: tipped to the right, its right end comes towards the eyes. Under the finger
+        // (glass) it turns much more.
+        rotationY = pressTurn * k + t.x * Volumetric.DEVICE_TURN_DEG * free
+        rotationX = -t.y * Volumetric.DEVICE_NOD_DEG * free
         val sc = Volumetric.pressScale(pressN, pressAmount) * Volumetric.landing(seat.value)
         scaleX = sc
         scaleY = sc
@@ -703,7 +706,7 @@ fun ArdttNavigationBar(
                             Modifier
                                 .matchParentSize()
                                 .drawBehind {
-                                    val t = deviceTilt.value
+                                    val t = tiltNow()
                                     val shade = Volumetric.shade(t) * density
                                     val groove = Volumetric.groove(
                                         size.width, size.height, puckRestHeight(ArdttSize.NavTrack.toPx(), density),
@@ -764,7 +767,7 @@ fun ArdttNavigationBar(
                         .then(
                             if (volShown) Modifier
                                 .graphicsLayer {
-                                    val d = Volumetric.slide(deviceTilt.value) * vol.coerceIn(0f, 1f)
+                                    val d = Volumetric.slide(tiltNow()) * vol.coerceIn(0f, 1f)
                                     translationX = d.x * density
                                     translationY = d.y * density
                                 }
@@ -773,7 +776,7 @@ fun ArdttNavigationBar(
                                     val r = minOf(dropletRadius.toPx(), size.height / 2f)
                                     drawPuckGlare(
                                         androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)),
-                                        deviceTilt.value, dark, vol.coerceIn(0f, 1f),
+                                        tiltNow(), dark, vol.coerceIn(0f, 1f),
                                     )
                                 }
                             else Modifier
@@ -815,7 +818,7 @@ fun ArdttNavigationBar(
         tonalElevation = ArdttElevation.None,
         // A shadow graphics layer paints this translucent shell opaque for a frame.
         shadowElevation = ArdttElevation.None,
-        modifier = outer.snowCap(barRadius, seed = 1),
+        modifier = outer.then(plate).snowCap(barRadius, seed = 1),
     ) {
         Box(
             modifier = Modifier

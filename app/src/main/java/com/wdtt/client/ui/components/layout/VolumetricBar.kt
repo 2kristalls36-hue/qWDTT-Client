@@ -1,6 +1,5 @@
 package com.wdtt.client.ui.components.layout
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -13,24 +12,25 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.abs
 
 /**
- * «Объёмная панель» (beta, with the liquid glass only): the tab bar as a solid tray. A groove runs along it, and the
- * selection lies in the groove as a puck, its top level with the tray or a little above;
- * the finger slides the puck along the groove. The tray leans with the phone, and the
- * light stays with the world: the shade of the groove's wall, the puck's shadow and the
- * glare on it move as the phone turns. Under the finger the puck is pushed down a little,
- * and the tray turns towards the press, more at its ends, not at all in the middle, where
- * it is pushed in a little as a whole.
+ * The glass tab bar as a solid tray. A groove runs along it, and the selection lies in the
+ * groove as a drop, its top a little proud of the tray; the finger slides the drop along
+ * the groove and presses it down on its spring, and the tray turns towards the press, more
+ * at its ends, not at all in the middle, where it is pushed in a little as a whole. With
+ * «Параллакс» on the tray leans a little with the phone and the light stays with the
+ * world: the shade of the groove's wall, the drop's shadow and its glare move as the
+ * phone turns.
  */
-val LocalVolumetricBar = staticCompositionLocalOf { false }
-
 internal object Volumetric {
     /** Turn of the tray pressed at its very end, degrees. */
     const val PRESS_TILT_DEG = 8f
     /** How much the tray is pushed in, pressed in the middle (scale). */
     const val PRESS_PUSH = 0.02f
-    /** Lean with the phone at the whole tilt, degrees: around the vertical, the horizontal axis. */
-    const val DEVICE_TURN_DEG = 10f
-    const val DEVICE_NOD_DEG = 8f
+    /**
+     * Lean with the phone at the whole tilt («Параллакс»), degrees: around the vertical, the
+     * horizontal axis. Slight: the tray turns much more under the finger.
+     */
+    const val DEVICE_TURN_DEG = 3f
+    const val DEVICE_NOD_DEG = 2.5f
     /** While pressed the tray follows the finger; the phone's tilt is mostly held back. */
     const val HELD_TILT_SHARE = 0.3f
     /** The puck at rest stands a little proud of the tray: this much larger than the droplet. */
@@ -92,7 +92,9 @@ internal object Volumetric {
         Offset(tilt.x * LIGHT_SHIFT_DP, GROOVE_SHADE_DP + tilt.y * LIGHT_SHIFT_DP)
 
     /** The puck's slide in its groove with the phone's [tilt], dp. */
-    fun slide(tilt: Offset): Offset = Offset(-tilt.x * PUCK_SLIDE_DP, -tilt.y * PUCK_SLIDE_DP * 0.5f)
+    fun slide(tilt: Offset): Offset = com.wdtt.client.ui.motion.Parallax.shift(tilt, 1f).let {
+        Offset(it.x * PUCK_SLIDE_DP, it.y * PUCK_SLIDE_DP * 0.5f)
+    }
 
     /**
      * The groove for a puck of height [puckH] at rest: along the whole tray, [clear] wider

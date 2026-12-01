@@ -139,12 +139,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        // With the parallax the background is in layers that slide as the phone tilts; it
-        // comes in and goes with a fade.
-        androidx.compose.animation.Crossfade(parallaxTilt != null, label = "backdrop") { layered ->
-            if (layered) com.wdtt.client.ui.components.layout.ParallaxBackdrop(tiltState, Modifier.fillMaxSize())
-            else ArdttBackdrop(modifier = Modifier.fillMaxSize())
-        }
+        // With the parallax its layers slide as the phone tilts.
+        ArdttBackdrop(Modifier.fillMaxSize(), tilt = parallaxTilt)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).

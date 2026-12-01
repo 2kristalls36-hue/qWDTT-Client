@@ -57,6 +57,17 @@ class TiltFilter(
 
     companion object {
         const val FULL_DEG = 12f
+        /**
+         * Least change of the tilt shown: 0.01 of the whole, 0.12°, under 0.2 dp of the
+         * deepest layer's slide; and the tilt dies out to zero below that.
+         */
+        const val STEP = 0.01f
+
+        fun worthShowing(shown: Offset, next: Offset): Boolean {
+            val settled = kotlin.math.abs(next.x) < STEP && kotlin.math.abs(next.y) < STEP
+            if (settled) return shown != Offset.Zero
+            return kotlin.math.abs(next.x - shown.x) >= STEP || kotlin.math.abs(next.y - shown.y) >= STEP
+        }
 
         /** Roll and pitch, degrees, from the direction of gravity in the phone's axes. */
         fun angles(gx: Float, gy: Float, gz: Float): Pair<Float, Float> {
@@ -105,7 +116,13 @@ fun rememberDeviceTilt(enabled: Boolean): State<Offset> {
                 val dt = if (last == 0L) 0f else ((e.timestamp - last) / 1e9f).coerceIn(0f, 0.5f)
                 last = e.timestamp
                 val (roll, pitch) = TiltFilter.angles(g[0], g[1], g[2])
-                tilt.value = filter.update(roll, pitch, dt)
+                // Only a change the eye could see goes out: every new value redraws the
+                // layers that move (and the glass over them), and the sensor reports 50
+                // times a second, also while the phone lies still.
+                val next = filter.update(roll, pitch, dt)
+                if (TiltFilter.worthShowing(tilt.value, next)) {
+                    tilt.value = if (kotlin.math.abs(next.x) < TiltFilter.STEP && kotlin.math.abs(next.y) < TiltFilter.STEP) Offset.Zero else next
+                }
             }
 
             override fun onAccuracyChanged(s: Sensor?, accuracy: Int) = Unit

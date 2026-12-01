@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
-import com.wdtt.client.ui.components.layout.ParallaxBackdrop
+import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.surface.glassBackdropSource
 import com.wdtt.client.ui.motion.LocalParallax
 import com.wdtt.client.ui.motion.Parallax
@@ -64,7 +64,7 @@ class ParallaxShots {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().glassBackdropSource(glass)) {
-                            ParallaxBackdrop(tilt)
+                            ArdttBackdrop(tilt = tilt)
                             Column(
                                 Modifier.fillMaxSize().parallax(tilt, Parallax.SCREEN_DP).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.motion
 
+import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,5 +46,15 @@ class TiltFilterTest {
         assertEquals(0f, p0, 1e-4f)
         // Stood up facing the eyes: pitch 90°.
         assertEquals(90f, TiltFilter.angles(0f, 9.81f, 0f).second, 1e-3f)
+    }
+
+    @Test fun onlyVisibleChangesGoOut() {
+        val shown = Offset(0.2f, -0.1f)
+        // A tremble under a step: nothing to redraw.
+        assertTrue(!TiltFilter.worthShowing(shown, Offset(0.205f, -0.104f)))
+        assertTrue(TiltFilter.worthShowing(shown, Offset(0.212f, -0.1f)))
+        // Dying out: once under a step it goes to zero, once.
+        assertTrue(TiltFilter.worthShowing(Offset(0.012f, 0f), Offset(0.004f, 0f)))
+        assertTrue(!TiltFilter.worthShowing(Offset.Zero, Offset(0.004f, -0.003f)))
     }
 }

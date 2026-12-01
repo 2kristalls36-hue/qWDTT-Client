@@ -528,16 +528,23 @@ fun ArdttNavigationBar(
         spring(dampingRatio = 0.6f, stiffness = 420f),
         label = "tabLens",
     )
-    // «Объёмная панель»: the press goes in and springs back a little past rest on release;
-    // the plate's turn follows the finger along the bar.
+    // «Объёмная панель»: the drop sits on a spring. Pressed, it goes down past the stop and
+    // settles back a little; let go, it jumps up past rest and swings once or twice
+    // (about 0.4 s). The tray is pushed and turned on the same spring, the turn following
+    // the finger along the bar.
+    val puckPress by animateFloatAsState(
+        if (touching && volumetric) 1f else 0f,
+        Volumetric.SPRING,
+        label = "puckPress",
+    )
     val pressAmount by animateFloatAsState(
         if (held && volumetric) 1f else 0f,
-        spring(dampingRatio = 0.5f, stiffness = 500f),
+        Volumetric.SPRING,
         label = "plateHeld",
     )
     val pressTurn by animateFloatAsState(
         if (held && volumetric) Volumetric.pressTurn(pressN) else 0f,
-        spring(dampingRatio = 0.6f, stiffness = 380f),
+        spring(dampingRatio = 0.5f, stiffness = 420f),
         label = "plateTurn",
     )
     val deviceTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(volumetric)
@@ -557,10 +564,10 @@ fun ArdttNavigationBar(
     // The droplet: classic — swells while touched; 3D — a puck a little proud of the tray at
     // rest, pushed down under the finger.
     val dropletHeightK: () -> Float = {
-        if (volumetric) 0.86f * (1f + Volumetric.RAISE * (1f - lens)) else 0.86f + 0.14f * lens
+        if (volumetric) 0.86f * Volumetric.puckScale(puckPress) else 0.86f + 0.14f * lens
     }
     val dropletWidthK: () -> Float = {
-        if (volumetric) NavDropletWidth * (1f + Volumetric.RAISE * (1f - lens)) else NavDropletWidth + 0.2f * lens
+        if (volumetric) NavDropletWidth * Volumetric.puckScale(puckPress) else NavDropletWidth + 0.2f * lens
     }
     // Where the droplet is, in tab slots: its centre and its half width. The tabs take
     // their colour only inside it, so the colour moves exactly with the droplet.
@@ -686,7 +693,7 @@ fun ArdttNavigationBar(
                                         (ArdttSize.NavTrack.toPx() - 8.dp.toPx()) * dropletHeightK(), dropletWidthK(),
                                         dropletRadius.toPx(), Volumetric.slide(t) * density,
                                     )
-                                    drawPuckShadow(puck, groove, shade, raise = 1f - lens, dark = dark, cutOut = true)
+                                    drawPuckShadow(puck, groove, shade, raise = 1f - puckPress, dark = dark, cutOut = true)
                                 },
                         )
                     }
@@ -756,10 +763,10 @@ fun ArdttNavigationBar(
                         // stay in the flat middle, not curl along the rim.
                         bezel = NavDropletBezel,
                         // Held, the swollen droplet bends the light more at its rim.
-                        depth = if (volumetric) 2.dp + 2.dp * (1f - lens) else 2.dp + 3.dp * lens,
+                        depth = if (volumetric) 2.dp + 2.dp * (1f - puckPress).coerceAtLeast(0f) else 2.dp + 3.dp * lens,
                         // A little magnification, like a magnifying lens over the tab; the
                         // labels are kept narrow enough to stay in the flat middle (see NavBarTab).
-                        zoom = if (volumetric) NavDropletZoom + 0.03f * (1f - lens) else NavDropletZoom + 0.04f * lens,
+                        zoom = if (volumetric) NavDropletZoom + 0.03f * (1f - puckPress).coerceAtLeast(0f) else NavDropletZoom + 0.04f * lens,
                         blur = 0.dp,
                         underlay = lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f),
                         fringe = 0.45f, dispersion = 0.2f,

@@ -33,8 +33,15 @@ internal object Volumetric {
     const val DEVICE_NOD_DEG = 8f
     /** While pressed the tray follows the finger; the phone's tilt is mostly held back. */
     const val HELD_TILT_SHARE = 0.3f
-    /** The puck at rest stands a little proud of the tray: this much larger than pushed down. */
+    /** The puck at rest stands a little proud of the tray: this much larger than the droplet. */
     const val RAISE = 0.04f
+    /** How far the puck goes down under the finger: this much smaller than at rest. */
+    const val PRESS_DEPTH = 0.09f
+    /**
+     * The spring under the puck (and the tray): it overshoots by about a fifth, the second
+     * swing is small, settled in about 0.4 s.
+     */
+    val SPRING = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.45f, stiffness = 600f)
     /** The puck slides in its groove with the phone's tilt, at the whole tilt, dp. */
     const val PUCK_SLIDE_DP = 2f
     /** Gap between the puck at rest and the lip of its groove, dp: the puck lies on the slope. */
@@ -54,6 +61,12 @@ internal object Volumetric {
 
     /** The tray's turn for a press at [n] (see [along]): the end pressed goes in. */
     fun pressTurn(n: Float): Float = PRESS_TILT_DEG * n
+
+    /**
+     * The puck's size against the droplet's for [press]: 0 at rest, 1 pushed down; past 1
+     * (the spring's overshoot) deeper, below 0 (the jump back) above rest.
+     */
+    fun puckScale(press: Float): Float = (1f + RAISE) * (1f - PRESS_DEPTH * press)
 
     /** The tray's scale for a press at [n], [amount] 0..1 of the press. */
     fun pressScale(n: Float, amount: Float): Float = 1f - PRESS_PUSH * amount * (1f - abs(n))

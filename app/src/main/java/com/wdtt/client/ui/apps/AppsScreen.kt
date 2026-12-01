@@ -492,7 +492,16 @@ internal fun AppRow(
         },
         title = { Text(app.name, style = AppRowTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         subtitle = { Text(app.packageName, style = AppRowSubtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailing = { com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle) },
+        trailing = {
+            // The row keeps its height (as its loading stub): the switch is not laid out at
+            // the 48 dp of a touch target, touches around it still reach it (Compose widens
+            // the touch area of small controls).
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+            ) {
+                com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle)
+            }
+        },
     )
 }
 

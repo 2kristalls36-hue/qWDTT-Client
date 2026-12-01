@@ -4,8 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
-/** The layers behind the screen slide downhill; those in front, the other way. */
+/** Layers behind the screen slide downhill; the nearer, the more and the quicker. */
 class ParallaxTest {
     @Test fun behindGoesDownhill() {
         // Left edge lowered: downhill is to the left.
@@ -15,13 +16,15 @@ class ParallaxTest {
         assertEquals(0f, Parallax.shift(Offset.Zero, 10f).getDistance(), 0f)
     }
 
-    @Test fun inFrontGoesTheOtherWay() {
+    @Test fun nearerMovesMoreAndQuicker() {
+        val layers = listOf(Parallax.FAR, Parallax.MID, Parallax.NEAR)
         val t = Offset(0.6f, -0.4f)
-        val back = Parallax.shift(t, Parallax.BACK_GLOW_DP)
-        val screens = Parallax.shift(t, Parallax.SCREEN_DP)
-        assertTrue(back.x * screens.x < 0f)
-        assertTrue(back.y * screens.y < 0f)
-        // The deeper, the farther.
-        assertTrue(kotlin.math.abs(back.x) > kotlin.math.abs(Parallax.shift(t, Parallax.BACK_GRID_DP).x))
+        val moves = layers.map { abs(Parallax.shift(t, it.depthDp).x) }
+        assertTrue("farther moves less: $moves", moves[0] < moves[1] && moves[1] < moves[2])
+        val stiff = layers.map { it.stiffness }
+        assertTrue("farther follows slower: $stiff", stiff[0] < stiff[1] && stiff[1] < stiff[2])
+        // The far layer does not swing; the near one, a little.
+        assertEquals(1f, Parallax.FAR.damping, 0f)
+        assertTrue(Parallax.NEAR.damping < 1f)
     }
 }

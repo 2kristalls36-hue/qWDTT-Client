@@ -31,8 +31,6 @@ import com.wdtt.client.ui.components.layout.ArdttNavigationBar
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.surface.glassBackdropSource
 import com.wdtt.client.ui.motion.LocalParallax
-import com.wdtt.client.ui.motion.Parallax
-import com.wdtt.client.ui.motion.parallax
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.After
 import org.junit.Rule
@@ -66,7 +64,7 @@ class ParallaxShots {
                         Box(Modifier.fillMaxSize().glassBackdropSource(glass)) {
                             ArdttBackdrop(tilt = tilt)
                             Column(
-                                Modifier.fillMaxSize().parallax(tilt, Parallax.SCREEN_DP).padding(16.dp),
+                                Modifier.fillMaxSize().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text("qWDTT Client", style = MaterialTheme.typography.headlineSmall)
@@ -99,7 +97,8 @@ class ParallaxShots {
 
     private fun shot(name: String, t: Offset) {
         tilt.value = t
-        compose.mainClock.advanceTimeBy(100)
+        // The layers settle on their springs (the far one is the slowest).
+        compose.mainClock.advanceTimeBy(1500)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/parallax_$name.png")
     }
 
@@ -109,6 +108,14 @@ class ParallaxShots {
         shot("left_down", Offset(1f, 0f))
         shot("right_down", Offset(-1f, 0f))
         shot("top_down", Offset(0f, -1f))
+    }
+
+    /** Mid-motion: 120 ms after a tilt the near layer has gone far, the far one hardly at all. */
+    @Test fun layersLag() {
+        screen("light")
+        tilt.value = Offset(1f, 0f)
+        compose.mainClock.advanceTimeBy(120)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/parallax_moving.png")
     }
 
     @Test fun dark() {

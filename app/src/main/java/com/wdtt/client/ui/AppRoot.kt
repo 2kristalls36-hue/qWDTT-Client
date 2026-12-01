@@ -26,7 +26,6 @@ import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
-import com.wdtt.client.ui.motion.parallax
 
 internal object Routes {
     const val HOME = "tunnel"
@@ -77,9 +76,12 @@ fun AppRoot(settingsStore: SettingsStore) {
     // «Параллакс» (beta): not with the system's animations off or in battery saver. Read at
     // the start with the others (see StartupSettings).
     val parallaxSaved by lite.parallax.collectAsState(null)
-    val parallaxOn = (parallaxSaved ?: startup.parallax ?: false) && androidx.compose.runtime.remember {
+    // Motion in the background (the parallax, the dot waves): not with the system's
+    // animations off or in battery saver.
+    val motionAllowed = androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
+    val parallaxOn = (parallaxSaved ?: startup.parallax ?: false) && motionAllowed
     val tiltState = com.wdtt.client.ui.motion.rememberDeviceTilt(parallaxOn)
     val parallaxTilt = tiltState.takeIf { parallaxOn }
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
@@ -139,8 +141,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        // With the parallax its layers slide as the phone tilts.
-        ArdttBackdrop(Modifier.fillMaxSize(), tilt = parallaxTilt)
+        // With the parallax its layers move as the phone tilts; the screens stay put.
+        ArdttBackdrop(Modifier.fillMaxSize(), tilt = parallaxTilt, animate = motionAllowed)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -148,8 +150,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
-            // The screens float a little in front of the background.
-            modifier = Modifier.fillMaxSize().parallax(parallaxTilt, com.wdtt.client.ui.motion.Parallax.SCREEN_DP),
+            modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {

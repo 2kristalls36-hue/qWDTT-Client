@@ -26,7 +26,6 @@ import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
-import com.wdtt.client.ui.motion.parallaxShift
 
 internal object Routes {
     const val HOME = "tunnel"
@@ -74,25 +73,11 @@ fun AppRoot(settingsStore: SettingsStore) {
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
     val magnetOn by lite.magnet.collectAsState(false)
-    // «Параллакс» (beta): not with the system's animations off or in battery saver. Read at
-    // the start with the others (see StartupSettings).
-    val parallaxSaved by lite.parallax.collectAsState(null)
-    // Motion in the background (the parallax, the dot waves): not with the system's
-    // animations off or in battery saver.
+    // Motion in the background (the dot waves): not with the system's animations off or in
+    // battery saver.
     val motionAllowed = androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
-    val parallaxOn = (parallaxSaved ?: startup.parallax ?: false) && motionAllowed
-    val tiltState = com.wdtt.client.ui.motion.rememberDeviceTilt(parallaxOn)
-    val parallaxTilt = tiltState.takeIf { parallaxOn }
-    // The three layers (see Parallax): back to their places, smoothly, when it is turned off.
-    val backShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.BACK)
-    val midShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.MID)
-    val frontShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.FRONT)
-    // One object for the whole life of the screen: a new one would recompose everything below.
-    val parallaxShifts = androidx.compose.runtime.remember(backShift, midShift, frontShift) {
-        com.wdtt.client.ui.motion.ParallaxShifts(backShift, midShift, frontShift)
-    }
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -144,15 +129,19 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,
-        com.wdtt.client.ui.motion.LocalParallax provides parallaxTilt,
-        com.wdtt.client.ui.motion.LocalParallaxShifts provides parallaxShifts,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        // With the parallax: the background a little, the screens more, the tab bar most.
-        ArdttBackdrop(Modifier.fillMaxSize(), shift = parallaxShifts.back, animate = motionAllowed)
+        // The bright wallpaper with the maximum power level, the calm one with the others;
+        // one flows into the other as the level changes.
+        val wallpaper = androidx.compose.animation.core.animateFloatAsState(
+            if (power == com.wdtt.client.lite.PowerLevel.Maximum) 1f else 0f,
+            androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "wallpaper",
+        )
+        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -160,7 +149,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
-            modifier = Modifier.fillMaxSize().parallaxShift(parallaxShifts.mid),
+            modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {
@@ -191,7 +180,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             selectedRoute = route,
             onSelect = { route = it },
             onPosition = { dropletPos = it },
-            modifier = Modifier.align(Alignment.BottomCenter).parallaxShift(parallaxShifts.front),
+            modifier = Modifier.align(Alignment.BottomCenter),
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)

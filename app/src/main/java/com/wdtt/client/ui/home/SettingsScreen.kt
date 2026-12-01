@@ -323,9 +323,6 @@ fun SettingsScreen() {
                             else -> "Панель вкладок отображается в стандартном виде."
                         }
                     )
-                    val parallax by lite.parallax.collectAsStateWithLifecycle(false)
-                    SwitchLine(ParallaxText.TITLE, parallax) { scope.launch { lite.saveParallax(it) } }
-                    Hint(if (parallax) ParallaxText.ON else ParallaxText.OFF)
                     val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -379,13 +376,6 @@ fun SettingsScreen() {
         }
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
-}
-
-/** The beta switch «Параллакс» and what it means. */
-internal object ParallaxText {
-    const val TITLE = "Параллакс"
-    const val ON = "Фон и элементы интерфейса смещаются при наклоне телефона."
-    const val OFF = "Интерфейс не реагирует на наклон телефона."
 }
 
 /** The switch «Сообщать о новых версиях» and what it means. */

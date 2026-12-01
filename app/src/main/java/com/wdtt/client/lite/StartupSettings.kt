@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * The settings the look of the first frame depends on (theme, power level, glass, screen
- * fit, parallax), read once when the app starts. The first frame is held back until they are here
+ * fit), read once when the app starts. The first frame is held back until they are here
  * (see MainActivity), and the screens fall back on them until their own reading of the
  * settings arrives: so the app opens as it was left instead of opening with the defaults
  * and then jumping to the saved values. On a cold start, as the first one after an update,
@@ -25,8 +25,6 @@ object StartupSettings {
     var glassTransparency: Float? by mutableStateOf(null)
         private set
     var screenFit: Boolean? by mutableStateOf(null)
-        private set
-    var parallax: Boolean? by mutableStateOf(null)
         private set
 
     /** Everything is read (or reading failed and the defaults stand). */
@@ -44,7 +42,6 @@ object StartupSettings {
             liquidGlass = lite.liquidGlass.first()
             glassTransparency = lite.glassTransparency.first()
             screenFit = lite.screenFit.first()
-            parallax = lite.parallax.first()
         } finally {
             ready = true
         }

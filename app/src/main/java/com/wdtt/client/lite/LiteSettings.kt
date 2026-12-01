@@ -39,7 +39,6 @@ class LiteSettings(context: Context) {
         private val HAPTICS = booleanPreferencesKey("haptics")
         private val MAGNET = booleanPreferencesKey("magnet")
         private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
-        private val PARALLAX = booleanPreferencesKey("parallax")
         /** Set once the beta defaults below have been settled for this install. */
         private val BETA_DEFAULTS_SETTLED = booleanPreferencesKey("beta_defaults_settled")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
@@ -99,9 +98,6 @@ class LiteSettings(context: Context) {
     suspend fun settleBetaDefaults(updated: Boolean) = store.edit { settleBetaDefaults(it, updated) }
     suspend fun saveScreenFit(enabled: Boolean) = store.edit { it[SCREEN_FIT] = enabled }
 
-    /** Beta: «Параллакс» — the background and the screens move in layers as the phone tilts; off by default. */
-    val parallax: Flow<Boolean> = store.data.map { it[PARALLAX] ?: false }
-    suspend fun saveParallax(enabled: Boolean) = store.edit { it[PARALLAX] = enabled }
 
     /** Vibration on presses, switches and results; on by default. */
     val haptics: Flow<Boolean> = store.data.map { it[HAPTICS] ?: true }

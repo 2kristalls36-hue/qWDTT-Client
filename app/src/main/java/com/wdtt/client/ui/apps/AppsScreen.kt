@@ -34,7 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.wdtt.client.ui.motion.frontLayerInScreen
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
@@ -219,8 +218,6 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 val bottom = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(2f)
-                    // «Параллакс»: on top with the tab bar, the layer that moves most.
-                    .then(Modifier.frontLayerInScreen(com.wdtt.client.ui.motion.LocalParallaxShifts.current))
                     // As wide as the tab pill below it.
                     .padding(horizontal = ArdttBottomChrome.barSideGap())
                     .padding(bottom = maxOf(ArdttBottomChrome.stickyBottomPadding(), imePad + 8.dp))

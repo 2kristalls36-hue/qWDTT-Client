@@ -46,6 +46,8 @@ class VolumetricBarShots {
 
     /** The glass on or off: the glass bar is the tray with the drop. */
     private val glassOn = mutableStateOf(true)
+    /** The parallax on or off: the tray needs both. */
+    private val parallaxOn = mutableStateOf(true)
 
     private fun bar(withGlass: Boolean = true, theme: String = "light") {
         com.wdtt.client.ui.motion.deviceTiltOverride = tilt
@@ -55,7 +57,7 @@ class VolumetricBarShots {
                 val glass = com.wdtt.client.ui.components.surface.GlassBackdrop(androidx.compose.ui.graphics.rememberGraphicsLayer())
                 CompositionLocalProvider(
                     com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass.takeIf { withGlass && glassOn.value },
-                    com.wdtt.client.ui.motion.LocalParallax provides tilt,
+                    com.wdtt.client.ui.motion.LocalParallax provides tilt.takeIf { parallaxOn.value },
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         // The page behind the bar, recorded for the glass as in the app.
@@ -134,6 +136,17 @@ class VolumetricBarShots {
         glassOn.value = false
         compose.mainClock.advanceTimeBy(1000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_off.png")
+    }
+
+    /** The glass without the parallax: the flat glass bar as before, no groove. */
+    @Test fun glassWithoutParallaxIsFlat() {
+        parallaxOn.value = false
+        bar()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_glass_flat.png")
+        // Turning the parallax on brings the tray in.
+        parallaxOn.value = true
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_glass_parallax.png")
     }
 
     @Test fun darkGlass() {

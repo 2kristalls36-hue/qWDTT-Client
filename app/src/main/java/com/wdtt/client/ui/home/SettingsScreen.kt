@@ -324,7 +324,13 @@ fun SettingsScreen() {
                     )
                     val parallax by lite.parallax.collectAsStateWithLifecycle(false)
                     SwitchLine(ParallaxText.TITLE, parallax) { scope.launch { lite.saveParallax(it) } }
-                    Hint(if (parallax) ParallaxText.ON else ParallaxText.OFF)
+                    Hint(
+                        when {
+                            !parallax -> ParallaxText.OFF
+                            glass && glassSupported -> ParallaxText.ON_GLASS
+                            else -> ParallaxText.ON
+                        }
+                    )
                     val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -384,6 +390,8 @@ fun SettingsScreen() {
 internal object ParallaxText {
     const val TITLE = "Параллакс"
     const val ON = "Фон и элементы интерфейса смещаются при наклоне телефона."
+    /** With the glass on the parallax also makes the glass bar a tray with a groove. */
+    const val ON_GLASS = "Фон и элементы интерфейса смещаются при наклоне телефона.\nПанель вкладок в виде стекла становится объёмной."
     const val OFF = "Интерфейс не реагирует на наклон телефона."
 }
 

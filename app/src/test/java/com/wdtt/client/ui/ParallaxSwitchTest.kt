@@ -46,10 +46,12 @@ class ParallaxSwitchTest {
 
         runBlocking { lite.saveParallax(true) }
         compose.waitForIdle()
-        compose.onNodeWithText(ParallaxText.ON).fetchSemanticsNode()
+        // With the glass on the parallax also makes the glass bar a tray.
+        compose.onNodeWithText(ParallaxText.ON_GLASS).fetchSemanticsNode()
         // Not tied to the glass.
         runBlocking { lite.saveLiquidGlass(false) }
         compose.waitForIdle()
         compose.onNodeWithText(ParallaxText.TITLE).fetchSemanticsNode()
+        compose.onNodeWithText(ParallaxText.ON).fetchSemanticsNode()
     }
 }

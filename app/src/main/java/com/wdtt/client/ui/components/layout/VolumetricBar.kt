@@ -12,12 +12,12 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.abs
 
 /**
- * The glass tab bar as a solid tray. A groove runs along it, and the selection lies in the
+ * The glass tab bar with «Параллакс» on, as a solid tray (without the parallax the glass
+ * bar stays flat). A groove runs along it, and the selection lies in the
  * groove as a drop, its top a little proud of the tray; the finger slides the drop along
  * the groove and presses it down on its spring, and the tray turns towards the press, more
- * at its ends, not at all in the middle, where it is pushed in a little as a whole. With
- * «Параллакс» on the tray leans a little with the phone and the light stays with the
- * world: the shade of the groove's wall, the drop's shadow and its glare move as the
+ * at its ends, not at all in the middle, where it is pushed in a little as a whole. The
+ * tray leans a little with the phone and the light stays with the world: the shade of the groove's wall, the drop's shadow and its glare move as the
  * phone turns.
  */
 internal object Volumetric {

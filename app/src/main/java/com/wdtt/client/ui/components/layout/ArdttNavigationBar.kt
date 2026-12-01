@@ -408,8 +408,9 @@ fun ArdttNavigationBar(
     // brings it there) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
     // «Объёмная панель»: whether a finger is down on the bar and where along it (−1..1).
-    // The glass bar is a tray with a groove and a drop on a spring (see Volumetric).
-    val volumetric = glassBar
+    // The glass bar with «Параллакс» on is a tray with a groove and a drop on a spring (see
+    // Volumetric); without the parallax it is the flat glass with its swelling droplet.
+    val volumetric = glassBar && com.wdtt.client.ui.motion.LocalParallax.current != null
     var held by remember { mutableStateOf(false) }
     var pressN by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val grabWatch = Modifier.pointerInput(count) {
@@ -547,8 +548,8 @@ fun ArdttNavigationBar(
         spring(dampingRatio = 0.5f, stiffness = 420f),
         label = "plateTurn",
     )
-    // «Объёмная панель» turned on or off (not at launch): the flat glass bar becomes the tray
-    // and back. On, the groove sinks in, the drop lifts a little and settles into it with
+    // The tray coming or going (the glass or the parallax turned on or off; not at launch):
+    // the flat glass bar becomes the tray and back. On, the groove sinks in, the drop lifts a little and settles into it with
     // one soft bounce, the tray giving under it (about 0.6 s); off, all of it smooths out
     // without a bounce.
     val vol by animateFloatAsState(if (volumetric) 1f else 0f, Volumetric.CHANGE, label = "volumetric")

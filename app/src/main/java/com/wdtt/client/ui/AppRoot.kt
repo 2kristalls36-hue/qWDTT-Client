@@ -73,9 +73,10 @@ fun AppRoot(settingsStore: SettingsStore) {
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
     val magnetOn by lite.magnet.collectAsState(false)
-    // «Объёмная панель» (beta): not with the system's animations off or in battery saver.
+    // «Объёмная панель» (beta): a kind of the glass bar, only with the glass on; not with the
+    // system's animations off or in battery saver.
     val volumetricSaved by lite.volumetricBar.collectAsState(false)
-    val volumetricOn = volumetricSaved && androidx.compose.runtime.remember {
+    val volumetricOn = volumetricSaved && backdrop != null && androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)

@@ -408,7 +408,8 @@ fun ArdttNavigationBar(
     // brings it there) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
     // «Объёмная панель»: whether a finger is down on the bar and where along it (−1..1).
-    val volumetric = LocalVolumetricBar.current
+    // Only in the glass bar (the settings offer it only with the glass on).
+    val volumetric = LocalVolumetricBar.current && glassBar
     var held by remember { mutableStateOf(false) }
     var pressN by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val grabWatch = Modifier.pointerInput(count) {
@@ -781,7 +782,7 @@ fun ArdttNavigationBar(
         tonalElevation = ArdttElevation.None,
         // A shadow graphics layer paints this translucent shell opaque for a frame.
         shadowElevation = ArdttElevation.None,
-        modifier = outer.then(plate).snowCap(barRadius, seed = 1),
+        modifier = outer.snowCap(barRadius, seed = 1),
     ) {
         Box(
             modifier = Modifier
@@ -791,32 +792,7 @@ fun ArdttNavigationBar(
                 .then(grabWatch)
                 .then(dragToSelect),
         ) {
-            if (volumetric) {
-                val dark = isDarkSurface()
-                val face = lerp(shell.copy(alpha = 1f), Color.White, if (dark) 0.10f else 0.75f)
-                val tint = colors.primary.copy(alpha = if (dark) 0.20f else 0.12f)
-                Canvas(Modifier.matchParentSize()) {
-                    val t = deviceTilt.value
-                    val shade = Volumetric.shade(t) * density
-                    val groove = Volumetric.groove(
-                        size.width, size.height, puckRestHeight(size.height, density),
-                        Volumetric.GROOVE_CLEAR_DP * density, dropletRadius.toPx(),
-                    )
-                    drawGroove(groove, shade, dark)
-                    val raise = 1f - pressAmount
-                    val k = 1f + Volumetric.RAISE * raise
-                    val puck = puckRect(
-                        size.width, size.height, NavBarDefaults.TrackPadding.toPx(), count, selPos.value,
-                        (size.height - 8.dp.toPx()) * 0.86f * k, NavDropletWidth * k,
-                        dropletRadius.toPx(), Volumetric.slide(t) * density,
-                    )
-                    drawPuckShadow(puck, groove, shade, raise, dark, cutOut = false)
-                    drawPuckFace(puck, face, tint, dark)
-                    drawPuckGlare(puck, t, dark)
-                }
-            } else {
-                SelectionDroplet(count = count, pos = selPos.value, velocity = selPos.velocity, dark = isDarkSurface(), glass = false, corner = dropletRadius)
-            }
+            SelectionDroplet(count = count, pos = selPos.value, velocity = selPos.velocity, dark = isDarkSurface(), glass = false, corner = dropletRadius)
             tabs()
         }
     }

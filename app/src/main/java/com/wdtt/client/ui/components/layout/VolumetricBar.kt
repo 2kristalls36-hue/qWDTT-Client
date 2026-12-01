@@ -8,13 +8,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.abs
 
 /**
- * «Объёмная панель» (beta): the tab bar as a solid tray. A groove runs along it, and the
+ * «Объёмная панель» (beta, with the liquid glass only): the tab bar as a solid tray. A groove runs along it, and the
  * selection lies in the groove as a puck, its top level with the tray or a little above;
  * the finger slides the puck along the groove. The tray leans with the phone, and the
  * light stays with the world: the shade of the groove's wall, the puck's shadow and the
@@ -38,10 +37,12 @@ internal object Volumetric {
     const val RAISE = 0.04f
     /** The puck slides in its groove with the phone's tilt, at the whole tilt, dp. */
     const val PUCK_SLIDE_DP = 2f
-    /** Gap between the puck at rest and the wall of its groove, dp. */
-    const val GROOVE_CLEAR_DP = 2.5f
-    /** How far the wall's shade reaches over the groove's floor with the light straight above, dp. */
+    /** Gap between the puck at rest and the lip of its groove, dp: the puck lies on the slope. */
+    const val GROOVE_CLEAR_DP = 3f
+    /** How far the shadows fall with the light straight above, dp. */
     const val GROOVE_SHADE_DP = 3.5f
+    /** How wide the groove's sloping wall is, from the lip down to the floor, dp. */
+    const val GROOVE_SLOPE_DP = 5f
     /** How far the shadows move at the whole tilt of the phone, dp. */
     const val LIGHT_SHIFT_DP = 3f
     /** Camera distance for the tray's perspective, in multiples of the density. */
@@ -91,77 +92,102 @@ private fun RoundRect.grown(by: Float) = RoundRect(
     CornerRadius(topLeftCornerRadius.x + by),
 )
 
-/** The part of [area] left uncovered by [area] moved by [by]: a band along its walls facing away from [by]. */
-private fun band(area: RoundRect, by: Offset): Path =
-    Path().apply { op(area.path(), area.shifted(by).path(), PathOperation.Difference) }
-
 /**
- * The groove along the tray: a darker floor, the shade of the wall on the light's side
- * ([shade], px, where the shadows fall) and the lit edge of the opposite wall.
+ * The groove along the tray, a soft trough with no edge: its walls slope down to the floor
+ * over [Volumetric.GROOVE_SLOPE_DP], shaded on the light's side and lit on the other
+ * ([shade], px, is where the shadows fall), most where the slope is steepest, fading at
+ * the lip and at the floor.
  */
 internal fun DrawScope.drawGroove(groove: RoundRect, shade: Offset, dark: Boolean) {
-    drawPath(groove.path(), Color.Black.copy(alpha = if (dark) 0.24f else 0.08f))
-    val steps = 5
-    val a = (if (dark) 0.42f else 0.20f) / steps
-    for (i in 1..steps) drawPath(band(groove, shade * (i.toFloat() / steps)), Color.Black.copy(alpha = a))
+    drawPath(groove.path(), Color.Black.copy(alpha = if (dark) 0.18f else 0.05f))
     val d = shade.getDistance()
-    if (d > 0f) {
-        val lit = shade * (-1.3f * density / d)
-        drawPath(band(groove, lit), Color.White.copy(alpha = if (dark) 0.14f else 0.85f))
+    val dir = if (d > 0f) shade / d else Offset(0f, 1f)
+    val c = Offset((groove.left + groove.right) / 2f, (groove.top + groove.bottom) / 2f)
+    val reach = abs(dir.x) * groove.width / 2f + abs(dir.y) * groove.height / 2f
+    // Leaning the phone deepens the shade of the wall that turns from the light.
+    val strength = (d / (Volumetric.GROOVE_SHADE_DP * density)).coerceIn(0.6f, 1.8f)
+    val shadeA = (if (dark) 0.32f else 0.17f) * strength
+    val litA = if (dark) 0.09f else 0.5f
+    val slope = Volumetric.GROOVE_SLOPE_DP * density
+    val rings = 12
+    val step = slope / rings
+    val radius = groove.topLeftCornerRadius.x
+    for (i in 0 until rings) {
+        val u = (i + 0.5f) / rings
+        // A rounded wall: flat at the lip, steepest halfway, flat again at the floor.
+        val k = kotlin.math.sin(Math.PI.toFloat() * u)
+        val inset = step * (i + 0.5f)
+        drawRoundRect(
+            Brush.linearGradient(
+                0f to Color.Black.copy(alpha = shadeA * k),
+                0.45f to Color.Transparent,
+                0.55f to Color.Transparent,
+                1f to Color.White.copy(alpha = litA * k),
+                start = c - dir * reach, end = c + dir * reach,
+            ),
+            topLeft = Offset(groove.left + inset, groove.top + inset),
+            size = androidx.compose.ui.geometry.Size(groove.width - inset * 2f, groove.height - inset * 2f),
+            cornerRadius = CornerRadius((radius - inset).coerceAtLeast(0f)),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = step * 1.5f),
+        )
     }
 }
 
 /**
- * The puck's shadow on the floor of its groove, moved by [shade] (px) times how far the
- * puck stands up ([raise], 0 pushed down .. 1 at rest). [cutOut]: not under the puck
- * itself (a glass puck shows the floor through it).
+ * The puck's shadow on the floor of its groove: soft, close under it, moved by [shade]
+ * (px) times how far the puck stands up ([raise], 0 pushed down .. 1 at rest). [cutOut]:
+ * not under the puck itself (a glass puck shows the floor through it).
  */
 internal fun DrawScope.drawPuckShadow(puck: RoundRect, groove: RoundRect, shade: Offset, raise: Float, dark: Boolean, cutOut: Boolean) {
-    val at = puck.shifted(shade * (0.25f + 0.45f * raise))
+    val at = puck.shifted(shade * (0.15f + 0.3f * raise))
     clipPath(groove.path()) {
         val draw = {
-            val step = 1.1f * density
-            val a = (if (dark) 0.16f else 0.07f) * (0.6f + 0.4f * raise)
-            for (i in 0..3) drawPath(at.grown(step * i).path(), Color.Black.copy(alpha = a * (4 - i) / 4f))
+            val steps = 7
+            val step = 0.9f * density
+            val a = (if (dark) 0.10f else 0.045f) * (0.6f + 0.4f * raise)
+            for (i in 0 until steps) drawPath(at.grown(step * i - step).path(), Color.Black.copy(alpha = a * (steps - i) / steps))
         }
         if (cutOut) clipPath(puck.path(), ClipOp.Difference) { draw() } else draw()
     }
 }
 
 /**
- * The puck's face for the bar without glass: a light top, the colour of the selection,
- * the rounded edge darker at the bottom and lit at the top.
- */
-internal fun DrawScope.drawPuckFace(puck: RoundRect, face: Color, tint: Color, dark: Boolean) {
-    val path = puck.path()
-    drawPath(path, face)
-    drawPath(path, tint)
-    clipPath(path) {
-        val edge = 1.6f * density
-        drawPath(band(puck, Offset(0f, -edge)), Color.Black.copy(alpha = if (dark) 0.30f else 0.10f))
-        drawPath(band(puck, Offset(0f, 1.2f * density)), Color.White.copy(alpha = if (dark) 0.16f else 0.9f))
-    }
-}
-
-/**
- * Glare on the puck's top from the light above, moved against the phone's [tilt]: tipped
- * to the right, the glare slides to the left, as on a real polished top.
+ * The light on the drop: the glare on its upper part from the light above, moved against
+ * the phone's [tilt] (tipped to the right, it slides to the left, as on a real drop), the
+ * light it gathers and lets out at its lower part (opposite the glare), and its edge a
+ * little darker, where a drop bends the light away.
  */
 internal fun DrawScope.drawPuckGlare(puck: RoundRect, tilt: Offset, dark: Boolean) {
     val w = puck.width
     val h = puck.height
-    // Over the upper part of the top: the label at the bottom keeps its contrast.
-    val c = Offset(
-        puck.left + w * (0.5f - 0.35f * tilt.x),
-        puck.top - h * (0.12f + 0.15f * tilt.y),
-    )
-    val r = maxOf(h * 0.75f, 1f)
-    clipPath(puck.path()) {
+    val path = puck.path()
+    clipPath(path) {
+        // Over the upper part of the top: the label at the bottom keeps its contrast.
+        val glare = Offset(puck.left + w * (0.5f - 0.35f * tilt.x), puck.top - h * (0.12f + 0.15f * tilt.y))
         drawRect(
             Brush.radialGradient(
                 listOf(Color.White.copy(alpha = if (dark) 0.22f else 0.5f), Color.Transparent),
-                center = c, radius = r,
+                center = glare, radius = maxOf(h * 0.75f, 1f),
             ),
         )
+        val caustic = Offset(puck.left + w * (0.5f + 0.3f * tilt.x), puck.bottom + h * (0.18f + 0.1f * tilt.y))
+        drawRect(
+            Brush.radialGradient(
+                listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.28f), Color.Transparent),
+                center = caustic, radius = maxOf(h * 0.45f, 1f),
+            ),
+        )
+        val rings = 4
+        val step = 0.8f * density
+        for (i in 0 until rings) {
+            val inset = step * (i + 0.5f)
+            drawRoundRect(
+                Color.Black.copy(alpha = (if (dark) 0.14f else 0.06f) * (rings - i) / rings),
+                topLeft = Offset(puck.left + inset, puck.top + inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2f, h - inset * 2f),
+                cornerRadius = CornerRadius((puck.topLeftCornerRadius.x - inset).coerceAtLeast(0f)),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = step * 1.2f),
+            )
+        }
     }
 }

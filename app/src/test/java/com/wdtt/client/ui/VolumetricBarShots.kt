@@ -109,12 +109,11 @@ class VolumetricBarShots {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_tilt_up.png")
     }
 
-    @Test fun plainAndDark() {
-        bar(withGlass = false)
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_rest.png")
+    @Test fun withoutGlassFlat() {
+        // Without the glass the bar stays as it is: no groove, no tilt.
         tilt.value = Offset(0.8f, -0.5f)
-        compose.mainClock.advanceTimeBy(100)
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_tilt.png")
+        bar(withGlass = false)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_plain_flat.png")
     }
 
     @Test fun darkGlass() {
@@ -122,8 +121,4 @@ class VolumetricBarShots {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_dark_rest.png")
     }
 
-    @Test fun darkPlain() {
-        bar(withGlass = false, theme = "dark")
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/volumetric_dark_plain.png")
-    }
 }

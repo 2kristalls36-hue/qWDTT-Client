@@ -322,6 +322,19 @@ fun SettingsScreen() {
                             else -> "Панель вкладок отображается в стандартном виде."
                         }
                     )
+                    // «Объёмная панель» is a kind of the glass bar: shown right under it, only
+                    // while the glass is on.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = glass && glassSupported,
+                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                    ) {
+                        val volumetric by lite.volumetricBar.collectAsStateWithLifecycle(false)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SwitchLine(VolumetricText.TITLE, volumetric) { scope.launch { lite.saveVolumetricBar(it) } }
+                            Hint(if (volumetric) VolumetricText.ON else VolumetricText.OFF)
+                        }
+                    }
                     val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -346,9 +359,6 @@ fun SettingsScreen() {
                         if (screenFit) "Панель вкладок, карточки и поля повторяют скругление углов экрана."
                         else "Панель вкладок, карточки и поля имеют стандартную форму."
                     )
-                    val volumetric by lite.volumetricBar.collectAsStateWithLifecycle(false)
-                    SwitchLine(VolumetricText.TITLE, volumetric) { scope.launch { lite.saveVolumetricBar(it) } }
-                    Hint(if (volumetric) VolumetricText.ON else VolumetricText.OFF)
                 }
                 }
             }
@@ -380,7 +390,7 @@ fun SettingsScreen() {
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
 }
 
-/** The beta switch «Объёмная панель» and what it means. */
+/** The beta switch «Объёмная панель» (with the liquid glass only) and what it means. */
 internal object VolumetricText {
     const val TITLE = "Объёмная панель"
     const val ON = "Панель вкладок наклоняется вслед за телефоном и прогибается при нажатии."

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -75,40 +76,25 @@ class QuickToggleTileService : TileService() {
         }
     }
 
-    private fun updateTileConnecting() {
-        val tile = qsTile ?: return
-        tile.state = Tile.STATE_UNAVAILABLE
-        tile.label = "qWDTT"
-        if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = "Подключение…"
-        }
-        tile.updateTile()
-    }
+    private fun updateTileConnecting() = show(Tile.STATE_UNAVAILABLE, "Подключение…")
 
-    private fun updateTilePaused() {
-        val tile = qsTile ?: return
-        tile.state = Tile.STATE_ACTIVE
-        tile.label = "qWDTT Client"
-        if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = "Пауза"
-        }
-        tile.updateTile()
-    }
+    private fun updateTilePaused() = show(Tile.STATE_ACTIVE, "Пауза")
 
-    private fun updateTile(running: Boolean) {
+    private fun updateTile(running: Boolean) =
+        if (running) show(Tile.STATE_ACTIVE, "Активен") else show(Tile.STATE_INACTIVE, "Отключен")
+
+    /**
+     * The tile in every state: the full name and the icon. The icon is set each time: left
+     * to the manifest, the system may keep the icon of an earlier version of the app until
+     * the tile is removed and added again.
+     */
+    private fun show(state: Int, subtitle: String) {
         val tile = qsTile ?: return
-        if (running) {
-            tile.state = Tile.STATE_ACTIVE
-            tile.label = "qWDTT Client"
-            if (Build.VERSION.SDK_INT >= 29) {
-                tile.subtitle = "Активен"
-            }
-        } else {
-            tile.state = Tile.STATE_INACTIVE
-            tile.label = "qWDTT Client"
-            if (Build.VERSION.SDK_INT >= 29) {
-                tile.subtitle = "Отключен"
-            }
+        tile.state = state
+        tile.label = LABEL
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_lite)
+        if (Build.VERSION.SDK_INT >= 29) {
+            tile.subtitle = subtitle
         }
         tile.updateTile()
     }
@@ -139,6 +125,7 @@ class QuickToggleTileService : TileService() {
 
     companion object {
         private const val TAG = "QuickToggleTile"
+        const val LABEL = "qWDTT Client"
 
         fun requestTileUpdate(context: Context) {
             if (Build.VERSION.SDK_INT >= 24) {

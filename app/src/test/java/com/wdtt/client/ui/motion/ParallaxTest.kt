@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
-/** Layers behind the screen slide downhill; the nearer, the more and the quicker. */
+/** The layers slide downhill; the nearer, the more and the quicker: background, screens, the tab bar on top. */
 class ParallaxTest {
     @Test fun behindGoesDownhill() {
         // Left edge lowered: downhill is to the left.
@@ -17,14 +17,14 @@ class ParallaxTest {
     }
 
     @Test fun nearerMovesMoreAndQuicker() {
-        val layers = listOf(Parallax.FAR, Parallax.MID, Parallax.NEAR)
+        val layers = listOf(Parallax.BACK, Parallax.MID, Parallax.FRONT)
         val t = Offset(0.6f, -0.4f)
         val moves = layers.map { abs(Parallax.shift(t, it.depthDp).x) }
         assertTrue("farther moves less: $moves", moves[0] < moves[1] && moves[1] < moves[2])
         val stiff = layers.map { it.stiffness }
         assertTrue("farther follows slower: $stiff", stiff[0] < stiff[1] && stiff[1] < stiff[2])
-        // The far layer does not swing; the near one, a little.
-        assertEquals(1f, Parallax.FAR.damping, 0f)
-        assertTrue(Parallax.NEAR.damping < 1f)
+        // The background does not swing; the top layer, a little.
+        assertEquals(1f, Parallax.BACK.damping, 0f)
+        assertTrue(Parallax.FRONT.damping < 1f)
     }
 }

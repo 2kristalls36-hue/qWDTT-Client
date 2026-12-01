@@ -31,6 +31,7 @@ import com.wdtt.client.ui.components.layout.ArdttNavigationBar
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.surface.glassBackdropSource
 import com.wdtt.client.ui.motion.LocalParallax
+import com.wdtt.client.ui.motion.parallaxShift
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.After
 import org.junit.Rule
@@ -40,7 +41,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** «Параллакс» for review: the layered background, cards in front of it and the glass bar, held still and tilted. */
+/** «Параллакс» for review: the background, the cards and the glass tab bar in their layers, held still and tilted. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h760dp-xhdpi")
@@ -60,11 +61,14 @@ class ParallaxShots {
                     com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides glass,
                     LocalParallax provides tilt,
                 ) {
+                    val back = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.BACK)
+                    val mid = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.MID)
+                    val front = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.FRONT)
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().glassBackdropSource(glass)) {
-                            ArdttBackdrop(tilt = tilt)
+                            ArdttBackdrop(shift = back)
                             Column(
-                                Modifier.fillMaxSize().padding(16.dp),
+                                Modifier.fillMaxSize().parallaxShift(mid).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text("qWDTT Client", style = MaterialTheme.typography.headlineSmall)
@@ -76,7 +80,7 @@ class ParallaxShots {
                                 }
                             }
                         }
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().parallaxShift(front)) {
                             ArdttNavigationBar(
                                 items = listOf(
                                     ArdttNavItem("home", "Главная", Icons.Outlined.VpnKey),
@@ -110,7 +114,7 @@ class ParallaxShots {
         shot("top_down", Offset(0f, -1f))
     }
 
-    /** Mid-motion: 120 ms after a tilt the near layer has gone far, the far one hardly at all. */
+    /** Mid-motion: 120 ms after a tilt the tab bar has gone far, the background hardly at all. */
     @Test fun layersLag() {
         screen("light")
         tilt.value = Offset(1f, 0f)

@@ -15,12 +15,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
 
 /**
- * «Параллакс» (beta): the background in layers at different depths that move against each
- * other as the phone tilts, as a scene seen through a moving window: the farther, the
- * less and the slower; the nearer, the more and the quicker (see [Parallax.Layer]). The
- * interface itself stays put, so text never swims; the layers move under its frosted
- * cards. The tilt is the change from the way the phone is held (see TiltFilter): held
- * still at any angle, everything comes back to its place.
+ * «Параллакс» (beta): the interface in three layers that move as the phone tilts, as a
+ * scene seen through a moving window, the nearer the more and the quicker (see
+ * [Parallax.Layer]): the background (its glows and dots) a little; the screens with their
+ * cards and text more; on top the tab bar and the bypass search bar most. The tilt is the
+ * change from the way the phone is held (see TiltFilter): held still at any angle,
+ * everything comes back to its place.
  *
  * The phone's tilt while the parallax is on; null while it is off (also with the system's
  * animations off and in battery saver).
@@ -35,12 +35,12 @@ object Parallax {
      */
     class Layer(val depthDp: Float, val stiffness: Float, val damping: Float)
 
-    /** Far: the wide glows. Little and slow, it catches up with the hand last. */
-    val FAR = Layer(depthDp = 6f, stiffness = 28f, damping = 1f)
-    /** Middle: the grid of dots. */
-    val MID = Layer(depthDp = 14f, stiffness = 110f, damping = 0.9f)
-    /** Near: the large soft lights out of focus. Much and quick, with a light swing. */
-    val NEAR = Layer(depthDp = 30f, stiffness = 380f, damping = 0.72f)
+    /** The background (glows and dots): a light movement, slow, no swing. */
+    val BACK = Layer(depthDp = 6f, stiffness = 40f, damping = 1f)
+    /** The screens with their cards and text: a little more. */
+    val MID = Layer(depthDp = 11f, stiffness = 120f, damping = 0.9f)
+    /** On top, the tab bar and the bypass search bar: the most, the quickest, a light swing. */
+    val FRONT = Layer(depthDp = 18f, stiffness = 260f, damping = 0.8f)
 
     /**
      * Where a layer [depth] dp behind the screen moves for [tilt]: downhill. With the left
@@ -69,9 +69,27 @@ fun rememberParallaxShift(tilt: State<Offset>?, layer: Parallax.Layer): State<Of
     return shift.asState()
 }
 
-/** Moves this layer by [shift] (dp; see [rememberParallaxShift]). */
-fun Modifier.parallaxShift(shift: State<Offset>): Modifier = graphicsLayer {
-    val s = shift.value
-    translationX = s.x * density
-    translationY = s.y * density
-}
+/** Moves this layer by [shift] (dp; see [rememberParallaxShift]) times [share]; nothing for null. */
+fun Modifier.parallaxShift(shift: State<Offset>?, share: Float = 1f): Modifier =
+    if (shift == null) this else graphicsLayer {
+        val s = shift.value
+        translationX = s.x * share * density
+        translationY = s.y * share * density
+    }
+
+/** Where the layers are now, for what moves inside the screens. */
+class ParallaxShifts(val back: State<Offset>, val mid: State<Offset>, val front: State<Offset>)
+
+val LocalParallaxShifts = staticCompositionLocalOf<ParallaxShifts?> { null }
+
+/**
+ * A bar floating over a screen (the bypass search bar) moves as the top layer: the screen
+ * around it already moves as the middle one, so it moves by the difference.
+ */
+fun Modifier.frontLayerInScreen(shifts: ParallaxShifts?): Modifier =
+    if (shifts == null) this else graphicsLayer {
+        val f = shifts.front.value
+        val m = shifts.mid.value
+        translationX = (f.x - m.x) * density
+        translationY = (f.y - m.y) * density
+    }

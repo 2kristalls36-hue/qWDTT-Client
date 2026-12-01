@@ -76,18 +76,16 @@ internal object DotField {
 }
 
 /**
- * The background of every screen: a soft gradient lit from the top and, over it, three
- * layers at different depths. Far: three wide glows in the colours of the app icon
- * (violet, pink, blue). Middle: a fine grid of dots, tinted by the glow nearest to them,
- * slow waves dissolving them a little as they pass ([DotField]). Near: larger soft dots,
- * few and scattered, as dots of the same grid closer to the eye and out of focus. With «Параллакс» on ([tilt] not null) the layers move as the phone
- * tilts, the nearer the more and the quicker (see Parallax). [animate] false (the
- * system's animations off, battery saver): the dots stand still.
+ * The background of every screen: a soft gradient lit from the top, three wide glows in
+ * the colours of the app icon (violet, pink, blue) and a fine grid of dots tinted by the
+ * glow nearest to them, slow waves dissolving them a little as they pass ([DotField]).
+ * With «Параллакс» on it moves a little by [shift] (the glows a little less than the
+ * dots). [animate] false (the system's animations off, battery saver): the dots stand still.
  */
 @Composable
 fun ArdttBackdrop(
     modifier: Modifier = Modifier,
-    tilt: androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset>? = null,
+    shift: androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset>? = null,
     animate: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -104,11 +102,7 @@ fun ArdttBackdrop(
     val dotVio = lerp(colors.onBackground, hues[0], 0.55f).copy(alpha = dotA)
     val dotMid = colors.onBackground.copy(alpha = dotA * 0.75f)
     val dotBlue = lerp(colors.onBackground, hues[1], 0.55f).copy(alpha = dotA)
-    val nearA = if (dark) 0.30f else 0.24f
 
-    val far = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.FAR)
-    val mid = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.MID)
-    val near = com.wdtt.client.ui.motion.rememberParallaxShift(tilt, com.wdtt.client.ui.motion.Parallax.NEAR)
 
     // The time of the dot waves, moved on about 20 times a second (they are slow): the grid
     // is redrawn at that rate, and not at all while the app is not shown.
@@ -124,7 +118,8 @@ fun ArdttBackdrop(
     }
 
     Box(modifier.fillMaxSize().background(rememberBackdropBrush())) {
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize().parallaxShift(far)) {
+        // The glows a little behind the dots.
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize().parallaxShift(shift, 0.7f)) {
             val w = size.width
             val h = size.height
             // Past the edges: the layer slides, the screen's edge never shows its end.
@@ -143,7 +138,7 @@ fun ArdttBackdrop(
         androidx.compose.foundation.layout.Spacer(
             Modifier
                 .matchParentSize()
-                .parallaxShift(mid)
+                .parallaxShift(shift)
                 .drawWithCache {
                     val step = 22.dp.toPx()
                     val m = step * 2
@@ -193,55 +188,6 @@ fun ArdttBackdrop(
                             paint.alpha = DotField.LEAST + (1f - DotField.LEAST) * l / (levels - 1)
                             drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, paint)
                         }
-                    }
-                },
-        )
-        androidx.compose.foundation.layout.Spacer(
-            Modifier
-                .matchParentSize()
-                .parallaxShift(near)
-                .drawWithCache {
-                    // One dot in each cell of a coarse grid, at a place and of a size of its
-                    // own (the same on every start), so they do not read as a second grid.
-                    val cell = 96.dp.toPx()
-                    val m = cell
-                    val w = size.width
-                    val h = size.height
-                    class Near(val c: androidx.compose.ui.geometry.Offset, val r: Float, val brush: Brush)
-                    val dots = ArrayList<Near>()
-                    var row = 0
-                    var y = -m
-                    while (y < h + m) {
-                        var col = 0
-                        var x = -m
-                        while (x < w + m) {
-                            val k = row * 131 + col * 17
-                            fun rnd(i: Int): Float {
-                                val v = kotlin.math.sin((k * 12.9898f + i * 78.233f)) * 43758.547f
-                                return v - kotlin.math.floor(v)
-                            }
-                            val c = androidx.compose.ui.geometry.Offset(x + rnd(1) * cell, y + rnd(2) * cell)
-                            val r = (2.5f + rnd(3) * 3.5f).dp.toPx()
-                            // The colour of the glow it is nearest to: violet at the top left, blue low.
-                            val hue = if (c.y < h * 0.45f) (if (c.x > w * 0.7f) hues[2] else hues[0]) else hues[1]
-                            val tone = lerp(colors.onBackground, hue, 0.6f)
-                            dots += Near(
-                                c, r,
-                                Brush.radialGradient(
-                                    0f to tone.copy(alpha = nearA),
-                                    0.55f to tone.copy(alpha = nearA * 0.6f),
-                                    1f to Color.Transparent,
-                                    center = c, radius = r,
-                                ),
-                            )
-                            x += cell
-                            col++
-                        }
-                        y += cell
-                        row++
-                    }
-                    onDrawBehind {
-                        for (d in dots) drawCircle(d.brush, radius = d.r, center = d.c)
                     }
                 },
         )

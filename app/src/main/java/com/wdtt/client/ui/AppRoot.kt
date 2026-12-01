@@ -26,6 +26,7 @@ import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
+import com.wdtt.client.ui.motion.parallaxShift
 
 internal object Routes {
     const val HOME = "tunnel"
@@ -84,6 +85,14 @@ fun AppRoot(settingsStore: SettingsStore) {
     val parallaxOn = (parallaxSaved ?: startup.parallax ?: false) && motionAllowed
     val tiltState = com.wdtt.client.ui.motion.rememberDeviceTilt(parallaxOn)
     val parallaxTilt = tiltState.takeIf { parallaxOn }
+    // The three layers (see Parallax): back to their places, smoothly, when it is turned off.
+    val backShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.BACK)
+    val midShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.MID)
+    val frontShift = com.wdtt.client.ui.motion.rememberParallaxShift(parallaxTilt, com.wdtt.client.ui.motion.Parallax.FRONT)
+    // One object for the whole life of the screen: a new one would recompose everything below.
+    val parallaxShifts = androidx.compose.runtime.remember(backShift, midShift, frontShift) {
+        com.wdtt.client.ui.motion.ParallaxShifts(backShift, midShift, frontShift)
+    }
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -136,13 +145,14 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,
         com.wdtt.client.ui.motion.LocalParallax provides parallaxTilt,
+        com.wdtt.client.ui.motion.LocalParallaxShifts provides parallaxShifts,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        // With the parallax its layers move as the phone tilts; the screens stay put.
-        ArdttBackdrop(Modifier.fillMaxSize(), tilt = parallaxTilt, animate = motionAllowed)
+        // With the parallax: the background a little, the screens more, the tab bar most.
+        ArdttBackdrop(Modifier.fillMaxSize(), shift = parallaxShifts.back, animate = motionAllowed)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -150,7 +160,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().parallaxShift(parallaxShifts.mid),
         ) { page ->
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {
@@ -181,7 +191,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             selectedRoute = route,
             onSelect = { route = it },
             onPosition = { dropletPos = it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).parallaxShift(parallaxShifts.front),
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)

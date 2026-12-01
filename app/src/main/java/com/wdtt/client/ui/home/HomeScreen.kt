@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
@@ -530,8 +531,7 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
     )
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
             .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -576,8 +576,7 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
             .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),

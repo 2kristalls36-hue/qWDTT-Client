@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import kotlin.math.roundToInt
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.ArdttPageHeader
@@ -545,8 +546,11 @@ internal fun Section(
         modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = title.length)
-            .clip(com.wdtt.client.ui.components.layout.fitShape(20.dp))
-            .background(container)
+            // Frosted over the page; a section of its own colour (the support card) stays as it is.
+            .liteCard(
+                com.wdtt.client.ui.components.layout.fitShape(20.dp), container,
+                glass = if (container == MaterialTheme.colorScheme.surfaceVariant) 1f else 0f,
+            )
             .frost(seed = title.length, strength = 0.45f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

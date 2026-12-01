@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.IntOffset
@@ -132,8 +133,8 @@ fun PowerCard(
             .fillMaxWidth()
             .onGloballyPositioned { cardRoot = it.positionInRoot() }
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(24.dp), seed = 3)
-            .clip(shape)
-            .background(cardColor)
+            // Frosted like the other cards; the night panel of the maximum level is solid.
+            .liteCard(shape, cardColor, glass = 1f - k)
             .frost(seed = 3)
             .then(if (k > 0.01f && !festive) Modifier.border(1.dp, colors.neon[1].copy(alpha = 0.45f * k), shape) else Modifier),
     ) {

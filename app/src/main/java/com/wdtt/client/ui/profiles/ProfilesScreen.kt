@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -316,8 +317,7 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
         Modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = 5)
-            .clip(shape)
-            .background(scheme.surface)
+            .liteCard(shape, scheme.surface)
             .frost(seed = 5, strength = 0.5f)
             .then(if (active) Modifier.border(1.5.dp, scheme.primary.copy(alpha = 0.6f), shape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)

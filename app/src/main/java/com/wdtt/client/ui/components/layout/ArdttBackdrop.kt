@@ -55,8 +55,9 @@ private fun rememberBackdropBrush(): Brush {
 }
 
 /**
- * The background of every screen: a soft gradient, two wide glows in the colours of the
- * app icon and a fine grid of dots. With «Параллакс» on ([tilt] not null) the glows and the
+ * The background of every screen: a soft gradient lit from the top, three wide glows in
+ * the colours of the app icon (violet, pink, blue) and a fine grid of dots tinted by the
+ * glow nearest to them. With «Параллакс» on ([tilt] not null) the glows and the
  * grid lie far behind the screen and slide against the screens as the phone tilts, the
  * glows deepest; the grid is what the eye follows, the glows give the depth.
  */
@@ -67,9 +68,20 @@ fun ArdttBackdrop(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = isDarkSurface()
-    val violet = Color(0xFFB026FF).copy(alpha = if (dark) 0.15f else 0.09f)
-    val blue = Color(0xFF3D5AFE).copy(alpha = if (dark) 0.13f else 0.08f)
-    val dot = colors.onBackground.copy(alpha = if (dark) 0.12f else 0.10f)
+    // The three colours of the app icon's neon, each a wide soft light.
+    val violetHue = Color(0xFFB026FF)
+    val blueHue = Color(0xFF3D5AFE)
+    val pinkHue = Color(0xFFFF2BD6)
+    val violet = violetHue.copy(alpha = if (dark) 0.20f else 0.13f)
+    val blue = blueHue.copy(alpha = if (dark) 0.18f else 0.12f)
+    val pink = pinkHue.copy(alpha = if (dark) 0.10f else 0.065f)
+    // A light from above the screen: the page is brighter at the top, as if lit.
+    val light = (if (dark) Color(0xFF8FA8FF) else Color.White).copy(alpha = if (dark) 0.07f else 0.55f)
+    // The dots catch the colour of the light nearest to them.
+    val dotA = if (dark) 0.16f else 0.13f
+    val dotVio = lerp(colors.onBackground, violetHue, 0.55f).copy(alpha = dotA)
+    val dotMid = colors.onBackground.copy(alpha = dotA * 0.75f)
+    val dotBlue = lerp(colors.onBackground, blueHue, 0.55f).copy(alpha = dotA)
     Box(modifier.fillMaxSize().background(rememberBackdropBrush())) {
         androidx.compose.foundation.Canvas(
             Modifier.matchParentSize().parallax(tilt, com.wdtt.client.ui.motion.Parallax.BACK_GLOW_DP),
@@ -80,14 +92,14 @@ fun ArdttBackdrop(
             val m = 24.dp.toPx()
             val all = androidx.compose.ui.geometry.Size(w + m * 2, h + m * 2)
             val from = androidx.compose.ui.geometry.Offset(-m, -m)
-            drawRect(
-                Brush.radialGradient(listOf(violet, Color.Transparent), center = androidx.compose.ui.geometry.Offset(w * 0.08f, h * 0.16f), radius = w * 0.9f),
+            fun glow(c: Color, x: Float, y: Float, r: Float) = drawRect(
+                Brush.radialGradient(listOf(c, Color.Transparent), center = androidx.compose.ui.geometry.Offset(w * x, h * y), radius = w * r),
                 topLeft = from, size = all,
             )
-            drawRect(
-                Brush.radialGradient(listOf(blue, Color.Transparent), center = androidx.compose.ui.geometry.Offset(w * 0.95f, h * 0.8f), radius = w * 0.95f),
-                topLeft = from, size = all,
-            )
+            glow(light, 0.5f, -0.08f, 1.0f)
+            glow(violet, 0.08f, 0.16f, 0.9f)
+            glow(pink, 0.96f, 0.38f, 0.62f)
+            glow(blue, 0.92f, 0.82f, 0.95f)
         }
         androidx.compose.foundation.layout.Spacer(
             Modifier
@@ -110,8 +122,13 @@ fun ArdttBackdrop(
                         }
                     }
                     val r = 2.2.dp.toPx()
+                    val tint = Brush.linearGradient(
+                        listOf(dotVio, dotMid, dotBlue),
+                        start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, h),
+                    )
                     onDrawBehind {
-                        drawPoints(points, androidx.compose.ui.graphics.PointMode.Points, dot, strokeWidth = r, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawPoints(points, androidx.compose.ui.graphics.PointMode.Points, tint, strokeWidth = r, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 },
         )

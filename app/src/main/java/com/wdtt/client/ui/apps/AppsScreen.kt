@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.alpha
@@ -435,8 +436,7 @@ private fun SiteRow(rule: String, modifier: Modifier = Modifier, onRemove: () ->
     Row(
         modifier
             .fillMaxWidth()
-            .clip(com.wdtt.client.ui.components.layout.fitShape(16.dp))
-            .background(com.wdtt.client.ui.theme.liteCardColor())
+            .liteCard(com.wdtt.client.ui.components.layout.fitShape(16.dp))
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -483,14 +483,16 @@ internal fun AppRow(
                 alpha = 1f - out
                 translationY = -10.dp.toPx() * out
             }
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onToggle),
+            // Only the switch turns an app on or off: a tap on the row while scrolling the
+            // list must not change it. For TalkBack the row is read as one item with its switch.
+            .semantics(mergeDescendants = true) {},
         icon = { m ->
             icon?.let { Image(it, contentDescription = null, modifier = m) }
                 ?: Box(m.background(com.wdtt.client.ui.theme.liteInsetColor()))
         },
         title = { Text(app.name, style = AppRowTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         subtitle = { Text(app.packageName, style = AppRowSubtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailing = { com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = null) },
+        trailing = { com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle) },
     )
 }
 
@@ -512,8 +514,7 @@ private fun AppRowFrame(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(com.wdtt.client.ui.components.layout.fitShape(16.dp))
-            .background(com.wdtt.client.ui.theme.liteCardColor())
+            .liteCard(com.wdtt.client.ui.components.layout.fitShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -181,7 +181,7 @@ func main() {
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
 	connPassword := flag.String("password", "", "пароль подключения")
 	captchaMode := flag.String("captcha-mode", "auto", "режим обхода капчи (auto/wv/rjs)")
-	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous)")
+	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous/teams — VK Teams без ссылки на звонок)")
 	vkAnonPath := flag.String("vk-anon-path", "vkcalls", "анонимный путь VK TURN (vkcalls/legacy)")
 	vkCredsFile := flag.String("vk-creds-file", "", "файл с TURN кредами от аккаунта VK")
 	goDNS := flag.String("go-dns", "yandex", "DNS для VK (yandex/cloudflare/google, doh-yandex/doh-cloudflare/doh-google, custom:IP или doh:URL)")
@@ -205,7 +205,7 @@ func main() {
 	diagPortsFlag := flag.String("diag-ports", "", "порты сервера для проверки: dtls=56000,direct=56002,raw=56003")
 	diagAuto := flag.Bool("diag-auto", true, "проверять соединение автоматически, если туннель не поднимается")
 	diagTrigger := flag.String("diag-trigger", "", "файл-триггер: появился — запустить проверку (для приложения)")
-	credsCache := flag.String("creds-cache", "", "файл для TURN-кредов между запусками (анонимный путь, см. creds_store.go)")
+	credsCache := flag.String("creds-cache", "", "файл для TURN-кредов между запусками (анонимный путь и VK Teams, см. creds_store.go)")
 	netKey := flag.String("net-key", "", "ключ текущей сети: креды прошлого запуска берутся только для той же сети")
 
 	flag.Parse()
@@ -231,6 +231,11 @@ func main() {
 	}
 
 	hashes := ParseHashes(*vkHash)
+	if activeVkAuthMode == vkAuthModeTeams {
+		// Звонки клиент создаёт сам (по звонку на группу), ссылки не нужны.
+		*vkHash = teamsLinkPlaceholder
+		hashes = []string{teamsLinkPlaceholder}
+	}
 	if *checkHashes {
 		if len(hashes) == 0 {
 			log.Fatal("[CHECK] Нужен -vk со списком хешей")
@@ -278,11 +283,16 @@ func main() {
 		*numW = maxWorkers
 	}
 	groupSize := workersPerGroup
-	if getVkAuthMode() == "account" {
+	switch getVkAuthMode() {
+	case "account":
 		requested := *numW
 		*numW, groupSize = accountWorkerPlan(requested, *accountPerHash, len(hashes))
 		log.Printf("[КЛИЕНТ] Аккаунт VK: %d потоков на ссылку × %d ссылок (запрошено %d, запущу %d)", groupSize, len(hashes), requested, *numW)
-	} else {
+	case vkAuthModeTeams:
+		requested := *numW
+		*numW, groupSize = teamsWorkerPlan(requested, *accountPerHash)
+		log.Printf("[КЛИЕНТ] VK Teams: %d потоков на звонок, звонков %d (запрошено %d)", groupSize, (*numW+groupSize-1)/groupSize, requested)
+	default:
 		if *numW < workersPerGroup {
 			*numW = workersPerGroup
 		}
@@ -320,6 +330,12 @@ func main() {
 			diagCfg.DiagKey = key
 		}
 	}
+	// Креды прошлого запуска в той же сети (анонимный путь и VK Teams). До
+	// проверки и пинга: в режиме VK Teams они берут креды первой группы.
+	if activeVkAuthMode == "anonymous" || activeVkAuthMode == vkAuthModeTeams {
+		setupCredsStore(*credsCache, *netKey, time.Now())
+	}
+
 	diagHash := hashes[0]
 	diagCfg.Creds = func(ctx context.Context, fresh bool) (*Credentials, error) {
 		// Обычно — креды первой группы из кэша (без лишнего запроса к VK);
@@ -346,13 +362,20 @@ func main() {
 
 	if *pingOnly {
 		var lastErr error
+		// VK Teams: креды первой группы (из прошлого запуска или новые — они
+		// сохранятся для туннеля), а не отдельный гость на каждый замер.
+		pingStream := 999
+		if activeVkAuthMode == vkAuthModeTeams {
+			pingStream = 100
+		}
 		for i, hash := range hashes {
-			user, pass, turnURLs, err := GetCreds(ctx, hash, 999)
+			user, pass, turnURLs, err := GetCreds(ctx, hash, pingStream)
 			if err != nil {
 				lastErr = fmt.Errorf("GetCreds hash %d: %v", i, err)
 				continue
 			}
-			creds := &Credentials{User: user, Pass: pass, TurnURLs: turnURLs, CacheStreamID: 999}
+			persistCreds(getCacheID(pingStream)) // процесс завершится сразу после замера
+			creds := &Credentials{User: user, Pass: pass, TurnURLs: turnURLs, CacheStreamID: pingStream}
 			rtt, err := RunPing(ctx, tp, peer, creds)
 			if err != nil {
 				lastErr = fmt.Errorf("RunPing hash %d: %v", i, err)
@@ -364,10 +387,6 @@ func main() {
 		// Если все хеши провалились
 		fmt.Printf("PING_ERROR|All hashes failed. Last error: %v\n", lastErr)
 		os.Exit(1)
-	}
-
-	if activeVkAuthMode == "anonymous" {
-		setupCredsStore(*credsCache, *netKey, time.Now())
 	}
 
 	// Слушаем локально (SO_REUSEADDR — быстрый перезапуск без «address already in use»)

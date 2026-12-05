@@ -30,8 +30,13 @@ object TunnelActions {
         val profileId = settings.currentProfileId.first()
         if (profileId.isBlank() || ProfilesStore(context).getProfileOnce(profileId) == null) return Problem.NoProfile
         prepareSettings(context, profileId)
-        // The main way: the VK account and its calls, as many as the power level.
-        if (!LiteSettings(context).callLinkMode.first()) return prepareAccount(context)
+        when (LiteSettings(context).connectMethod.first()) {
+            // The main way: VK Teams, a call of its own for each group, made by the engine.
+            ConnectMethod.Teams -> return prepareTeams(context)
+            // The VK account and its calls, as many as the power level.
+            ConnectMethod.Account -> return prepareAccount(context)
+            ConnectMethod.CallLink -> Unit
+        }
         // Without a VK call link the tunnel service stops silently; say so instead —
         // unless the VK account is signed in: then the link is created automatically.
         // Neither the profile nor the settings have a link: with a signed-in VK account a
@@ -96,11 +101,25 @@ object TunnelActions {
     }
 
     /**
+     * VK Teams: no account and no call link; the engine creates a call for each group of 8
+     * streams, as many calls as the power level (1, 2, 3). Over the profile's settings.
+     */
+    private suspend fun prepareTeams(context: Context): Problem? {
+        val level = LiteSettings(context).powerLevel.first()
+        val settings = SettingsStore(context)
+        settings.saveVkAuthMode(SettingsStore.VK_AUTH_TEAMS)
+        settings.saveWorkersPerHash(level.accountWorkers)
+        RawLog.add("[VK] VK Teams: звонков ${level.calls}, уровень ${level.title}")
+        return null
+    }
+
+    /**
      * The VK account: the account's calls for the power level (Стабильный 1, Сбалансированный
      * 2, Максимальный 3; created or replaced as needed), 8 streams each, joined through the
-     * account. Over the profile's settings (server, password) applied just before.
+     * account. Over the profile's settings (server, password) applied just before. Also the
+     * way on when VK Teams gives no access (TunnelManager.fallBackToAccount).
      */
-    private suspend fun prepareAccount(context: Context): Problem? {
+    internal suspend fun prepareAccount(context: Context): Problem? {
         val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
         if (!signedIn) return Problem.NoVkAccount
         val level = LiteSettings(context).powerLevel.first()

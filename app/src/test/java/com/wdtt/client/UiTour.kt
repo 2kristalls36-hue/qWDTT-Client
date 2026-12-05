@@ -195,7 +195,7 @@ class UiTour {
         compose.tab("Настройки").performClick()
         settle(12)
         shot(dir, "11b_settings")
-        swipeSheetUp("АККАУНТ VK")
+        swipeSheetUp("СПОСОБ ПОДКЛЮЧЕНИЯ")
         shot(dir, "11c_settings_vk")
         swipeSheetUp("ИНТЕРФЕЙС", optional = true)
         shot(dir, "11d_settings_interface")

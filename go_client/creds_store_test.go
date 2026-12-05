@@ -10,11 +10,13 @@ import (
 // resetCredentialCaches clears the process-wide TURN credential caches and the store.
 func resetCredentialCaches(t *testing.T) {
 	t.Helper()
+	persistPending.Wait()
 	credentialsStore.mu.Lock()
 	credentialsStore.caches = make(map[int]*StreamCredentialsCache)
 	credentialsStore.mu.Unlock()
 	setupCredsStore("", "", time.Now())
 	t.Cleanup(func() {
+		persistPending.Wait()
 		credentialsStore.mu.Lock()
 		credentialsStore.caches = make(map[int]*StreamCredentialsCache)
 		credentialsStore.mu.Unlock()
@@ -104,5 +106,33 @@ func TestCredsStoreIgnoresForeignFiles(t *testing.T) {
 	}
 	if n := setupCredsStore(filepath.Join(dir, "missing.json"), "net-A", time.Now()); n != 0 {
 		t.Fatalf("missing file: loaded %d entries", n)
+	}
+}
+
+// The tunnel, the ping and the diagnostics are separate processes writing one file:
+// each keeps the others' entries and changes only its own.
+func TestCredsStoreKeepsOtherProcessesEntries(t *testing.T) {
+	resetCredentialCaches(t)
+	path := filepath.Join(t.TempDir(), "vk_turn_cache.json")
+	now := time.Now()
+
+	setupCredsStore(path, "net-A", now) // the first process: group 1
+	putCreds(10, "hash1", now.Add(8*time.Minute))
+	persistCreds(10)
+
+	resetCredentialCaches(t) // another process, started meanwhile: group 2
+	setupCredsStore(path, "net-A", now)
+	putCreds(20, "hash1", now.Add(8*time.Minute))
+	persistCreds(20)
+
+	resetCredentialCaches(t)
+	if n := setupCredsStore(path, "net-A", now); n != 2 {
+		t.Fatalf("loaded %d entries, want both processes' 2", n)
+	}
+	getStreamCache(100).invalidate(100) // group 1's credentials go bad
+
+	resetCredentialCaches(t)
+	if n := setupCredsStore(path, "net-A", now); n != 1 || credsPreloaded(10) || !credsPreloaded(20) {
+		t.Fatalf("after group 1 was dropped: loaded %d, group 1 %v, group 2 %v", n, credsPreloaded(10), credsPreloaded(20))
 	}
 }

@@ -63,6 +63,8 @@ object TunnelManager {
     private var currentHashErrorCount = 0
     /** The engine reported the call gone in this run: handled once, not per group. */
     @Volatile private var deadCallHandled = false
+    /** VK_TEAMS_UNAVAILABLE already handled in this run (see [fallBackToAccount]). */
+    @Volatile private var teamsFallbackHandled = false
     /** When a dead call link was last replaced by a new one: at most once in 10 minutes. */
     @Volatile private var callLinkRecreatedAtMs = 0L
     private var wrapAuthTimeoutCount = 0
@@ -394,6 +396,7 @@ object TunnelManager {
             }
             currentHashErrorCount = 0
             deadCallHandled = false
+            teamsFallbackHandled = false
             wrapAuthTimeoutCount = 0
             processStartedAtMs = 0L
             lastActiveAtMs = 0L
@@ -448,9 +451,13 @@ object TunnelManager {
                     }
                 }
                 val targetHash = if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
-                
-                // Robust hash parsing: split by comma, newline, or whitespace
-                val hashList = targetHash
+                val authMode = SettingsStore.normalizeVkAuthMode(params.vkAuthMode)
+                val teamsMode = authMode == SettingsStore.VK_AUTH_TEAMS
+                val accountMode = authMode == SettingsStore.VK_AUTH_ACCOUNT
+
+                // Robust hash parsing: split by comma, newline, or whitespace.
+                // VK Teams: no call link, the engine creates its calls itself.
+                val hashList = if (teamsMode) listOf(SettingsStore.VK_TEAMS_PLACEHOLDER) else targetHash
                     .split(Regex("[,\\s\\n]+"))
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
@@ -478,16 +485,19 @@ object TunnelManager {
                 }
 
                 val hashCount = hashList.size.coerceIn(1, SettingsStore.MAX_VK_HASHES)
-                val accountMode = !params.vkAuthMode.equals("anonymous", ignoreCase = true)
-                val maxWorkers = if (accountMode) {
-                    hashCount * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL
-                } else {
-                    SettingsStore.maxAnonymousWorkers(hashCount)
+                val maxWorkers = when {
+                    accountMode -> hashCount * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL
+                    teamsMode -> SettingsStore.VK_TEAMS_MAX_CALLS * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL
+                    else -> SettingsStore.maxAnonymousWorkers(hashCount)
                 }
                 val totalWorkers = params.workersPerHash.coerceIn(1, maxWorkers)
                 
                 val hashMode = if (activeHashIndex == 0) "Основной" else "Запасной"
-                updateLog("config_info", "[$hashMode] Хешей=$hashCount, Потоков=$totalWorkers", 1)
+                updateLog(
+                    "config_info",
+                    if (teamsMode) "[VK Teams] Потоков=$totalWorkers" else "[$hashMode] Хешей=$hashCount, Потоков=$totalWorkers",
+                    1,
+                )
 
 
                 // CRITICAL FIX: Use nativeLibraryDir with extractNativeLibs="true"
@@ -512,8 +522,8 @@ object TunnelManager {
                     "-n", totalWorkers.toString(),
                     "-listen", "127.0.0.1:${params.port}"
                 )
-                // Account mode: one group of streams per call, 8 each (see SettingsStore).
-                if (accountMode) {
+                // Account and VK Teams: one group of streams per call, 8 each (see SettingsStore).
+                if (accountMode || teamsMode) {
                     cmd.add("-account-per-hash")
                     cmd.add(SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL.toString())
                 }
@@ -530,12 +540,14 @@ object TunnelManager {
                 cmd.add(params.captchaMode)
 
                 cmd.add("-vk-auth")
-                cmd.add(if (params.vkAuthMode.equals("anonymous", ignoreCase = true)) "anonymous" else "account")
+                cmd.add(authMode)
 
-                if (params.vkAuthMode.equals("anonymous", ignoreCase = true)) {
-                    cmd.add("-vk-anon-path")
-                    cmd.add(params.vkAnonPath)
-                    updateLog("vk_anon_path", "[КЛИЕНТ] Режим VK: ${params.vkAnonPath}", 1, false)
+                if (!accountMode) {
+                    if (!teamsMode) {
+                        cmd.add("-vk-anon-path")
+                        cmd.add(params.vkAnonPath)
+                        updateLog("vk_anon_path", "[КЛИЕНТ] Режим VK: ${params.vkAnonPath}", 1, false)
+                    }
                     // TURN-креды между запусками — только для той же сети (go_client/creds_store.go).
                     cmd.add("-creds-cache")
                     cmd.add(File(context.filesDir, VK_TURN_CACHE_FILE).absolutePath)
@@ -711,7 +723,7 @@ object TunnelManager {
                     advanceConnectionPipeline(ConnectionStep.DNS, ConnectionStep.VK)
                 }
 
-                if (!params.vkAuthMode.equals("anonymous", ignoreCase = true)) {
+                if (accountMode) {
                     try {
                         stats.value = "VK: вход в звонок…"
                         updateLog("vk_auth_start", "[VK Auth] Вход в звонок…", 5, false)
@@ -1068,6 +1080,14 @@ object TunnelManager {
                                 "VK отключил анонимный вход в звонки",
                                 "Подключение по ссылке на звонок без входа в аккаунт VK недоступно.",
                             )
+                        }
+                        return@forEachLine
+                    }
+                    // VK Teams gave no access (go_client/creds_teams.go).
+                    if (lineTrim.startsWith("VK_TEAMS_UNAVAILABLE")) {
+                        if (!teamsFallbackHandled) {
+                            teamsFallbackHandled = true
+                            fallBackToAccount()
                         }
                         return@forEachLine
                     }
@@ -1580,6 +1600,49 @@ object TunnelManager {
         if (t.isEmpty()) return "Подключение остановлено."
         val cap = t.replaceFirstChar { it.uppercase() }
         return if (cap.last() in ".!?") cap else "$cap."
+    }
+
+    /**
+     * VK Teams gave no access and nothing works yet: with the VK account signed in, this
+     * connection goes on through the account's calls (the VPN stays up); the next one tries
+     * VK Teams again. Without the account, or with streams already up, the engine keeps trying.
+     */
+    private fun fallBackToAccount() {
+        val params = currentParams ?: return
+        val context = lastContext?.get() ?: return
+        if (SettingsStore.normalizeVkAuthMode(params.vkAuthMode) != SettingsStore.VK_AUTH_TEAMS) return
+        scope.launch {
+            val signedIn = runCatching {
+                withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
+            }.getOrDefault(false)
+            if (!signedIn || activeWorkers.value > 0) {
+                com.wdtt.client.lite.RawLog.add("[VK Teams] доступ не получен, движок повторяет попытки")
+                return@launch
+            }
+            com.wdtt.client.lite.RawLog.add("[VK Teams] доступ не получен — подключение через аккаунт VK")
+            updateLog("vk_teams_fallback", "[VK Teams] Доступ не получен. Подключение через аккаунт VK…", 50, true)
+            stopOnlyProcess()
+            val problem = com.wdtt.client.lite.TunnelActions.prepareAccount(context)
+            if (problem != null) {
+                handleCriticalError(
+                    "VK Teams: доступ не получен; аккаунт VK: ${com.wdtt.client.lite.TunnelActions.problemText(problem)}",
+                    "Не удалось подключиться через VK Teams и аккаунт VK.",
+                )
+                return@launch
+            }
+            val store = SettingsStore(context)
+            activeHashIndex = 0
+            start(
+                context,
+                params.copy(
+                    vkAuthMode = SettingsStore.VK_AUTH_ACCOUNT,
+                    vkHashes = store.vkHashes.first(),
+                    secondaryVkHash = "",
+                    workersPerHash = store.workersPerHash.first(),
+                ),
+                isSwitching = true,
+            )
+        }
     }
 
     private fun handleHashError() {
@@ -2341,7 +2404,7 @@ object TunnelManager {
     }
 
     private fun isAccountVkAuthActive(): Boolean =
-        currentParams?.vkAuthMode?.equals("anonymous", ignoreCase = true) == false
+        SettingsStore.normalizeVkAuthMode(currentParams?.vkAuthMode) == SettingsStore.VK_AUTH_ACCOUNT
 
     private fun pipelineTimeoutFor(step: ConnectionStep): Long = when (step) {
         ConnectionStep.VK -> PIPELINE_VK_STEP_TIMEOUT_MS

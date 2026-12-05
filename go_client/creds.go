@@ -105,6 +105,9 @@ type TurnCredentials struct {
 	ServerAddrs []string
 	ExpiresAt   time.Time
 	Link        string
+	// MintedAt — когда креды выданы (VK Teams: срок переиспользования между
+	// запусками считается от него, см. creds_store.go). Пусто — неизвестно.
+	MintedAt time.Time
 }
 
 type StreamCredentialsCache struct {
@@ -168,7 +171,7 @@ func (c *StreamCredentialsCache) invalidate(streamID int) {
 	log.Printf("[STREAM %d] [VK Auth] Credentials cache invalidated", streamID)
 	// Сброшенные креды не должны вернуться при следующем запуске. Синхронно:
 	// invalidate не вызывается под локом кэша (см. вызовы).
-	persistCreds()
+	persistCreds(getCacheID(streamID))
 }
 
 func cloneStringSlice(in []string) []string {
@@ -232,7 +235,20 @@ func vkDelayRandom(minMs, maxMs int) {
 // ─── Cached credential fetcher ───
 
 func getVkCredsCached(ctx context.Context, link string, streamID int) (string, string, []string, error) {
-	cache := getStreamCache(streamID)
+	source := fetchCachedVKCredentials
+	if getVkAuthMode() == vkAuthModeTeams {
+		source = fetchTeamsCredentials
+	}
+	return getStreamCache(streamID).getOrRefresh(ctx, link, streamID, source)
+}
+
+// credentialSource выдаёт свежие креды для кэша streamID: вход в звонок VK
+// (fetchCachedVKCredentials) или звонок VK Teams (fetchTeamsCredentials).
+type credentialSource func(ctx context.Context, link string, streamID int) (TurnCredentials, error)
+
+// getOrRefresh отдаёт живые креды кэша или берёт новые у source (один запрос
+// на кэш: остальные потоки ждут его под локом) и сохраняет их между запусками.
+func (cache *StreamCredentialsCache) getOrRefresh(ctx context.Context, link string, streamID int, source credentialSource) (string, string, []string, error) {
 	cacheID := getCacheID(streamID)
 
 	cache.mutex.RLock()
@@ -254,29 +270,49 @@ func getVkCredsCached(ctx context.Context, link string, streamID int) (string, s
 	if cache.creds.Link == link && time.Now().Before(cache.creds.ExpiresAt) && len(cache.creds.ServerAddrs) > 0 {
 		return cache.creds.Username, cache.creds.Password, cloneStringSlice(cache.creds.ServerAddrs), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return "", "", nil, err
+	}
 
+	fresh, err := source(ctx, link, streamID)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if !time.Now().Before(fresh.ExpiresAt) || len(fresh.ServerAddrs) == 0 || fresh.Username == "" || fresh.Password == "" {
+		return "", "", nil, fmt.Errorf("TURN source returned expired or incomplete credentials")
+	}
+	fresh.Link = link
+	fresh.ServerAddrs = cloneStringSlice(fresh.ServerAddrs)
+	cache.creds = fresh
+	// Вне лока этого кэша: persistCreds читает кэш.
+	persistPending.Add(1)
+	go func() {
+		defer persistPending.Done()
+		persistCreds(cacheID)
+	}()
+	return fresh.Username, fresh.Password, cloneStringSlice(fresh.ServerAddrs), nil
+}
+
+// fetchCachedVKCredentials — вход в звонок VK по ссылке (аккаунт или анонимно).
+func fetchCachedVKCredentials(ctx context.Context, link string, streamID int) (TurnCredentials, error) {
 	user, pass, addrs, err := fetchVkCredsSerialized(ctx, link, streamID)
 	if err != nil {
-		if getVkAuthMode() != "account" && isVkAnonDisabledError(err) {
+		if getVkAuthMode() == "anonymous" && isVkAnonDisabledError(err) {
 			announceVkAnonDisabled()
 		}
-		return "", "", nil, err
+		return TurnCredentials{}, err
 	}
 
 	expires, fromVK := credentialsExpiry(user, time.Now())
 	if fromVK {
-		log.Printf("[STREAM %d] [VK Auth] Credentials valid until %s by VK (cache=%d)", streamID, expires.Add(cacheSafetyMargin).UTC().Format("15:04:05"), cacheID)
+		log.Printf("[STREAM %d] [VK Auth] Credentials valid until %s by VK (cache=%d)", streamID, expires.Add(cacheSafetyMargin).UTC().Format("15:04:05"), getCacheID(streamID))
 	}
-	cache.creds = TurnCredentials{
+	return TurnCredentials{
 		Username:    user,
 		Password:    pass,
 		ServerAddrs: addrs,
 		ExpiresAt:   expires,
-		Link:        link,
-	}
-	// Вне лока этого кэша: persistCreds читает все кэши.
-	go persistCreds()
-	return user, pass, cloneStringSlice(addrs), nil
+	}, nil
 }
 
 // credentialsExpiry — до какого момента кэш держит креды. По умолчанию

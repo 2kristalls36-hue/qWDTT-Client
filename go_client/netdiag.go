@@ -748,6 +748,12 @@ func (cfg *diagConfig) diagnose(ctx context.Context, rep *diagReporter) diagVerd
 	rep.step("turn", diagRun, "Получаем relay…")
 	creds, err := cfg.Creds(ctx, false)
 	if err != nil {
+		if getVkAuthMode() == vkAuthModeTeams {
+			rep.step("turn", diagFail, "VK Teams не выдал доступ к TURN: "+shortErr(err))
+			return diagVerdict{Code: "vk_teams_creds", Sev: "error", Title: "VK Teams не выдал доступ к TURN",
+				Text:  "Приложение не смогло создать звонок VK Teams.\nПри следующем подключении приложение повторит попытку.",
+				Facts: withFact(facts, "error", shortErr(err))}
+		}
 		if isVkAnonDisabledError(err) {
 			rep.step("turn", diagFail, "VK: анонимный вход в звонки отключён")
 			return diagVerdict{Code: "vk_anon_disabled", Sev: "error", Title: "VK отключил анонимный вход",

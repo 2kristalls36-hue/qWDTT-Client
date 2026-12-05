@@ -105,14 +105,32 @@ fun SettingsScreen() {
         ) {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                    // VK account: with it the app creates call links itself.
+                    // The way of connecting (VK Teams by default), then the VK account: the way
+                    // itself, the way on when VK Teams is unavailable, or call links made by it.
                     var vkSignedIn by com.wdtt.client.ui.profiles.rememberVkSignedIn()
                     var vkBusy by remember { mutableStateOf(false) }
                     var confirmSignOut by remember { mutableStateOf(false) }
                     var vkNote by remember { mutableStateOf<String?>(null) }
-                    val linkMode by lite.callLinkMode.collectAsStateWithLifecycle(false)
-                    Section("Аккаунт VK") {
-                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, linkMode))
+                    val method by lite.connectMethod.collectAsStateWithLifecycle(com.wdtt.client.lite.ConnectMethod.Default)
+                    val linkMode = method == com.wdtt.client.lite.ConnectMethod.CallLink
+                    val tunnelRunning by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
+                    val tunnelConnecting by com.wdtt.client.TunnelManager.isConnecting.collectAsStateWithLifecycle()
+                    val methodLocked = tunnelRunning || tunnelConnecting
+                    Section(com.wdtt.client.ui.profiles.VkAccountText.METHOD_TITLE) {
+                        ArdttChoiceChipRow(
+                            choices = com.wdtt.client.lite.ConnectMethod.entries.map { ArdttChoice(it, it.title) },
+                            selected = method,
+                            onSelect = { picked -> scope.launch { lite.saveConnectMethod(picked); vkNote = null } },
+                            enabled = !methodLocked,
+                        )
+                        Hint(com.wdtt.client.ui.profiles.VkAccountText.methodHint(method))
+                        if (methodLocked) Hint(com.wdtt.client.ui.profiles.VkAccountText.METHOD_LOCKED)
+                        Text(
+                            com.wdtt.client.ui.profiles.VkAccountText.ACCOUNT_TITLE,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, method))
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
                             text = if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT else com.wdtt.client.ui.profiles.VkAccountText.SIGN_IN,
@@ -132,6 +150,10 @@ fun SettingsScreen() {
                                         vkSignedIn = false
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.LOGIN_CANCELLED
                                         haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                                    } else if (method == com.wdtt.client.lite.ConnectMethod.Teams) {
+                                        // VK Teams needs nothing from the account until it is unavailable.
+                                        vkNote = null
+                                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
                                     } else if (!linkMode) {
                                         // Right after sign-in the account's calls for the power level are prepared.
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.PREPARING
@@ -152,10 +174,8 @@ fun SettingsScreen() {
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        // Connecting with a call link and no account: a mode of its own, off by
-                        // default (VK closed anonymous joining); its link settings show with it.
-                        SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_TITLE, linkMode) { scope.launch { lite.saveCallLinkMode(it) } }
-                        Hint(if (linkMode) com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_ON else com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_OFF)
+                        // Connecting with a call link and no account (VK closed anonymous
+                        // joining): its link settings show with it.
                         androidx.compose.animation.AnimatedVisibility(
                             visible = linkMode,
                             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),

@@ -46,7 +46,18 @@ class LiteSettings(context: Context) {
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
         private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
+        /** Until 1.5: «Подключение по ссылке на звонок» on or off (read for the method below). */
         private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
+        private val CONNECT_METHOD = androidx.datastore.preferences.core.stringPreferencesKey("connect_method")
+
+        /**
+         * The way of connecting: the one chosen, or for an install from before 1.5 the one
+         * it had — the call link stays, the VK account becomes VK Teams (the account is then
+         * used when VK Teams gives no access).
+         */
+        internal fun connectMethodOf(p: androidx.datastore.preferences.core.Preferences): ConnectMethod =
+            ConnectMethod.fromKey(p[CONNECT_METHOD])
+                ?: if (p[CALL_LINK_MODE] == true) ConnectMethod.CallLink else ConnectMethod.Default
         private val ACCOUNT_CALLS = androidx.datastore.preferences.core.stringPreferencesKey("vk_account_calls")
         private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
         internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
@@ -117,13 +128,16 @@ class LiteSettings(context: Context) {
     val recreateCallLink: Flow<Boolean> = store.data.map { it[RECREATE_CALL_LINK] ?: true }
     suspend fun saveRecreateCallLink(enabled: Boolean) = store.edit { it[RECREATE_CALL_LINK] = enabled }
 
+    /** The way of connecting (see [ConnectMethod]); VK Teams by default. */
+    val connectMethod: Flow<ConnectMethod> = store.data.map { connectMethodOf(it) }
+    suspend fun saveConnectMethod(method: ConnectMethod) = store.edit { it[CONNECT_METHOD] = method.key }
+
     /**
      * Connect with a call link and no VK account (the mode before VK closed anonymous
-     * joining); off by default, the VK account is the way. To be removed if VK does not
-     * open anonymous joining again (see CLAUDE.md).
+     * joining): not the default. To be removed if VK does not open anonymous joining
+     * again (see CLAUDE.md).
      */
-    val callLinkMode: Flow<Boolean> = store.data.map { it[CALL_LINK_MODE] ?: false }
-    suspend fun saveCallLinkMode(enabled: Boolean) = store.edit { it[CALL_LINK_MODE] = enabled }
+    val callLinkMode: Flow<Boolean> = connectMethod.map { it == ConnectMethod.CallLink }
 
     /** The VK account's calls the tunnel runs on (see AccountCalls). */
     suspend fun accountCalls(): List<String> =

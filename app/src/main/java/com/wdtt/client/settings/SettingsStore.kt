@@ -31,6 +31,21 @@ class SettingsStore(context: Context) {
          * network change (qWDTT 1.4.6). The power level is the number of calls.
          */
         const val VK_ACCOUNT_WORKERS_PER_CALL = 8
+
+        /** The engine's -vk-auth: anonymous (a call link), teams (VK Teams) or account. */
+        const val VK_AUTH_ANONYMOUS = "anonymous"
+        const val VK_AUTH_TEAMS = "teams"
+        const val VK_AUTH_ACCOUNT = "account"
+        /** VK Teams: no call link; the engine creates a call for each group itself. */
+        const val VK_TEAMS_PLACEHOLDER = "vkteams"
+        /** VK Teams: calls the engine creates at most in one run (go_client teamsMaxCalls). */
+        const val VK_TEAMS_MAX_CALLS = 6
+
+        fun normalizeVkAuthMode(mode: String?): String = when {
+            mode.equals(VK_AUTH_ANONYMOUS, ignoreCase = true) -> VK_AUTH_ANONYMOUS
+            mode.equals(VK_AUTH_TEAMS, ignoreCase = true) -> VK_AUTH_TEAMS
+            else -> VK_AUTH_ACCOUNT
+        }
         const val VK_ACCOUNT_MAX_WORKERS_PER_CALL = 10
         /** Потоков в одной группе Go-клиента (workersPerGroup). */
         const val WORKERS_PER_VK_GROUP = 9
@@ -770,7 +785,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun saveVkAuthMode(mode: String) {
-        val normalized = if (mode.equals("anonymous", ignoreCase = true)) "anonymous" else "account"
+        val normalized = normalizeVkAuthMode(mode)
         dataStore.edit { prefs ->
             prefs[VK_AUTH_MODE] = normalized
         }

@@ -11,7 +11,8 @@ import com.wdtt.client.ui.theme.ArdttSpacing
 
 /**
  * Bottom-edge geometry shared by the floating tab pill and every sticky CTA.
- * Content scrolls edge-to-edge underneath both.
+ * Content scrolls edge-to-edge underneath both. With «Парящая панель» off ([LocalBarDocked])
+ * the bar lies flat on the bottom edge and what sits above it joins it as a strip.
  */
 object ArdttBottomChrome {
     /** Matches the floating [ArdttNavigationBar] overlay height. */
@@ -29,6 +30,7 @@ object ArdttBottomChrome {
      */
     @Composable
     fun navigationReserve(): Dp {
+        if (LocalBarDocked.current) return ArdttSize.NavTrack + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val gap = LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2)
         return if (gap != null) {
             ArdttSize.NavTrack + ArdttSpacing.Small + gap
@@ -43,14 +45,30 @@ object ArdttBottomChrome {
      */
     @Composable
     fun barSideGap(): Dp =
-        LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2) ?: ArdttSpacing.SmallPlus
+        if (LocalBarDocked.current) DockedStripPadding
+        else LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2) ?: ArdttSpacing.SmallPlus
 
-    /** Bottom offset of a sticky CTA sitting above the tab pill. */
+    /** Bottom offset of a sticky CTA sitting above the tab pill (docked: right on the bar). */
     @Composable
-    fun stickyBottomPadding(): Dp = navigationReserve() + StickyGap
+    fun stickyBottomPadding(): Dp = navigationReserve() + if (LocalBarDocked.current) 0.dp else StickyGap
+
+    /** Height of what sits above the tab bar: the field or button, docked with its strip. */
+    @Composable
+    fun accessoryHeight(): Dp =
+        if (LocalBarDocked.current) DockedFieldHeight + DockedStripPadding * 2 else ButtonHeight
+
+    /** Height of the search field or wide button itself. */
+    @Composable
+    fun fieldHeight(): Dp = if (LocalBarDocked.current) DockedFieldHeight else ButtonHeight
 
     /** Feed padding so the last item can pass under a sticky CTA. */
     @Composable
     fun scrollContentPadding(extra: Dp = ArdttSpacing.Large): Dp =
-        stickyBottomPadding() + ButtonHeight + extra
+        stickyBottomPadding() + accessoryHeight() + extra
+
+    /** Docked: the field inside its strip, lower than the floating one. */
+    val DockedFieldHeight: Dp = 46.dp
+
+    /** Docked: room around the field inside its strip. */
+    val DockedStripPadding: Dp = 8.dp
 }

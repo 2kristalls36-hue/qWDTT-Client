@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -132,8 +133,25 @@ fun ConnectButton(
         },
         tween(400), label = "on",
     )
-    val core = lerp(lerp(surface, Neon.Night, k), lerp(accent, Neon.Night, k), onF)
-    val glyph = lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
+    // Maximum level: a night core in the dark theme. In the light theme a light core with a
+    // violet glyph; connected, it fills with the flowing neon of the brand mark (the app
+    // icon) under a white glyph, instead of a black spot on a light screen.
+    val night = neonPanel()
+    val lightNeon = if (night.dark) 0f else k
+    val core = if (night.dark) {
+        lerp(lerp(surface, night.panel, k), lerp(accent, night.panel, k), onF)
+    } else {
+        lerp(lerp(surface, night.panel, k), lerp(accent, Neon.Brand[1], k), onF)
+    }
+    val glyph = if (night.dark) {
+        lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
+    } else {
+        // The glyph turns white only once the core is filled well enough: paused (a pale
+        // core) it stays violet, so it reads.
+        val w = ((onF - 0.3f) / 0.3f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        lerp(lerp(accent, night.ink, k), lerp(onAccent, Color.White, k), onF + (w - onF) * k)
+    }
+    val coreFlow = lightNeon * onF
     val neonGlow = k * (0.3f + 0.6f * onF)
     // Balanced level: a restrained motion of its own, strongest exactly in the middle.
     val bal = (1f - kotlin.math.abs(blend - 0.5f) * 2f).coerceIn(0f, 1f)
@@ -338,7 +356,7 @@ fun ConnectButton(
                 val seg = 360f / n
                 val pulse = 0.5f + 0.5f * sin(phase * 7f)
                 val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                val color = lerp(accent, Neon.NightText, k)
+                val color = lerp(accent, night.ink, k)
                 for (i in 0 until n) {
                     val start = -90f + i * seg + gap / 2f
                     val sweep = seg - gap
@@ -356,7 +374,7 @@ fun ConnectButton(
             } else if (arc.value > 0f) {
                 rotate(-90f + phase * 360f * 0.6f) {
                     drawArc(
-                        color = lerp(accent, Neon.NightText, k),
+                        color = lerp(accent, night.ink, k),
                         startAngle = 0f,
                         sweepAngle = 360f * arc.value,
                         useCenter = false,
@@ -382,7 +400,8 @@ fun ConnectButton(
                     val twinkle = 0.5f + 0.5f * sin((phase * (2.2f + i * 0.4f) + i) * 2f * Math.PI.toFloat())
                     val base = if (i == 1) 2.5.dp.toPx() else 3.5.dp.toPx()
                     val p = c + Offset((radius * cos(rad)).toFloat(), (radius * sin(rad)).toFloat())
-                    val color = if (radius == inner) Color.White else neon[colorIndex]
+                    // White inner sparks would vanish on a light screen: the brand blue there.
+                    val color = if (radius == inner) (if (night.dark) Color.White else Neon.Brand[1]) else neon[colorIndex]
                     drawCircle(color.copy(alpha = 0.35f), radius = base * (1.4f + 1.6f * twinkle), center = p)
                     drawCircle(color, radius = base * (0.6f + 0.9f * twinkle), center = p, alpha = 0.45f + 0.55f * twinkle)
                 }
@@ -393,9 +412,28 @@ fun ConnectButton(
             Modifier
                 .size(156.dp)
                 .scale(press * bounce.value)
-                .shadow((14f * onF * (1f - k)).dp, CircleShape, ambientColor = accent, spotColor = accent)
+                .shadow(
+                    (14f * onF * (1f - k) + 12f * coreFlow).dp, CircleShape,
+                    ambientColor = lerp(accent, Neon.Brand[0], lightNeon), spotColor = lerp(accent, Neon.Brand[0], lightNeon),
+                )
                 .background(core, CircleShape)
+                .then(
+                    if (coreFlow > 0.01f) Modifier.drawBehind {
+                        // The brand gradient turning slowly inside the core.
+                        rotate(phase * 40f) {
+                            drawCircle(
+                                Brush.linearGradient(Neon.Brand, start = Offset(0f, 0f), end = Offset(size.width, size.height)),
+                                alpha = coreFlow,
+                            )
+                        }
+                    } else Modifier,
+                )
                 .border(2.dp, accent.copy(alpha = 0.35f * (1f - onF) * (1f - k)), CircleShape)
+                .then(
+                    // Light, off: a thin violet edge sets the light core apart from the screen.
+                    if (lightNeon * (1f - onF) > 0.01f) Modifier.border(1.5.dp, night.ink.copy(alpha = 0.28f * lightNeon * (1f - onF)), CircleShape)
+                    else Modifier,
+                )
                 .clickable(interactionSource = interaction, indication = null, onClick = tap)
                 .semantics { contentDescription = if (paused) "Пауза. Отключиться" else label },
             contentAlignment = Alignment.Center,
@@ -434,7 +472,12 @@ fun ConnectButton(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = glyph,
-                            shadow = if (glow) Shadow(neon[1].copy(alpha = k), blurRadius = 16f) else null,
+                            shadow = when {
+                                !glow -> null
+                                night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
+                                // White on the brand gradient: a soft dark shade keeps it legible.
+                                else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
+                            },
                         ),
                     )
                 }

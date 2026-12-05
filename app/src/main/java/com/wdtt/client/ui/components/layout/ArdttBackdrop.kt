@@ -82,15 +82,38 @@ internal object DotField {
 }
 
 /**
+ * Two soft lights drifting under the wallpaper, seen through its dots. Each wanders on its
+ * own, smoothly and with no pattern to see (slow sines with unrelated periods), crossing the
+ * screen in some 15–25 s and now and then drifting partly off it.
+ */
+internal object BackLights {
+    private val periods = arrayOf(
+        floatArrayOf(0.131f, 0.071f, 0.097f, 0.053f),
+        floatArrayOf(0.109f, 0.061f, 0.083f, 0.047f),
+    )
+
+    /** Where light [i] (0 or 1) is at [t] seconds: x as a share of the width, y of the height. */
+    fun position(i: Int, t: Float, seed: Float): androidx.compose.ui.geometry.Offset {
+        val f = periods[i]
+        val s = seed + i * 37.1f
+        val x = 0.5f + 0.38f * kotlin.math.sin(t * f[0] + s) + 0.17f * kotlin.math.sin(t * f[1] + s * 1.7f)
+        val y = 0.5f + 0.36f * kotlin.math.sin(t * f[2] + s * 0.6f) + 0.16f * kotlin.math.sin(t * f[3] + s * 2.3f)
+        return androidx.compose.ui.geometry.Offset(x, y)
+    }
+}
+
+/**
  * The wallpaper of every screen: a soft gradient, wide glows in the colours of the app
- * icon and a fine grid of dots. Two of them, one flowing into the other by [bright] (0..1,
+ * icon and a fine grid of dots. Under it two soft lights drift ([BackLights]): the
+ * wallpaper hides them, the dots let a little of their light through, so the dots near a
+ * light glow in its colour. Two of them, one flowing into the other by [bright] (0..1,
  * animated as the power level changes):
  * - calm (Стабильный, Сбалансированный): a violet glow at the top left, a blue one at the
  *   bottom right, plain dots;
  * - bright (Максимальный): the glows stronger, a pink one at the right and a light from
  *   above the screen, the dots tinted by the glow nearest to them, and slow waves running
  *   across the grid that dissolve the dots a little as they pass ([DotField]).
- * [animate] false (the system's animations off, battery saver): the dots stand still.
+ * [animate] false (the system's animations off, battery saver): the dots and the lights stand still.
  */
 @Composable
 fun ArdttBackdrop(
@@ -120,17 +143,28 @@ fun ArdttBackdrop(
     val dotVio = lerp(colors.onBackground, violetHue, 0.55f).copy(alpha = dotA)
     val dotMid = colors.onBackground.copy(alpha = dotA * 0.75f)
     val dotBlue = lerp(colors.onBackground, blueHue, 0.55f).copy(alpha = dotA)
+    // The lights under the wallpaper: violet and blue, the first turning pink when bright.
+    // In the dark theme a little whiter, so the dots they reach glow.
+    val lightA = { k: Float -> lerp(lerp(violetHue, pinkHue, k), Color.White, if (dark) 0.35f else 0f) }
+    val lightB = lerp(blueHue, Color.White, if (dark) 0.35f else 0f)
+    // How much of the light the dots let through, at the very centre of a light.
+    val throughCalm = if (dark) 0.50f else 0.40f
+    val throughBright = if (dark) 0.72f else 0.58f
+    // And the wallpaper itself, barely: the light seems soft and scattered, not a spot.
+    val wash = if (dark) 0.05f else 0.035f
+    // Where the lights start, new at every launch.
+    val seed = remember { kotlin.random.Random.nextFloat() * 1000f }
 
-    // The time of the dot waves, moved on about 20 times a second (they are slow), only
-    // while the bright wallpaper is (even partly) shown; not at all while the app is away.
+    // The time of the lights and of the dot waves, moved on a few times a second (both are
+    // slow): about 12 times calm, 20 with the waves of the bright wallpaper; not at all
+    // while the app is away (no frames).
     val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val waving by remember { androidx.compose.runtime.derivedStateOf { bright.value > 0.001f } }
-    if (animate && waving) {
+    if (animate) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             val start = androidx.compose.runtime.withFrameNanos { it } - (time.floatValue * 1e9f).toLong()
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now -> time.floatValue = (now - start) / 1e9f }
-                kotlinx.coroutines.delay(48)
+                kotlinx.coroutines.delay(if (bright.value > 0.001f) 48 else 80)
             }
         }
     }
@@ -165,6 +199,12 @@ fun ArdttBackdrop(
                 androidx.compose.ui.util.lerp(0.95f, 0.92f, k), androidx.compose.ui.util.lerp(0.80f, 0.82f, k),
                 0.95f,
             )
+            // The lights under the wallpaper show on it only faintly.
+            val t = time.floatValue
+            val a = BackLights.position(0, t, seed)
+            val b = BackLights.position(1, t, seed)
+            glow(lightA(k), wash, a.x, a.y, 0.75f)
+            glow(lightB, wash, b.x, b.y, 0.7f)
         }
         androidx.compose.foundation.layout.Spacer(
             Modifier
@@ -199,6 +239,18 @@ fun ArdttBackdrop(
                         strokeWidth = 2.2.dp.toPx()
                         strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
                     }
+                    // The same dots once more, coloured by the lights under them.
+                    val lit = androidx.compose.ui.graphics.Paint().apply {
+                        strokeWidth = 2.2.dp.toPx()
+                        strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                    }
+                    fun light(c: Color, center: androidx.compose.ui.geometry.Offset, r: Float, a: Float) =
+                        androidx.compose.ui.graphics.RadialGradientShader(
+                            center, r,
+                            listOf(c.copy(alpha = a), c.copy(alpha = a * 0.62f), c.copy(alpha = a * 0.2f), c.copy(alpha = 0f)),
+                            listOf(0f, 0.3f, 0.62f, 1f),
+                        )
+                    val byLevel = arrayOfNulls<FloatArray>(levels)
                     var shaderFor = Float.NaN
                     onDrawBehind {
                         val k = bright.value.coerceIn(0f, 1f)
@@ -221,12 +273,28 @@ fun ArdttBackdrop(
                             counts[l]++
                         }
                         for (l in 0 until levels) {
+                            byLevel[l] = null
                             if (counts[l] == 0) continue
                             val pts = FloatArray(counts[l] * 2)
                             var j = 0
                             for (i in 0 until n) if (which[i] == l) { pts[j++] = px[i * 2]; pts[j++] = px[i * 2 + 1] }
+                            byLevel[l] = pts
                             paint.alpha = DotField.LEAST + (1f - DotField.LEAST) * l / (levels - 1)
                             drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, paint)
+                        }
+                        // The light through the dots, fading with them on the waves.
+                        val through = androidx.compose.ui.util.lerp(throughCalm, throughBright, k)
+                        val a = BackLights.position(0, t, seed)
+                        val b = BackLights.position(1, t, seed)
+                        lit.shader = android.graphics.ComposeShader(
+                            light(lightA(k), androidx.compose.ui.geometry.Offset(a.x * w, a.y * h), w * 0.66f, through),
+                            light(lightB, androidx.compose.ui.geometry.Offset(b.x * w, b.y * h), w * 0.6f, through),
+                            android.graphics.PorterDuff.Mode.ADD,
+                        )
+                        for (l in 0 until levels) {
+                            val pts = byLevel[l] ?: continue
+                            lit.alpha = DotField.LEAST + (1f - DotField.LEAST) * l / (levels - 1)
+                            drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, lit)
                         }
                     }
                 },

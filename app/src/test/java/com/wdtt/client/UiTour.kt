@@ -165,7 +165,7 @@ class UiTour {
         compose.tab("Профили").performClick()
         settle(8)
         shot(dir, "07_profiles")
-        compose.onAllNodesWithContentDescription("Добавить профиль")[0].performClick()
+        compose.onAllNodesWithText("Добавить профиль")[0].performClick()
         settle(8)
         shot(dir, "08_add_sheet")
         pressBack(); settle(8)

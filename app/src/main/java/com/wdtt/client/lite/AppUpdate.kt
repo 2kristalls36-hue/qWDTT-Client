@@ -61,6 +61,22 @@ object AppUpdate {
         data class Error(val message: String) : Download
     }
 
+    /**
+     * A newer version found at the start of the app is offered once per run: «Позже» leaves
+     * it until the app is started again.
+     */
+    object LaunchOffer {
+        /** How long after the start a version found still counts as found «at the start». */
+        const val WINDOW_MS = 30_000L
+        @Volatile private var made = false
+
+        /** True the first time in this run of the app. */
+        @Synchronized fun claim(): Boolean = if (made) false else { made = true; true }
+
+        @androidx.annotation.VisibleForTesting
+        internal fun reset() { made = false }
+    }
+
     /** Newer release found by the last check; the home screen marks the gear with a dot. */
     val available = kotlinx.coroutines.flow.MutableStateFlow<Release?>(null)
 

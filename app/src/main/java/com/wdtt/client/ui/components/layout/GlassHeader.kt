@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,17 +72,28 @@ fun GlassHeaderPage(
                 .glassBackdropSource(backdrop, fill = MaterialTheme.colorScheme.background),
         ) { content(top) }
 
+        val docked = LocalBarDocked.current
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 // Whole height, status bar included: the content starts below it.
                 .onSizeChanged { headerPx = it.height }
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                // With the plate up the header is a solid bar: a touch on it does not reach
+                // the rows passing beneath (its own buttons still work).
+                .then(if (scrolled) Modifier.blockTouches() else Modifier)
         ) {
-            if (plate > 0.01f) HeaderPlate(backdrop, plate)
-            ArdttPageHeader(title = title, actions = actions)
+            // Docked chrome: the plate is a flat bar across the top edge, status bar included.
+            if (docked && plate > 0.01f) DockedHeaderPlate(backdrop, plate)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                if (!docked && plate > 0.01f) HeaderPlate(backdrop, plate)
+                ArdttPageHeader(title = title, actions = actions)
+            }
         }
         overlay()
     }
@@ -137,3 +151,14 @@ private fun Modifier.fadeTop(from: Float, to: Float, strength: Float): Modifier 
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/** Takes every touch that lands here, so nothing drawn beneath gets it. */
+internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false).consume()
+        do {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
+    }
+}

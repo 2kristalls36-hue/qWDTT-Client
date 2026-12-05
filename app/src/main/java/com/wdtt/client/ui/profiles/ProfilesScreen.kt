@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.components.layout.ArdttBottomAccessory
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.clip
@@ -121,34 +122,47 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
         if (uri != null) scope.launch { offer(ProfileImport.readUri(context, uri), "Файл не содержит профиля.") }
     }
 
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val screenGlass = com.wdtt.client.ui.components.surface.rememberScreenGlass()
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Профили",
         scrolled = profiles.isNotEmpty() && listState.canScrollBackward,
-        backdrop = com.wdtt.client.ui.components.surface.rememberScreenGlass(),
-        actions = {
-            ArdttButton(
-                icon = Icons.Outlined.Add,
-                contentDescription = "Добавить профиль",
-                variant = ArdttButtonVariant.Icon,
-                onClick = { addOpen = true },
-            )
+        backdrop = screenGlass,
+        overlay = {
+            // Where «Обход» has its search field: the bottom edge stays put between tabs.
+            androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides screenGlass) {
+                ArdttBottomAccessory {
+                    com.wdtt.client.ui.components.control.ArdttBarButton(
+                        text = "Добавить профиль",
+                        icon = Icons.Outlined.Add,
+                        onClick = { addOpen = true },
+                    )
+                }
+            }
         },
     ) { top ->
         if (profiles.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(top = top)) { EmptyProfiles(onAdd = { addOpen = true }) }
+            Box(Modifier.fillMaxSize().padding(top = top, bottom = ArdttBottomChrome.scrollContentPadding(extra = 0.dp))) { EmptyProfiles() }
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
+                // The last profile can pass under the add button.
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = ArdttBottomChrome.scrollContentPadding(extra = 12.dp)),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(profiles, key = { it.id }) { p ->
                     Box(Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(240), fadeOutSpec = androidx.compose.animation.core.tween(160))) {
+                        // Not through the tunnel: each server measured directly while the list is in view.
+                        val direct = com.wdtt.client.lite.rememberServerPing(
+                            PeerAddress.host(p.peer),
+                            active = shown && !(running && p.id == activeId),
+                            periodMs = 30_000L,
+                        )
                         ProfileRow(
                             profile = p,
                             active = p.id == activeId,
-                            ping = if (running && p.id == activeId) ping else 0L,
+                            ping = pingShown(if (running && p.id == activeId) ping else 0L, direct).first,
                             onClick = { detailsId = p.id },
                         )
                     }
@@ -328,7 +342,7 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
         Box(
             Modifier
                 .size(12.dp)
-                .background(if (active) (PingColors.of(ping) ?: scheme.primary) else scheme.outline.copy(alpha = 0.3f), CircleShape),
+                .background(PingColors.of(ping) ?: if (active) scheme.primary else scheme.outline.copy(alpha = 0.3f), CircleShape),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -367,7 +381,7 @@ private fun AddOption(icon: ImageVector, text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyProfiles(onAdd: () -> Unit) {
+private fun EmptyProfiles() {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -379,8 +393,7 @@ private fun EmptyProfiles(onAdd: () -> Unit) {
             "Профиль добавляется по ссылке, QR-коду, файлу или подписке.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        Spacer(Modifier.height(20.dp))
-        ArdttButton(text = "Добавить профиль", onClick = onAdd, size = ArdttButtonSize.Regular)
     }
 }

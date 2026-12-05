@@ -29,7 +29,7 @@ object StartupSettings {
         private set
     var glassTransparency: Float? by mutableStateOf(null)
         private set
-    var screenFit: Boolean? by mutableStateOf(null)
+    var floatingBar: Boolean? by mutableStateOf(null)
         private set
 
     /** The values as the screens read them now; null leaves a value as it is. */
@@ -38,13 +38,13 @@ object StartupSettings {
         powerLevel: PowerLevel? = null,
         liquidGlass: Boolean? = null,
         glassTransparency: Float? = null,
-        screenFit: Boolean? = null,
+        floatingBar: Boolean? = null,
     ) {
         themeMode?.let { if (it != this.themeMode) this.themeMode = it }
         powerLevel?.let { if (it != this.powerLevel) this.powerLevel = it }
         liquidGlass?.let { if (it != this.liquidGlass) this.liquidGlass = it }
         glassTransparency?.let { if (it != this.glassTransparency) this.glassTransparency = it }
-        screenFit?.let { if (it != this.screenFit) this.screenFit = it }
+        floatingBar?.let { if (it != this.floatingBar) this.floatingBar = it }
     }
 
     /** Everything is read (or reading failed and the defaults stand). */
@@ -61,7 +61,7 @@ object StartupSettings {
             powerLevel = lite.powerLevel.first()
             liquidGlass = lite.liquidGlass.first()
             glassTransparency = lite.glassTransparency.first()
-            screenFit = lite.screenFit.first()
+            floatingBar = lite.floatingBar.first()
         } finally {
             ready = true
         }

@@ -38,7 +38,8 @@ class LiteSettings(context: Context) {
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         private val HAPTICS = booleanPreferencesKey("haptics")
         private val MAGNET = booleanPreferencesKey("magnet")
-        private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
+        /** «Парящая панель» (until 1.4 the beta «Форма под экран», key screen_fit, no longer read). */
+        private val FLOATING_BAR = booleanPreferencesKey("floating_bar")
         /** Set once the beta defaults below have been settled for this install. */
         private val BETA_DEFAULTS_SETTLED = booleanPreferencesKey("beta_defaults_settled")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
@@ -52,7 +53,6 @@ class LiteSettings(context: Context) {
             if (p[BETA_DEFAULTS_SETTLED] == true) return
             if (updated) {
                 if (p[MAGNET] == null) p[MAGNET] = true
-                if (p[SCREEN_FIT] == null) p[SCREEN_FIT] = true
             }
             p[BETA_DEFAULTS_SETTLED] = true
         }
@@ -89,16 +89,20 @@ class LiteSettings(context: Context) {
     val magnet: Flow<Boolean> = store.data.map { it[MAGNET] ?: false }
     suspend fun saveMagnet(enabled: Boolean) = store.edit { it[MAGNET] = enabled }
 
-    /** Beta: the tab bar and the corners of cards and fields follow the screen corners; off by default. */
-    val screenFit: Flow<Boolean> = store.data.map { it[SCREEN_FIT] ?: false }
+    /**
+     * «Парящая панель», on by default: the tab bar floats as a capsule and, with the cards and
+     * fields, follows the screen corners. Off: the bar, the search field and the headers lie
+     * flat along the screen edges, everything in its usual shape.
+     */
+    val floatingBar: Flow<Boolean> = store.data.map { it[FLOATING_BAR] ?: true }
+    suspend fun saveFloatingBar(enabled: Boolean) = store.edit { it[FLOATING_BAR] = enabled }
 
     /**
-     * Every beta function is off on a fresh install. Before 1.3 the magnet and the screen
-     * fit were on by default: an install updated from such a version ([updated]) keeps
-     * them as they were, unless they had been turned off.
+     * Every beta function is off on a fresh install. Before 1.3 the magnet was on by
+     * default: an install updated from such a version ([updated]) keeps it as it was, unless
+     * it had been turned off.
      */
     suspend fun settleBetaDefaults(updated: Boolean) = store.edit { settleBetaDefaults(it, updated) }
-    suspend fun saveScreenFit(enabled: Boolean) = store.edit { it[SCREEN_FIT] = enabled }
 
 
     /** Vibration on presses, switches and results; on by default. */

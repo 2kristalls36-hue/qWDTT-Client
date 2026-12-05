@@ -98,7 +98,8 @@ private const val LOCK_HINT = "Изменение мощности доступ�
 
 /**
  * Power card: level title, three-stop slider, description. At the maximum level the card
- * turns into a dark neon panel in both themes, so the near-white title stays readable.
+ * turns into a neon panel: a night one in the dark theme, a light lavender one with a
+ * neon title in the light theme.
  * While [locked] the slider ignores input and shows why.
  */
 @Composable
@@ -116,12 +117,13 @@ fun PowerCard(
     val scheme = MaterialTheme.colorScheme
     val k = ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)
     val titleBlend = lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (pos.value * 2f).coerceIn(0f, 1f))
-    val cardColor = lerp(com.wdtt.client.ui.theme.liteCardColor(), Neon.Night, k)
+    val night = neonPanel()
+    val cardColor = lerp(com.wdtt.client.ui.theme.liteCardColor(), night.panel, k)
     // Text switches to night colors faster than the panel darkens, so it never sits
     // grey-on-grey in the middle of the blend.
     val tk = ((k - 0.3f) / 0.2f).coerceIn(0f, 1f)
-    val textMuted = lerp(scheme.onSurfaceVariant, Neon.NightMuted, tk)
-    val textFaint = lerp(scheme.outline, Neon.NightFaint, tk)
+    val textMuted = lerp(scheme.onSurfaceVariant, night.muted, tk)
+    val textFaint = lerp(scheme.outline, night.faint, tk)
     val shape = com.wdtt.client.ui.components.layout.fitShape(24.dp)
     val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
     // Where the thumb is, in card coordinates: the neon light of the maximum level comes from it.
@@ -133,12 +135,20 @@ fun PowerCard(
             .fillMaxWidth()
             .onGloballyPositioned { cardRoot = it.positionInRoot() }
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(24.dp), seed = 3)
-            // Frosted like the other cards; the night panel of the maximum level is solid.
-            .liteCard(shape, cardColor, glass = 1f - k)
+            // Frosted like the other cards; the night panel of the maximum level is solid,
+            // the light one keeps a little of the frost.
+            .liteCard(shape, cardColor, glass = 1f - k * (if (night.dark) 1f else 0.6f))
             .frost(seed = 3)
-            .then(if (k > 0.01f && !festive) Modifier.border(1.dp, colors.neon[1].copy(alpha = 0.45f * k), shape) else Modifier),
+            .then(
+                when {
+                    k <= 0.01f || festive -> Modifier
+                    night.dark -> Modifier.border(1.dp, colors.neon[1].copy(alpha = 0.45f * k), shape)
+                    // Light: the gradient of the brand mark along the edge.
+                    else -> Modifier.border(1.dp, Brush.linearGradient(Neon.Brand.map { it.copy(alpha = 0.55f * k) }), shape)
+                },
+            ),
     ) {
-        if (k > 0.01f && !festive) NeonAura(colors.neon, k) { puck.center(pos.value) - cardRoot }
+        if (k > 0.01f && !festive) NeonAura(colors.neon, k * (if (night.dark) 1f else 0.7f)) { puck.center(pos.value) - cardRoot }
         Column(
             Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -156,7 +166,7 @@ fun PowerCard(
                 },
                 label = "title",
             ) { l ->
-                if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.neon)
+                if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.neon, night, festive)
                 else SheenTitle(l.title, titleBlend, (1f - abs(pos.value - 0.5f) * 2f).coerceIn(0f, 1f))
             }
             PowerSlider(
@@ -165,7 +175,8 @@ fun PowerCard(
                 pos = pos,
                 neon = colors.neon,
                 locked = locked,
-                trackColor = lerp(com.wdtt.client.ui.theme.liteInsetColor(), Neon.NightTrack, k),
+                trackColor = lerp(com.wdtt.client.ui.theme.liteInsetColor(), night.track, k),
+                panel = night.panel,
                 onLevelChange = onLevelChange,
             )
             AnimatedVisibility(
@@ -219,9 +230,12 @@ private fun SheenTitle(text: String, color: Color, strength: Float) {
     Text(text, style = style.copy(brush = brush), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Near-white title with a thin flowing neon outline and a soft glow. */
+/**
+ * Dark theme: a near-white title with a thin flowing neon outline and a soft glow.
+ * Light theme: the title itself is filled with the flowing neon of the brand mark.
+ */
 @Composable
-private fun NeonTitle(text: String, neon: List<Color>) {
+private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive: Boolean) {
     val motion = rememberMotionScale()
     val shift by com.wdtt.client.ui.motion.loopWhileShown((2600 / motion).toInt(), "neonShift")
     val pulse by com.wdtt.client.ui.motion.loopWhileShown(
@@ -229,15 +243,25 @@ private fun NeonTitle(text: String, neon: List<Color>) {
         easing = androidx.compose.animation.core.FastOutSlowInEasing, repeat = RepeatMode.Reverse,
     )
     val period = with(LocalDensity.current) { 220.dp.toPx() }
-    val brush = remember(shift, neon) {
+    // On a light panel the pale cyan of the neon does not read as text: the brand colours.
+    val flow = if (night.dark || festive) neon else Neon.Brand
+    val brush = remember(shift, flow) {
         Brush.linearGradient(
-            colors = neon + neon.first(),
+            colors = flow + flow.first(),
             start = Offset(shift * period, 0f),
             end = Offset(shift * period + period, 0f),
             tileMode = TileMode.Repeated,
         )
     }
     val base = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.2).sp)
+    if (!night.dark) {
+        Text(
+            text,
+            style = base.copy(brush = brush, shadow = Shadow(flow[0].copy(alpha = 0.22f + 0.18f * pulse), blurRadius = 10f + 8f * pulse)),
+            maxLines = 1,
+        )
+        return
+    }
     Box {
         Text(
             text,
@@ -326,6 +350,8 @@ private fun PowerSlider(
     neon: List<Color>,
     locked: Boolean,
     trackColor: Color,
+    /** The card colour the maximum level turns to (the lens bends the track over it). */
+    panel: Color,
     onLevelChange: (PowerLevel) -> Unit,
 ) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -503,7 +529,7 @@ private fun PowerSlider(
             val recDensity = androidx.compose.ui.unit.Density(density, fontScale)
             if (lens > 0.01f) {
                 // The lens bends an opaque picture: the track over the card color.
-                val cardBehind = lerp(surface, Neon.Night, k)
+                val cardBehind = lerp(surface, panel, k)
                 trackLayer.record(recDensity, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
                     drawRect(cardBehind)
                     // With the stop dots: the dot under the thumb shows magnified in its centre.
@@ -562,7 +588,7 @@ private fun PowerSlider(
                     fringe = 0f, steepRim = true, dispersion = 0f,
                     verticalBend = PowerThumbVerticalBend,
                     blur = 0.dp,
-                    underlay = lerp(surface, Neon.Night, ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)),
+                    underlay = lerp(surface, panel, ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)),
                     modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },
                 ) {}
             }

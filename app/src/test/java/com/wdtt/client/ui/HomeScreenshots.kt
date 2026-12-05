@@ -52,6 +52,10 @@ class HomeScreenshots {
     @Test fun offBalancedLight() = shot("off_balanced_light", "light", TunnelUiState.Off, PowerLevel.Balanced)
     @Test fun onStableLight() = shot("on_stable_light", "light", TunnelUiState.On, PowerLevel.Stable)
     @Test fun onMaxLight() = shot("on_max_light", "light", TunnelUiState.On, PowerLevel.Maximum)
+    @Test fun offMaxLight() = shot("off_max_light", "light", TunnelUiState.Off, PowerLevel.Maximum)
+    @Test fun pausedMaxLight() = shot("paused_max_light", "light", TunnelUiState.Paused, PowerLevel.Maximum)
+    @Test fun connectingMaxLight() = shot("connecting_max_light", "light", TunnelUiState.Connecting, PowerLevel.Maximum)
     @Test fun offMaxDark() = shot("off_max_dark", "dark", TunnelUiState.Off, PowerLevel.Maximum)
+    @Test fun onMaxDark() = shot("on_max_dark", "dark", TunnelUiState.On, PowerLevel.Maximum)
     @Test fun connectingBalancedDark() = shot("connecting_balanced_dark", "dark", TunnelUiState.Connecting, PowerLevel.Balanced)
 }

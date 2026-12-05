@@ -1,5 +1,6 @@
 package com.wdtt.client.ui
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -78,6 +79,40 @@ fun AppRoot(settingsStore: SettingsStore) {
         }
         com.wdtt.client.lite.AppUpdate.checkIfDue(context)
     }
+    // A newer version found at the start is offered once per run of the app. «Скачать»
+    // leads to «Обновления» in the settings, where it is downloaded and installed.
+    var updateOffer by androidx.compose.runtime.remember { mutableStateOf<com.wdtt.client.lite.AppUpdate.Release?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val found = kotlinx.coroutines.withTimeoutOrNull(com.wdtt.client.lite.AppUpdate.LaunchOffer.WINDOW_MS) {
+            androidx.compose.runtime.snapshotFlow { update }.first { it != null }
+        } ?: return@LaunchedEffect
+        if (com.wdtt.client.lite.AppUpdate.LaunchOffer.claim()) updateOffer = found
+    }
+    updateOffer?.let { release ->
+        com.wdtt.client.ui.components.surface.ArdttDialog(
+            title = "Доступно обновление",
+            onDismissRequest = { updateOffer = null },
+            confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Скачать", onClick = {
+                updateOffer = null
+                route = Routes.SETTINGS
+                com.wdtt.client.MainActivity.pendingUpdates.value = true
+            }),
+            dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Позже", onClick = { updateOffer = null }),
+        ) {
+            androidx.compose.material3.Text(
+                "Доступна версия ${release.version}.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            )
+            val brief = androidx.compose.runtime.remember(release) { com.wdtt.client.lite.ReleaseNotes.brief(release.notes, limit = 4) }
+            if (brief.isNotEmpty()) {
+                androidx.compose.material3.Text(
+                    brief.joinToString("\n"),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
     // The installed apps read in the background once the first screen is up, so «Обход»
     // shows its list at once.
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -133,13 +168,14 @@ fun AppRoot(settingsStore: SettingsStore) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
     ) {
-    // The physical screen (rounded corners, navigation): the tab bar fits itself to it.
-    val screenFitSaved by lite.screenFit.collectAsState(null)
-    val screenFitOn = screenFitSaved ?: startup.screenFit ?: false
-    androidx.compose.runtime.LaunchedEffect(screenFitSaved) { startup.keep(screenFit = screenFitSaved) }
+    // «Парящая панель»: the tab bar floats and fits itself to the physical screen (rounded
+    // corners, navigation); off, it lies flat along the bottom edge.
+    val floatingSaved by lite.floatingBar.collectAsState(null)
+    val floatingOn = floatingSaved ?: startup.floatingBar ?: true
+    androidx.compose.runtime.LaunchedEffect(floatingSaved) { startup.keep(floatingBar = floatingSaved) }
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
-    // Setting off: as if the corners were unknown, everything keeps its usual shape.
-    val screenShape = if (screenFitOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
+    // Off: as if the corners were unknown, everything keeps its usual shape.
+    val screenShape = if (floatingOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
     // New Year: wakes up only from 31 December to 2 January.
     // Santa's train goes while the connection is on or being made, not while it is paused.
     val tunnelOn by com.wdtt.client.TunnelManager.running.collectAsState()
@@ -152,6 +188,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     androidx.compose.runtime.CompositionLocalProvider(
         com.wdtt.client.ui.festive.LocalFestive provides festive,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
+        com.wdtt.client.ui.components.layout.LocalBarDocked provides !floatingOn,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,

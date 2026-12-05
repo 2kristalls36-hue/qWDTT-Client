@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.components.layout.ArdttBottomAccessory
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import com.wdtt.client.ui.components.control.ArdttSearchBar
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
+import com.wdtt.client.ui.motion.pressHold
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -217,22 +221,17 @@ fun AppsScreen(settingsStore: SettingsStore) {
         overlay = {
             // Search floats above the tab pill; with the keyboard open it rides on top of it.
             androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides screenGlass) {
-                val bottom = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(2f)
-                    // As wide as the tab pill below it.
-                    .padding(horizontal = ArdttBottomChrome.barSideGap())
-                    .padding(bottom = maxOf(ArdttBottomChrome.stickyBottomPadding(), imePad + 8.dp))
+              // As wide as the tab pill below it (docked: a strip lying on the bar).
+              ArdttBottomAccessory(imeBottom = imePad) {
                 if (!sitesPane) {
                     ArdttSearchBar(
                         value = query,
                         onValueChange = { query = it },
                         keyboardVisible = keyboardVisible,
-                        modifier = bottom,
                     )
                 } else {
                     // Add row: field and button; the subdomain chip appears while typing a domain.
-                    Column(bottom, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val isDomain = newSite.any { it.isLetter() }
                         androidx.compose.animation.AnimatedVisibility(visible = isDomain && keyboardVisible) {
                             ArdttChoiceChip(
@@ -256,10 +255,13 @@ fun AppsScreen(settingsStore: SettingsStore) {
                                 onClick = { addSite() },
                                 enabled = newSite.isNotBlank(),
                                 fillMaxWidth = false,
+                                size = if (com.wdtt.client.ui.components.layout.LocalBarDocked.current) com.wdtt.client.ui.components.control.ArdttButtonSize.Compact
+                                    else com.wdtt.client.ui.components.control.ArdttButtonSize.Regular,
                             )
                         }
                     }
                 }
+              }
             }
         },
     ) { top ->
@@ -479,15 +481,23 @@ internal fun AppRow(
             }
         }?.also { InstalledApps.keepIcon(app.packageName, it) }
     }
+    // Held by a finger, the row lights up (and sinks a little); nothing else happens.
+    var held by remember { mutableStateOf(false) }
+    val hold by animateFloatAsState(if (held) 1f else 0f, tween(if (held) 120 else 260), label = "hold")
     AppRowFrame(
         modifier = modifier
             .graphicsLayer {
                 alpha = 1f - out
                 translationY = -10.dp.toPx() * out
+                val s = 1f - 0.015f * hold
+                scaleX = s
+                scaleY = s
             }
             // Only the switch turns an app on or off: a tap on the row while scrolling the
             // list must not change it. For TalkBack the row is read as one item with its switch.
-            .semantics(mergeDescendants = true) {},
+            .semantics(mergeDescendants = true) {}
+            .pressHold { held = it },
+        highlight = { hold },
         icon = { m ->
             icon?.let { Image(it, contentDescription = null, modifier = m) }
                 ?: Box(m.background(com.wdtt.client.ui.theme.liteInsetColor()))
@@ -521,11 +531,25 @@ private fun AppRowFrame(
     title: @Composable () -> Unit,
     subtitle: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
+    /** 0..1, read while drawing: the row lit up as held. */
+    highlight: (() -> Float)? = null,
 ) {
+    val shape = com.wdtt.client.ui.components.layout.fitShape(16.dp)
+    val accent = MaterialTheme.colorScheme.primary
     Row(
         modifier
             .fillMaxWidth()
-            .liteCard(com.wdtt.client.ui.components.layout.fitShape(16.dp))
+            .liteCard(shape)
+            .then(
+                if (highlight == null) Modifier else Modifier.drawBehind {
+                    val h = highlight()
+                    if (h <= 0f) return@drawBehind
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(outline, accent.copy(alpha = 0.13f * h))
+                    // Inside the card's clip: half the stroke shows, an even 1.5 dp edge.
+                    drawOutline(outline, accent.copy(alpha = 0.55f * h), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

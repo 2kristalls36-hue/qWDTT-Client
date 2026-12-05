@@ -75,4 +75,12 @@ class WallpaperShots {
         shot("dark_calm", 0f)
         shot("dark_bright", 1f)
     }
+
+    @Test fun lightsDrift() {
+        // The lights under the wallpaper some seconds apart: they have moved.
+        screen("dark")
+        shot("dark_lights_0", 0f)
+        compose.mainClock.advanceTimeBy(8000)
+        shot("dark_lights_8s", 0f)
+    }
 }

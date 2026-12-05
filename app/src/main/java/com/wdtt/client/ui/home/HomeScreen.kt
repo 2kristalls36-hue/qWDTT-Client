@@ -92,6 +92,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
+/** Under the connect button before connecting, when the mobile network has whitelists. */
+internal const val WHITELISTS_NOTICE = "В мобильной сети обнаружены белые списки."
+
 internal object ToneColors {
     val Warn = Color(0xFFF59E0B)
     val Critical = Color(0xFFEF4444)
@@ -137,6 +140,11 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
     val sub by subFlow.collectAsState(null)
     val subView = SubscriptionText.view(sub, warnDays)
+    // Not connected and in view: the server's ping measured directly, and whitelists of a
+    // mobile network looked for.
+    val probing = com.wdtt.client.ui.motion.LocalScreenShown.current && state == TunnelUiState.Off
+    val directPing = com.wdtt.client.lite.rememberServerPing(profile?.peer?.let { com.wdtt.client.PeerAddress.host(it) }, probing)
+    val whitelisted = com.wdtt.client.lite.rememberWhitelists(probing)
 
     var sheetOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -197,7 +205,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 name = profile?.name ?: "Нет профиля",
                 value = if (profile == null) null else subView.short,
                 tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
-                ping = if (state == TunnelUiState.On) ping else 0L,
+                ping = when (state) {
+                    TunnelUiState.On -> ping
+                    // Not connected: the server measured directly.
+                    TunnelUiState.Off -> (directPing as? com.wdtt.client.lite.ServerPing.Result.Ms)?.ms ?: 0L
+                    else -> 0L
+                },
                 onClick = { if (profile == null) onOpenProfiles() else sheetOpen = true },
             )
         }
@@ -242,6 +255,20 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 ?: trustedPause?.let { "Пауза: доверенная сеть «$it»." }
                 ?: VK_WAIT_NOTICE.takeIf { vkWait && state == TunnelUiState.Connecting },
         )
+        // Before connecting, on a mobile network: whitelists found there.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = whitelisted && state == TunnelUiState.Off,
+            enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandVertically(),
+            exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.shrinkVertically(),
+        ) {
+            Text(
+                WHITELISTS_NOTICE,
+                style = MaterialTheme.typography.bodySmall,
+                color = ToneColors.Warn,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
         StatsRow(
             visible = state == TunnelUiState.On,
             sinceMs = since,

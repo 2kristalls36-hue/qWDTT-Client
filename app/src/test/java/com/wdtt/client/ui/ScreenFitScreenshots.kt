@@ -50,7 +50,7 @@ class ScreenFitScreenshots {
         Thread.sleep(100); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeBy(160)
     }
 
-    private fun run(dir: String, shape: ScreenShape, level: PowerLevel, glass: Boolean, clear: Float = 0.5f, newYear: Boolean = false, theme: String? = null) {
+    private fun run(dir: String, shape: ScreenShape, level: PowerLevel, glass: Boolean, clear: Float = 0.5f, newYear: Boolean = false, theme: String? = null, docked: Boolean = false) {
         screenShapeOverride = shape
         if (newYear) com.wdtt.client.ui.festive.festiveDateOverride = java.time.LocalDate.of(2026, 12, 31)
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -58,8 +58,8 @@ class ScreenFitScreenshots {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(level)
             LiteSettings(ctx).saveLiquidGlass(glass)
-            // The screen fit is a beta function, off by default since 1.3.
-            LiteSettings(ctx).saveScreenFit(true)
+            // The floating bar fits itself to the screen; off, the bar lies on the bottom edge.
+            LiteSettings(ctx).saveFloatingBar(!docked)
             LiteSettings(ctx).saveGlassTransparency(clear)
             if (theme != null) com.wdtt.client.SettingsStore(ctx).saveThemeMode(theme)
         }
@@ -72,9 +72,16 @@ class ScreenFitScreenshots {
             settle(40)
             captureScreenRoboImage("build/outputs/roborazzi/screenfit/$dir/home_settled.png")
         }
+        tab("Профили").performClick()
+        settle(10)
+        captureScreenRoboImage("build/outputs/roborazzi/screenfit/$dir/profiles.png")
         tab("Обход").performClick()
         settle(10)
         captureScreenRoboImage("build/outputs/roborazzi/screenfit/$dir/apps.png")
+        // Scrolled: the header plate is up.
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.7f - 500f, durationMillis = 600) }
+        settle(8)
+        captureScreenRoboImage("build/outputs/roborazzi/screenfit/$dir/apps_scrolled.png")
         tab("Настройки").performClick()
         settle(10)
         captureScreenRoboImage("build/outputs/roborazzi/screenfit/$dir/settings_top.png")
@@ -108,4 +115,11 @@ class ScreenFitScreenshots {
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
     fun buttons44() = run("b44", ScreenShape(44.dp, false), PowerLevel.Balanced, glass = true)
+
+    // «Парящая панель» off: the bar, the search strip and the header plate along the edges.
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-night-xxhdpi")
+    fun dockedGlassDark() = run("docked_glass_dark", ScreenShape(44.dp, true), PowerLevel.Balanced, glass = true, clear = 0.9f, docked = true)
+
+    @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+    fun dockedPlainLight() = run("docked_plain_light", ScreenShape(44.dp, true), PowerLevel.Stable, glass = false, docked = true, theme = "light")
 }

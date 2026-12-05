@@ -72,7 +72,7 @@ fun ArdttSearchBar(
     val backdrop = LocalGlassBackdrop.current
     val tap = Modifier
         .fillMaxWidth()
-        .height(ArdttBottomChrome.ButtonHeight)
+        .height(ArdttBottomChrome.fieldHeight())
         .semantics { contentDescription = "Поиск" }
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
             focusRequester.requestFocus()
@@ -128,6 +128,15 @@ fun ArdttSearchBar(
                 )
             }
         }
+    }
+    if (com.wdtt.client.ui.components.layout.LocalBarDocked.current) {
+        // Docked: a recessed field in the strip that lies on the tab bar (the strip is the backing).
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(ArdttRadius.Control)
+        Box(
+            modifier.then(tap)
+                .background(if (keyboardVisible) colors.surface else com.wdtt.client.ui.theme.liteInsetColor(), shape),
+        ) { fieldRow() }
+        return
     }
     if (backdrop != null && LiquidGlass.supported) {
         // Same node with the keyboard open (only the veil thickens), so the field keeps focus.

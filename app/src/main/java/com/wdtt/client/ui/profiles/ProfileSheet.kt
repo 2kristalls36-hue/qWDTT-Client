@@ -78,6 +78,11 @@ fun ProfileSheet(
         TransferSheet(profile = profile, onDismiss = { transferOpen = false }, onFinished = onDismiss)
         return
     }
+    var editOpen by remember { mutableStateOf(false) }
+    if (editOpen) {
+        ProfileEditSheet(profile = profile, onDismiss = { editOpen = false })
+        return
+    }
 
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), maxHeightFraction = 0.82f) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -197,9 +202,21 @@ fun ProfileSheet(
 
         Block("Сервер") {
             InfoRow("Адрес", PeerAddress.host(profile.peer))
-            InfoRow("Пинг", if (ping > 0) "$ping мс" else "нет подключения", PingColors.of(ping))
+            // Without the tunnel to this server: measured directly (unreachable on networks
+            // that let only listed services through).
+            val running by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
+            val direct = com.wdtt.client.lite.rememberServerPing(PeerAddress.host(profile.peer), active = !(running && isActive))
+            val shown = pingShown(ping, direct)
+            InfoRow("Пинг", shown.second, PingColors.of(shown.first))
             InfoRow("Устройства", sub?.let { "${it.boundDevices} из ${it.maxDevices}" } ?: "нет данных")
         }
+
+        ArdttButton(
+            text = "Изменить профиль",
+            variant = ArdttButtonVariant.Outlined,
+            onClick = { editOpen = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         ArdttButton(
             text = "Перенести на другое устройство",
@@ -258,4 +275,15 @@ private fun InfoRow(label: String, value: String, dot: Color? = null) {
         if (dot != null) Box(Modifier.padding(end = 6.dp).size(7.dp).background(dot, CircleShape))
         Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
     }
+}
+
+/**
+ * The ping to show: the tunnel's while it runs to this server, otherwise the one measured
+ * directly; with its text.
+ */
+internal fun pingShown(tunnelPing: Long, direct: com.wdtt.client.lite.ServerPing.Result?): Pair<Long, String> = when {
+    tunnelPing > 0 -> tunnelPing to "$tunnelPing мс"
+    direct is com.wdtt.client.lite.ServerPing.Result.Ms -> direct.ms to "${direct.ms} мс"
+    direct == com.wdtt.client.lite.ServerPing.Result.Unreachable -> 0L to "сервер недоступен"
+    else -> 0L to "измеряется"
 }

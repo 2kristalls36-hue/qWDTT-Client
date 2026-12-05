@@ -19,7 +19,39 @@ internal object Neon {
     val NightMuted = Color(0xFFC7D0E6)
     val NightFaint = Color(0xFF8C97B8)
     val NightTrack = Color(0xFF262D4A)
+    /** The neon of the brand mark (the app icon background), for fills on a light ground. */
+    val Brand = listOf(Color(0xFFB026FF), Color(0xFF3D5AFE), Color(0xFFFF2BD6))
 }
+
+/**
+ * Colours the maximum level turns the power card and the connect button to: a night panel
+ * in the dark theme; in the light theme a light lavender one with dark ink, so the level
+ * does not put a black spot on a light screen.
+ */
+internal data class NeonPanel(
+    val panel: Color,
+    /** Strong text and the progress arc. */
+    val ink: Color,
+    val muted: Color,
+    val faint: Color,
+    val track: Color,
+    val dark: Boolean,
+) {
+    companion object {
+        val Night = NeonPanel(Neon.Night, Neon.NightText, Neon.NightMuted, Neon.NightFaint, Neon.NightTrack, dark = true)
+        val Dawn = NeonPanel(
+            panel = Color(0xFFF7F2FF),
+            ink = Color(0xFF6A1FD0),
+            muted = Color(0xFF4C4468),
+            faint = Color(0xFF7E7799),
+            track = Color(0xFFE6DCFB),
+            dark = false,
+        )
+    }
+}
+
+@Composable
+internal fun neonPanel(): NeonPanel = if (com.wdtt.client.ui.theme.isDarkSurface()) NeonPanel.Night else NeonPanel.Dawn
 
 internal data class LevelColors(
     val accent: Color,

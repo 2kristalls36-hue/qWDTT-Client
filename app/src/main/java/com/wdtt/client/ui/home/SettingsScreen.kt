@@ -359,17 +359,17 @@ fun SettingsScreen() {
                         if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
                         else "Ползунки, вкладки и списки останавливаются без притягивания."
                     )
-                    val screenFit by lite.screenFit.collectAsStateWithLifecycle(false)
+                    val floating by lite.floatingBar.collectAsStateWithLifecycle(true)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Форма под экран", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                        Text("Парящая панель", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         com.wdtt.client.ui.components.control.LiteSwitch(
-                            checked = screenFit,
-                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveScreenFit(it) } },
+                            checked = floating,
+                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveFloatingBar(it) } },
                         )
                     }
                     Hint(
-                        if (screenFit) "Панель вкладок, карточки и поля повторяют скругление углов экрана."
-                        else "Панель вкладок, карточки и поля имеют стандартную форму."
+                        if (floating) "Панель вкладок парит над экраном.\nПанель, карточки и поля повторяют скругление углов экрана."
+                        else "Панель вкладок, поиск и заголовки закреплены у краёв экрана."
                     )
                 }
                 }

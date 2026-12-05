@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,8 @@ import com.wdtt.client.ui.festive.drawSleighTab
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onPlaced
 import com.wdtt.client.ui.festive.frost
 import com.wdtt.client.ui.festive.snowCap
 import androidx.compose.ui.layout.positionInRoot
@@ -350,15 +353,26 @@ fun ArdttNavigationBar(
     // and its corners run concentric with the screen's (radius = screen radius − gap).
     // Otherwise (buttons at the bottom, unknown corners) it keeps its usual place.
     val screen = LocalScreenShape.current
-    val fittedGap = screen.tabBarGap(NavBarDefaults.OuterPadding, ArdttSize.NavTrack / 2)
+    // «Парящая панель» off: flat along the bottom edge, edge to edge, over the system
+    // navigation area (its own content kept above it).
+    val docked = LocalBarDocked.current
+    val navInset = if (docked) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val fittedGap = if (docked) null else screen.tabBarGap(NavBarDefaults.OuterPadding, ArdttSize.NavTrack / 2)
     val fitted = fittedGap != null
     val gap = fittedGap ?: NavBarDefaults.OuterPadding
-    val barRadius = if (fitted) (screen.bottomCorner - gap).coerceIn(NavBarDefaults.MinCorner, ArdttSize.NavTrack / 2)
-        else NavBarDefaults.GlassCorner
+    val barRadius = when {
+        docked -> 0.dp
+        fitted -> (screen.bottomCorner - gap).coerceIn(NavBarDefaults.MinCorner, ArdttSize.NavTrack / 2)
+        else -> NavBarDefaults.GlassCorner
+    }
     val barShape = androidx.compose.foundation.shape.RoundedCornerShape(barRadius)
-    // The droplet keeps the same distance to the bar edge all round its corners.
-    val dropletRadius = (barRadius - NavBarDefaults.DropletInset).coerceAtLeast(NavBarDefaults.MinDropletCorner)
-    val outer = if (fitted) {
+    // The droplet keeps the same distance to the bar edge all round its corners (docked:
+    // as in the usual floating bar).
+    val dropletRadius = ((if (docked) NavBarDefaults.GlassCorner else barRadius) - NavBarDefaults.DropletInset)
+        .coerceAtLeast(NavBarDefaults.MinDropletCorner)
+    val outer = if (docked) {
+        modifier.fillMaxWidth().dockedHairline(DockedEdge.Top)
+    } else if (fitted) {
         modifier
             .fillMaxWidth()
             .padding(start = gap, end = gap, top = NavBarDefaults.TrackPadding, bottom = gap)
@@ -549,7 +563,15 @@ fun ArdttNavigationBar(
     val dropletSpan: () -> DropletSpan = {
         if (glassBar) {
             val lh = with(densityNow) { (ArdttSize.NavTrack - 8.dp).toPx() } * (0.86f + 0.14f * lens)
-            DropletSpan(selPos.value, (NavDropletWidth + 0.2f * lens) / 2f, (with(densityNow) { ArdttSize.NavTrack.toPx() } - lh) / 2f)
+            val trackPx = with(densityNow) { ArdttSize.NavTrack.toPx() }
+            val inset = (trackPx - lh) / 2f
+            DropletSpan(
+                selPos.value, (NavDropletWidth + 0.2f * lens) / 2f, inset,
+                // The droplet's outline in tab coordinates (the tabs start below the track top).
+                top = inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
+                bottom = trackPx - inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
+                radius = with(densityNow) { dropletRadius.toPx() }.coerceAtMost(lh / 2f),
+            )
         } else {
             // Without glass the colour does not travel with the droplet: the chosen tab
             // takes it at once, the others lose it at once, as before the glass mode.
@@ -602,14 +624,21 @@ fun ArdttNavigationBar(
             tint = colors.surface.copy(alpha = backdrop.veil(dark)),
             dark = dark,
             blur = backdrop.frost(),
+            // Docked: flat glass, frost and veil without the bending rim along the screen edges.
+            bezel = if (docked) 0.dp else 16.dp,
+            depth = if (docked) 0.dp else 7.dp,
+            fringe = if (docked) 0f else 1f,
+            dispersion = if (docked) 0f else 0.2f,
             modifier = outer
                 .snowCap(barRadius, seed = 1)
-                .shadow(18.dp, barShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                .height(ArdttSize.NavTrack)
+                .then(if (docked) Modifier else Modifier.shadow(18.dp, barShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)))
+                .height(ArdttSize.NavTrack + navInset)
                 .then(grabWatch)
                 .then(dragToSelect),
         ) {
             CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+            // The track: the whole bar, or its upper part when it lies over the system navigation.
+            Box(Modifier.fillMaxWidth().height(ArdttSize.NavTrack)) {
                 // Lens in the lens: the selection is a small frosted glass lens inside the
                 // panel. It magnifies what lies under it by about 5%: the page behind the
                 // panel, frosted, and the selected tab, sharp. While touched it swells.
@@ -703,6 +732,7 @@ fun ArdttNavigationBar(
                     ) {}
                 }
             }
+            }
         }
         return
     }
@@ -711,7 +741,7 @@ fun ArdttNavigationBar(
         shape = barShape,
         color = shell,
         contentColor = ArdttSurface.contentColorOn(shell),
-        border = ArdttFloatingShell.shellBorder(),
+        border = if (docked) null else ArdttFloatingShell.shellBorder(),
         tonalElevation = ArdttElevation.None,
         // A shadow graphics layer paints this translucent shell opaque for a frame.
         shadowElevation = ArdttElevation.None,
@@ -720,6 +750,7 @@ fun ArdttNavigationBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = navInset)
                 .height(ArdttSize.NavTrack)
                 .frost(seed = 2, strength = 0.8f)
                 .then(grabWatch)
@@ -808,10 +839,10 @@ private fun Modifier.haloOutsideDroplet(
             drawLayer(bordered)
             return@drawWithContent
         }
-        // Left and right of the droplet: with the border. Under it: the glyphs alone.
-        clipRect(left = -size.width, top = -tall, right = l, bottom = size.height + tall) { drawLayer(bordered) }
-        clipRect(left = r, top = -tall, right = size.width * 2f, bottom = size.height + tall) { drawLayer(bordered) }
-        clipRect(left = l, top = -tall, right = r, bottom = size.height + tall) { drawLayer(plain) }
+        // Outside the droplet: with the border. Under it: the glyphs alone.
+        val clip = dropletClip(droplet(), index, count, size.width, trackPad, Offset.Zero, size)
+        clipPath(clip, androidx.compose.ui.graphics.ClipOp.Difference) { drawLayer(bordered) }
+        clipPath(clip) { drawLayer(plain) }
     }
 }
 
@@ -838,7 +869,7 @@ private fun Modifier.navTint(
             val (l, r) = dropletRangeInTab(droplet(), index, count, w, trackPad)
             if (r <= 0f || l >= w) return@drawWithContent
             val tall = size.height
-            clipRect(left = l, top = -tall, right = r, bottom = size.height + tall) {
+            clipPath(dropletClip(droplet(), index, count, w, trackPad, Offset.Zero, size)) {
                 val all = Offset(-w, -tall)
                 val area = Size(w * 3f, size.height + tall * 2f)
                 drawRect(color, all, area, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
@@ -886,7 +917,36 @@ private class NavGrab {
     var anchor = 0f
 }
 
-private data class DropletSpan(val pos: Float, val half: Float, val inset: Float)
+private data class DropletSpan(
+    val pos: Float,
+    val half: Float,
+    val inset: Float,
+    /** Top and bottom of the droplet in tab coordinates; unbounded without the glass. */
+    val top: Float = Float.NEGATIVE_INFINITY,
+    val bottom: Float = Float.POSITIVE_INFINITY,
+    /** Its corner radius in px; 0 — the plain band of the bar without glass. */
+    val radius: Float = 0f,
+)
+
+/**
+ * The droplet as a clip in the coordinates of something drawn at [origin] in the tab: its
+ * rounded outline, so the colour under it never shows past its rounded ends (a label near
+ * the bottom sits where the ends curve in; a straight cut coloured letters outside the glass).
+ */
+private fun dropletClip(span: DropletSpan, index: Int, count: Int, tabW: Float, trackPad: Float, origin: Offset, size: Size): androidx.compose.ui.graphics.Path {
+    val (l, r) = dropletRangeInTab(span, index, count, tabW, trackPad)
+    val far = size.width + size.height + tabW
+    val top = if (span.top.isFinite()) span.top else -far
+    val bottom = if (span.bottom.isFinite()) span.bottom else far
+    return androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                l - origin.x, top - origin.y, r - origin.x, bottom - origin.y,
+                CornerRadius(span.radius),
+            ),
+        )
+    }
+}
 
 /**
  * Centre x of the droplet over tab [pos], kept so the droplet never passes the bar edge:
@@ -1033,6 +1093,8 @@ private fun NavBarTab(
     sleigh: com.wdtt.client.ui.festive.SleighMotion? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    // The tab's place: its label finds itself in it while drawing (the droplet cut).
+    val tabAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val iconMotion = tabIconMotionFor(item.route)
     val iconProgress = remember { Animatable(0f) }
@@ -1099,6 +1161,7 @@ private fun NavBarTab(
                     )
                 } else Modifier,
             )
+            .onPlaced { tabAt[0] = it }
             .haloOutsideDroplet(halo, index, count, droplet)
             .navTint(index, count, droplet, selectedColor, accent, clock = accentClock, recolour = !train)
             .selectable(
@@ -1207,6 +1270,8 @@ private fun NavBarTab(
         val glassLabel = glass != null && LiquidGlass.supported
         // Where the label sits in the tab (its left edge, the tab width), for the droplet cut.
         val labelGeom = remember { floatArrayOf(0f, 0f) }
+        // The two labels' places, to find them in the tab while drawing.
+        val labelAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) }
         val labelFit = if (glassLabel) {
             Modifier.layout { measurable, constraints ->
                 val rim = NavDropletBezel.toPx() + NavDropletEndCap.toPx() + 1.dp.toPx()
@@ -1255,17 +1320,18 @@ private fun NavBarTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (bold) Modifier.clearAndSetSemantics {} else Modifier)
+                                .onPlaced { labelAt[if (bold) 1 else 0] = it }
                                 .drawWithContent {
-                                    val (l, r) = dropletRangeInTab(droplet(), index, count, labelGeom[1], trackPad)
-                                    val from = l - labelGeom[0]
-                                    val to = r - labelGeom[0]
-                                    val tall = size.height
+                                    // Where this label lies in its tab: the droplet outline is in tab coordinates.
+                                    val tab = tabAt[0]
+                                    val me = labelAt[if (bold) 1 else 0]
+                                    val origin = if (tab != null && me != null && tab.isAttached && me.isAttached) tab.localPositionOf(me, Offset.Zero)
+                                        else Offset(labelGeom[0], 0f)
+                                    val clip = dropletClip(droplet(), index, count, labelGeom[1], trackPad, origin, size)
                                     if (bold) {
-                                        if (to <= 0f || from >= size.width) return@drawWithContent
-                                        clipRect(left = from, top = -tall, right = to, bottom = size.height + tall) { this@drawWithContent.drawContent() }
+                                        clipPath(clip) { this@drawWithContent.drawContent() }
                                     } else {
-                                        clipRect(left = -size.width, top = -tall, right = from, bottom = size.height + tall) { this@drawWithContent.drawContent() }
-                                        clipRect(left = to, top = -tall, right = size.width * 2f, bottom = size.height + tall) { this@drawWithContent.drawContent() }
+                                        clipPath(clip, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
                                     }
                                 },
                             style = labelStyle,

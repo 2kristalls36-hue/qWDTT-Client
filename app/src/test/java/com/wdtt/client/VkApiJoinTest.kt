@@ -18,10 +18,10 @@ class VkApiJoinTest {
 
     @Test
     fun scrubRemovesTokens() {
-        val token = "\$uumk4Qa9pmeRw72Bo4hzvloCFFknnv6UZ8XZW2YlEuHNu4t6Q9izt41pdbtJfP"
+        val token = "\$EXAMPLEexampleTOKEN0000000000000000000000000000000000000000"
         val msg = """100 PARAM : Invalid parameter session_data value : [{"auth_token":"$token"}]"""
         val out = VkApiJoin.scrub(msg)
-        assertFalse(out.contains("uumk4Qa9"))
+        assertFalse(out.contains("EXAMPLEexample"))
         assertEquals("""100 PARAM : Invalid parameter session_data value : [{"auth_token":"<…>"}]""", out)
     }
 

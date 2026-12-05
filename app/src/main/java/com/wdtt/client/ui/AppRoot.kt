@@ -34,6 +34,10 @@ internal object Routes {
     const val SETTINGS = "settings"
 }
 
+/** The other screens are made this long after the start, one every [KEEP_PAGES_STEP_MS]. */
+internal const val KEEP_PAGES_AFTER_MS = 2000L
+internal const val KEEP_PAGES_STEP_MS = 300L
+
 @Composable
 fun AppRoot(settingsStore: SettingsStore) {
     var route by rememberSaveable { mutableStateOf(Routes.HOME) }
@@ -41,6 +45,16 @@ fun AppRoot(settingsStore: SettingsStore) {
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pageOrder.indexOf(route).coerceAtLeast(0)) { pageOrder.size }
     // Position of the tab bar droplet, in tabs; the page strip is kept at the same place.
     var dropletPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageOrder.indexOf(route).coerceAtLeast(0).toFloat()) }
+    // How many screens beside the shown one stay composed: none with the first frame, then
+    // one more every few frames until all are (see the pager below).
+    var keptPages by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(KEEP_PAGES_AFTER_MS)
+        while (keptPages < pageOrder.size - 1) {
+            keptPages++
+            kotlinx.coroutines.delay(KEEP_PAGES_STEP_MS)
+        }
+    }
     // A jump over several tabs after a tap: the screen goes straight to the chosen tab
     // while the droplet travels, instead of sliding through every screen on the way.
     var jumpTo by androidx.compose.runtime.remember { mutableStateOf<Int?>(null) }
@@ -93,6 +107,10 @@ fun AppRoot(settingsStore: SettingsStore) {
     // only the maximum level keeps the rainbow.
     val powerSaved by lite.powerLevel.collectAsState(null)
     val power = powerSaved ?: startup.powerLevel ?: com.wdtt.client.lite.PowerLevel.Default
+    // What is read here is what a screen made again later starts from (see StartupSettings).
+    androidx.compose.runtime.LaunchedEffect(powerSaved, glassSaved, transparencySaved) {
+        startup.keep(powerLevel = powerSaved, liquidGlass = glassSaved, glassTransparency = transparencySaved)
+    }
     val rimTarget = com.wdtt.client.ui.home.levelColors(
         if (power == com.wdtt.client.lite.PowerLevel.Maximum) com.wdtt.client.lite.PowerLevel.Balanced else power,
     ).accent
@@ -118,6 +136,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     // The physical screen (rounded corners, navigation): the tab bar fits itself to it.
     val screenFitSaved by lite.screenFit.collectAsState(null)
     val screenFitOn = screenFitSaved ?: startup.screenFit ?: false
+    androidx.compose.runtime.LaunchedEffect(screenFitSaved) { startup.keep(screenFit = screenFitSaved) }
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Setting off: as if the corners were unknown, everything keeps its usual shape.
     val screenShape = if (screenFitOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
@@ -154,12 +173,27 @@ fun AppRoot(settingsStore: SettingsStore) {
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
+        // The screens stay composed once made (see LocalScreenShown): a tab opens as it was
+        // left, at once, instead of being made again from default values in front of the user.
+        // The others are made one by one a little after the start, not with the first frame.
         androidx.compose.foundation.pager.HorizontalPager(
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
+            beyondViewportPageCount = keptPages,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
+            val shown by androidx.compose.runtime.remember(page) {
+                androidx.compose.runtime.derivedStateOf { kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 0.999f }
+            }
+            // A screen that goes out of view gives up the keyboard (the search of «Обход»).
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            var wasShown by androidx.compose.runtime.remember { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(shown) {
+                if (!shown && wasShown) focus.clearFocus()
+                wasShown = shown
+            }
+            androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.motion.LocalScreenShown provides shown) {
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {
                     com.wdtt.client.ui.home.HomeScreen(
@@ -180,6 +214,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 Routes.PROFILES -> com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore)
                 Routes.SETTINGS -> com.wdtt.client.ui.home.SettingsScreen()
                 else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
+            }
             }
         }
         }

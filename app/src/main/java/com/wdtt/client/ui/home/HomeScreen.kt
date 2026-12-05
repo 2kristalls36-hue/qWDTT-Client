@@ -430,8 +430,8 @@ private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
     // The neon of «qWDTT» stays as it is, also in the New Year days.
     val neon = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Neon.Dark else Neon.Light
     val motion = rememberMotionScale()
-    // The neon drifts only while it is visible.
-    val drift = if (k > 0.01f && motion > 0.01f) {
+    // The neon drifts only while it is visible (the maximum level, the main screen in view).
+    val drift = if (k > 0.01f && motion > 0.01f && com.wdtt.client.ui.motion.LocalScreenShown.current) {
         val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "brand")
         t.animateFloat(
             0f, 1f,
@@ -530,12 +530,7 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "traffic")
-    val drift by t.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween((900 / motion.coerceAtLeast(0.01f)).toInt(), easing = LinearEasing), RepeatMode.Restart),
-        label = "drift",
-    )
+    val drift by com.wdtt.client.ui.motion.loopWhileShown((900 / motion.coerceAtLeast(0.01f)).toInt(), "traffic")
     Column(
         modifier
             .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)

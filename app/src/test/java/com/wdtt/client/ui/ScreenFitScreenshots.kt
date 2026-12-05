@@ -1,6 +1,7 @@
 package com.wdtt.client.ui
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import com.wdtt.client.testing.tab as roleTab
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,7 @@ class ScreenFitScreenshots {
     @get:Rule val compose = createEmptyComposeRule()
 
     /** A tab by its label (on New Year days the label is the description of its figure). */
-    private fun tab(label: String) = compose.onNode(hasText(label) or hasContentDescription(label), useUnmergedTree = true)
+    private fun tab(label: String) = compose.roleTab(label)
 
     @After fun reset() {
         screenShapeOverride = null

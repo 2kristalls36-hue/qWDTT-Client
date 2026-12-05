@@ -104,7 +104,10 @@ fun ConnectButton(
         label = "speed",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    // Only while the main screen is in view: out of view the rings stay where they were.
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameNanos { t ->
@@ -214,10 +217,7 @@ fun ConnectButton(
         label = "stageFill",
     )
 
-    val ripple = rememberInfiniteTransition(label = "ripple")
-    val ripplePhase by ripple.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2700, easing = LinearEasing), RepeatMode.Restart), label = "rp",
-    )
+    val ripplePhase by com.wdtt.client.ui.motion.loopWhileShown(2700, "ripple")
 
     val label = when {
         stopping -> "Отключение"
@@ -408,14 +408,16 @@ fun ConnectButton(
                     tint = glyph,
                     modifier = Modifier
                         .size(46.dp)
-                        .alpha(
-                            when {
+                        // Read in the layer, not in composition: the breath does not make the
+                        // button compose again every frame.
+                        .graphicsLayer {
+                            alpha = when {
                                 state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
                                 // Paused: a slow breath, the session is waiting.
                                 paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
                                 else -> 1f
-                            },
-                        ),
+                            }
+                        },
                 )
                 // The label changes with a short fade and rise instead of a jump.
                 androidx.compose.animation.AnimatedContent(

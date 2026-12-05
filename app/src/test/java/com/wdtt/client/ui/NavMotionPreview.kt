@@ -1,6 +1,7 @@
 package com.wdtt.client.ui
 
 import androidx.compose.ui.geometry.Offset
+import com.wdtt.client.testing.tab
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -49,15 +50,15 @@ class NavMotionPreview {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
     fun profilesIcon() {
         start(PowerLevel.Balanced)
-        compose.onNodeWithText("Профили").performClick()
+        compose.tab("Профили").performClick()
         repeat(20) { i -> frame("folder", i); step(60) }
     }
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun dragAcross() {
         start(PowerLevel.Maximum, clear = 1f)
-        val from = compose.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot.center
-        val to = compose.onNodeWithText("Настройки").fetchSemanticsNode().boundsInRoot.center
+        val from = compose.tab("Главная").fetchSemanticsNode().boundsInRoot.center
+        val to = compose.tab("Настройки").fetchSemanticsNode().boundsInRoot.center
         compose.onRoot().performTouchInput { down(from) }
         step(100)
         repeat(16) { i ->

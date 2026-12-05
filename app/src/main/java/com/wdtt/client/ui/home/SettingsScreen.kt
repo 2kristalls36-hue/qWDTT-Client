@@ -408,6 +408,9 @@ internal object UpdateNoticeText {
     const val OFF = "Приложение не будет сообщать о новых версиях."
 }
 
+/** How old an update check may be when the settings come into view again. */
+private const val UPDATE_RECHECK_MS = 15 * 60_000L
+
 /** Version, check for a newer GitHub release, download with progress, install. */
 @Composable
 private fun UpdateSection() {
@@ -424,33 +427,53 @@ private fun UpdateSection() {
     val error = (download as? com.wdtt.client.lite.UpdateDownload.State.Failed)?.message
     val downloaded = download as? com.wdtt.client.lite.UpdateDownload.State.Done
     var needsPermission by remember { mutableStateOf(false) }
-    // Finished while this screen was shown: the installer opens, as in 1.2. Finished
-    // elsewhere: the button «Установить» waits for a tap.
+    // Finished while this screen was in view: the installer opens, as in 1.2. Finished
+    // elsewhere (another tab, the app put away): the button «Установить» waits for a tap.
+    // The settings stay composed on other tabs, so «in view» is asked, not assumed.
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
     var watchedRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(download) {
+    LaunchedEffect(download, shown) {
         val d = download
+        if (!shown) {
+            watchedRunning = false
+            return@LaunchedEffect
+        }
         if (d is com.wdtt.client.lite.UpdateDownload.State.Running) watchedRunning = true
         if (d is com.wdtt.client.lite.UpdateDownload.State.Done && watchedRunning) {
             watchedRunning = false
             runCatching { AppUpdate.install(context, d.file) }
         }
-        when (download) {
+    }
+    // A vibration when the result comes while the screen is in view, not each time it is opened.
+    val shownNow by androidx.compose.runtime.rememberUpdatedState(shown)
+    var lastDownload by remember { mutableStateOf(download) }
+    LaunchedEffect(download) {
+        if (shownNow && lastDownload is com.wdtt.client.lite.UpdateDownload.State.Running) when (download) {
             is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
             is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
             else -> Unit
         }
+        lastDownload = download
     }
 
+    var checkedAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     fun runCheck() {
         if (checking) return
         checking = true
         com.wdtt.client.lite.UpdateDownload.acknowledge()
         scope.launch {
             check = AppUpdate.check(context)
+            checkedAt = android.os.SystemClock.elapsedRealtime()
             checking = false
         }
     }
-    LaunchedEffect(Unit) { runCheck() }
+    // Checked when the settings come into view: the first time, after a failed check, and
+    // again when the last answer is old (the screen is kept, so its answer is still shown).
+    LaunchedEffect(shown) {
+        val stale = check == null || check == AppUpdate.Check.Failed ||
+            android.os.SystemClock.elapsedRealtime() - checkedAt > UPDATE_RECHECK_MS
+        if (shown && stale) runCheck()
+    }
 
     // Coming back from the permission screen: continue only if it was granted.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current

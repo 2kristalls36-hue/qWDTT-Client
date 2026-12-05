@@ -146,7 +146,9 @@ fun AppsScreen(settingsStore: SettingsStore) {
 
     // Kept in memory: there at once when it was read before, read again in the background.
     val apps by InstalledApps.list.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { InstalledApps.refresh(context) }
+    // Read again each time the screen comes into view (an app may have been installed).
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    LaunchedEffect(shown) { if (shown) InstalledApps.refresh(context) }
 
     // The list is sorted by a copy of the selection that lags behind it: a toggled row
     // stays in place while its switch animates, then leaves (a slight swipe up with a
@@ -263,7 +265,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     ) { top ->
         // One band for all stubs, sweeping left to right; only while loading, so the
         // loaded list is not redrawn every frame.
-        val shift = if (apps == null) {
+        val shift = if (apps == null && shown) {
             val shimmerT = androidx.compose.animation.core.rememberInfiniteTransition(label = "appsLoading")
             shimmerT.animateFloat(
                 -400f, 1400f,

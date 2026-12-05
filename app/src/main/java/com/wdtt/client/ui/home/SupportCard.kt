@@ -89,7 +89,8 @@ internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier)
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) > 0f
     }
-    val phase = if (moving) {
+    // The steam rises only while the settings are in view.
+    val phase = if (moving && com.wdtt.client.ui.motion.LocalScreenShown.current) {
         rememberInfiniteTransition(label = "steam").animateFloat(
             0f, 1f, infiniteRepeatable(tween(STEAM_MS, easing = LinearEasing)), label = "rise",
         )

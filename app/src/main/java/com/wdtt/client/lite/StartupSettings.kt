@@ -14,6 +14,11 @@ import kotlinx.coroutines.flow.first
  * settings arrives: so the app opens as it was left instead of opening with the defaults
  * and then jumping to the saved values. On a cold start, as the first one after an update,
  * the settings take long enough to read for that jump to be seen.
+ *
+ * Kept up to date afterwards with what the screens read ([keep]): a screen made again later
+ * in the same process (the window made again after a configuration change) starts from the
+ * values as they are now, not from those of the start. A level changed since the start
+ * showed on the main screen as the starting level sliding over to the saved one.
  */
 object StartupSettings {
     var themeMode: String? by mutableStateOf(null)
@@ -26,6 +31,21 @@ object StartupSettings {
         private set
     var screenFit: Boolean? by mutableStateOf(null)
         private set
+
+    /** The values as the screens read them now; null leaves a value as it is. */
+    fun keep(
+        themeMode: String? = null,
+        powerLevel: PowerLevel? = null,
+        liquidGlass: Boolean? = null,
+        glassTransparency: Float? = null,
+        screenFit: Boolean? = null,
+    ) {
+        themeMode?.let { if (it != this.themeMode) this.themeMode = it }
+        powerLevel?.let { if (it != this.powerLevel) this.powerLevel = it }
+        liquidGlass?.let { if (it != this.liquidGlass) this.liquidGlass = it }
+        glassTransparency?.let { if (it != this.glassTransparency) this.glassTransparency = it }
+        screenFit?.let { if (it != this.screenFit) this.screenFit = it }
+    }
 
     /** Everything is read (or reading failed and the defaults stand). */
     var ready by mutableStateOf(false)

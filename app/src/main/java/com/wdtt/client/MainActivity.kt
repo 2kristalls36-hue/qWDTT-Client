@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val settingsStore = remember { SettingsStore(this) }
             val savedTheme by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = null)
             val themeMode = savedTheme ?: StartupSettings.themeMode ?: "system"
+            androidx.compose.runtime.LaunchedEffect(savedTheme) { StartupSettings.keep(themeMode = savedTheme) }
             ArdttTheme(themeMode = themeMode) {
                 AppRoot(settingsStore = settingsStore)
             }

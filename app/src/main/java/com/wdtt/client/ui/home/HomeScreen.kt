@@ -98,7 +98,7 @@ internal object ToneColors {
 }
 
 @Composable
-fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
+fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lite = remember { LiteSettings(context) }
@@ -218,9 +218,16 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
                                     onOpenProfiles()
                                 }
                                 TunnelActions.Problem.NoCallLink -> {
-                                    Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
                                     sheetOpen = true
                                 }
+                                // The VK account is in the settings, the first section after «Подключение».
+                                TunnelActions.Problem.NoVkAccount -> {
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
+                                    onOpenSettings()
+                                }
+                                TunnelActions.Problem.NoAccountCalls ->
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
                             }
                         }
                     }

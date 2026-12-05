@@ -45,6 +45,8 @@ class LiteSettings(context: Context) {
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
         private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
+        private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
+        private val ACCOUNT_CALLS = androidx.datastore.preferences.core.stringPreferencesKey("vk_account_calls")
         private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
         internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
             if (p[BETA_DEFAULTS_SETTLED] == true) return
@@ -110,6 +112,19 @@ class LiteSettings(context: Context) {
     /** A dead VK call link is replaced by a new call (needs the VK account); on by default. */
     val recreateCallLink: Flow<Boolean> = store.data.map { it[RECREATE_CALL_LINK] ?: true }
     suspend fun saveRecreateCallLink(enabled: Boolean) = store.edit { it[RECREATE_CALL_LINK] = enabled }
+
+    /**
+     * Connect with a call link and no VK account (the mode before VK closed anonymous
+     * joining); off by default, the VK account is the way. To be removed if VK does not
+     * open anonymous joining again (see CLAUDE.md).
+     */
+    val callLinkMode: Flow<Boolean> = store.data.map { it[CALL_LINK_MODE] ?: false }
+    suspend fun saveCallLinkMode(enabled: Boolean) = store.edit { it[CALL_LINK_MODE] = enabled }
+
+    /** The VK account's calls the tunnel runs on (see AccountCalls). */
+    suspend fun accountCalls(): List<String> =
+        store.data.first()[ACCOUNT_CALLS].orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+    suspend fun saveAccountCalls(calls: List<String>) = store.edit { it[ACCOUNT_CALLS] = calls.joinToString(",") }
 
     /** A notification once per new version; on by default. */
     val updateNotices: Flow<Boolean> = store.data.map { it[UPDATE_NOTICES] ?: true }

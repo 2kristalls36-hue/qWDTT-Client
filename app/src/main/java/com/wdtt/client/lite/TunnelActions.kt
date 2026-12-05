@@ -14,11 +14,13 @@ import kotlinx.coroutines.withContext
 /** Connect / disconnect for the home screen. Lite always runs the RAW tunnel. */
 object TunnelActions {
 
-    enum class Problem { NoProfile, NoCallLink }
+    enum class Problem { NoProfile, NoCallLink, NoVkAccount, NoAccountCalls }
 
     fun problemText(problem: Problem): String = when (problem) {
         Problem.NoProfile -> "Профиль не выбран."
         Problem.NoCallLink -> "Для подключения нужна ссылка на звонок VK."
+        Problem.NoVkAccount -> "Для подключения нужен вход в аккаунт VK."
+        Problem.NoAccountCalls -> "Не удалось создать звонок VK."
     }
 
     /** Applies the active profile, RAW mode and power. Returns why it cannot connect, or null. */
@@ -27,6 +29,8 @@ object TunnelActions {
         val profileId = settings.currentProfileId.first()
         if (profileId.isBlank() || ProfilesStore(context).getProfileOnce(profileId) == null) return Problem.NoProfile
         prepareSettings(context, profileId)
+        // The main way: the VK account and its calls, as many as the power level.
+        if (!LiteSettings(context).callLinkMode.first()) return prepareAccount(context)
         // Without a VK call link the tunnel service stops silently; say so instead —
         // unless the VK account is signed in: then the link is created automatically.
         // Neither the profile nor the settings have a link: with a signed-in VK account a
@@ -57,12 +61,34 @@ object TunnelActions {
 
     fun disconnect(context: Context) = TunnelControl.stop(context.applicationContext)
 
-    /** Copies the profile into the engine settings with the chosen power and RAW mode. */
+    /**
+     * Copies the profile into the engine settings with the chosen power and RAW mode. With
+     * a call link (no account): anonymous joining, the old stream counts on one link.
+     */
     private suspend fun prepareSettings(context: Context, profileId: String) {
         val settings = SettingsStore(context)
         ProfilesStore(context).applyProfile(context, profileId)
         settings.saveConnectionMode(SettingsStore.CONNECTION_MODE_RAWTUN)
         settings.saveWorkersPerHash(LiteSettings(context).powerLevel.first().workers)
+        settings.saveVkAuthMode("anonymous")
+    }
+
+    /**
+     * The VK account: the account's calls for the power level (Стабильный 1, Сбалансированный
+     * 2, Максимальный 3; created or replaced as needed), 8 streams each, joined through the
+     * account. Over the profile's settings (server, password) applied just before.
+     */
+    private suspend fun prepareAccount(context: Context): Problem? {
+        val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
+        if (!signedIn) return Problem.NoVkAccount
+        val level = LiteSettings(context).powerLevel.first()
+        val calls = AccountCalls.ensure(context, level.calls).getOrElse { return Problem.NoAccountCalls }
+        val settings = SettingsStore(context)
+        settings.saveVkAuthMode("account")
+        settings.saveVkHashes(calls.joinToString(","))
+        settings.saveWorkersPerHash(calls.size * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL)
+        RawLog.add("[VK] аккаунт: звонков ${calls.size}, уровень ${level.title}")
+        return null
     }
 
     /**
@@ -87,6 +113,14 @@ object TunnelActions {
         val profileId = SettingsStore(context).currentProfileId.first()
         val profile = ProfilesStore(context).getProfileOnce(profileId)
             ?: return Result.failure(IllegalStateException("Профиль не выбран."))
+        if (!LiteSettings(context).callLinkMode.first()) {
+            // The account's calls: those VK says have ended are replaced.
+            prepareSettings(context, profileId)
+            return when (val problem = prepareAccount(context)) {
+                null -> Result.success(SettingsStore(context).vkHashes.first())
+                else -> Result.failure(IllegalStateException(problemText(problem)))
+            }
+        }
         val made = if (profile.vkHashes.isNotBlank()) createCallLink(context, profileId) else createDefaultCallLink(context)
         if (made.isSuccess) prepareSettings(context, profileId)
         return made

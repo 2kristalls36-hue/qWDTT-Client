@@ -165,6 +165,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                     com.wdtt.client.ui.home.HomeScreen(
                         settingsStore = settingsStore,
                         onOpenProfiles = { route = Routes.PROFILES },
+                        onOpenSettings = { route = Routes.SETTINGS },
                     )
                     // New Year, maximum level: one garland across the top of the main screen,
                     // under the status bar; it slides away with the screen.

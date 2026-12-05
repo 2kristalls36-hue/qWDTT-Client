@@ -112,6 +112,10 @@ fun ProfileSheet(
             Text(view.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        // The profile's own call link matters only when connecting with a call link and no
+        // VK account (off by default since VK closed anonymous joining).
+        val linkMode by remember { com.wdtt.client.lite.LiteSettings(context).callLinkMode }.collectAsStateWithLifecycle(false)
+        if (linkMode) {
         Block("Звонок VK") {
             var link by remember(profile.id, profile.vkHashes) { mutableStateOf(profile.vkHashes) }
             val saved = profile.vkHashes.isNotBlank()
@@ -188,6 +192,7 @@ fun ProfileSheet(
             vkNote?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
         }
 
         Block("Сервер") {

@@ -127,7 +127,11 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
         }
         val ctx = LocalContext.current
         val defaultLink by remember { com.wdtt.client.SettingsStore(ctx).globalVkHashes }.collectAsState("")
-        if (profile.vkHashes.isBlank() && defaultLink.isNotBlank()) {
+        // The call link is checked only for connecting with a call link and no VK account.
+        val linkMode by remember { com.wdtt.client.lite.LiteSettings(ctx).callLinkMode }.collectAsState(false)
+        if (!linkMode) {
+            // Connecting through the VK account: nothing to check here.
+        } else if (profile.vkHashes.isBlank() && defaultLink.isNotBlank()) {
             CheckLine(Good, "Ссылка на звонок VK не указана.\nБудет использоваться ссылка из настроек.")
         } else if (profile.vkHashes.isBlank()) {
             CheckLine(ToneColors.Warn, "Ссылка на звонок VK не указана.\nЕё можно добавить в настройках профиля.")

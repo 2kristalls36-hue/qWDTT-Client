@@ -480,7 +480,7 @@ object TunnelManager {
                 val hashCount = hashList.size.coerceIn(1, SettingsStore.MAX_VK_HASHES)
                 val accountMode = !params.vkAuthMode.equals("anonymous", ignoreCase = true)
                 val maxWorkers = if (accountMode) {
-                    SettingsStore.VK_ACCOUNT_MAX_WORKERS
+                    hashCount * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL
                 } else {
                     SettingsStore.maxAnonymousWorkers(hashCount)
                 }
@@ -512,6 +512,11 @@ object TunnelManager {
                     "-n", totalWorkers.toString(),
                     "-listen", "127.0.0.1:${params.port}"
                 )
+                // Account mode: one group of streams per call, 8 each (see SettingsStore).
+                if (accountMode) {
+                    cmd.add("-account-per-hash")
+                    cmd.add(SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL.toString())
+                }
 
                 val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
                 cmd.add("-device-id")
@@ -1054,6 +1059,18 @@ object TunnelManager {
                     // (FATAL_AUTH выше) и недоступный звонок (ниже).
                     // The engine found the call itself gone (VK 951/954/9xxx): no retry helps,
                     // every group stops. Handled once for the run, not for each group.
+                    // VK closed anonymous joining (02.12.2026): a call link without the
+                    // account cannot connect, no retry helps.
+                    if (lineTrim.startsWith("VK_ANON_DISABLED")) {
+                        if (!deadCallHandled) {
+                            deadCallHandled = true
+                            handleCriticalError(
+                                "VK отключил анонимный вход в звонки",
+                                "Подключение по ссылке на звонок без входа в аккаунт VK недоступно.",
+                            )
+                        }
+                        return@forEachLine
+                    }
                     if (lineTrim.contains("Звонок недоступен")) {
                         if (!deadCallHandled) {
                             deadCallHandled = true
@@ -1597,7 +1614,10 @@ object TunnelManager {
             return
         }
         scope.launch {
-            val on = runCatching { com.wdtt.client.lite.LiteSettings(context).recreateCallLink.first() }.getOrDefault(false)
+            // With the VK account the app keeps its calls itself: a call gone is always
+            // replaced. With a call link it is the switch «Пересоздавать ссылку на звонок».
+            val accountMode = !params.vkAuthMode.equals("anonymous", ignoreCase = true)
+            val on = accountMode || runCatching { com.wdtt.client.lite.LiteSettings(context).recreateCallLink.first() }.getOrDefault(false)
             val signedIn = on && runCatching {
                 withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
             }.getOrDefault(false)

@@ -56,6 +56,7 @@ import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.ArdttChoiceChip
 import com.wdtt.client.ui.components.control.ArdttChoiceChipRow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -104,25 +105,14 @@ fun SettingsScreen() {
         ) {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                Section("Подключение") {
-                    SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
-                    Hint(
-                        if (onBoot) "Приложение подключится к активному профилю после включения устройства."
-                        else "Приложение не будет подключаться автоматически."
-                    )
-                    TrustedWifiSettings(lite)
-                }
-                }
-            }
-            item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
                     // VK account: with it the app creates call links itself.
                     var vkSignedIn by com.wdtt.client.ui.profiles.rememberVkSignedIn()
                     var vkBusy by remember { mutableStateOf(false) }
                     var confirmSignOut by remember { mutableStateOf(false) }
                     var vkNote by remember { mutableStateOf<String?>(null) }
+                    val linkMode by lite.callLinkMode.collectAsStateWithLifecycle(false)
                     Section("Аккаунт VK") {
-                        Hint(if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGNED_IN else com.wdtt.client.ui.profiles.VkAccountText.SIGNED_OUT)
+                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, linkMode))
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
                             text = if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT else com.wdtt.client.ui.profiles.VkAccountText.SIGN_IN,
@@ -142,8 +132,15 @@ fun SettingsScreen() {
                                         vkSignedIn = false
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.LOGIN_CANCELLED
                                         haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                                    } else if (!linkMode) {
+                                        // Right after sign-in the account's calls for the power level are prepared.
+                                        vkNote = com.wdtt.client.ui.profiles.VkAccountText.PREPARING
+                                        val level = lite.powerLevel.first()
+                                        val made = com.wdtt.client.lite.AccountCalls.ensure(context, level.calls)
+                                        vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.READY }, { com.wdtt.client.ui.profiles.VkAccountText.notPrepared(it) })
+                                        haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
                                     } else {
-                                        // Right after sign-in a call link is created and saved as the default.
+                                        // With a call link: a link is created and saved as the default.
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.CREATING
                                         val made = com.wdtt.client.lite.TunnelActions.createDefaultCallLink(context)
                                         vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.CREATED }, { com.wdtt.client.ui.profiles.VkAccountText.notCreated(it) })
@@ -155,6 +152,16 @@ fun SettingsScreen() {
                             modifier = Modifier.fillMaxWidth(),
                         )
 
+                        // Connecting with a call link and no account: a mode of its own, off by
+                        // default (VK closed anonymous joining); its link settings show with it.
+                        SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_TITLE, linkMode) { scope.launch { lite.saveCallLinkMode(it) } }
+                        Hint(if (linkMode) com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_ON else com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_OFF)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = linkMode,
+                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Default call link: used by profiles without their own link.
                         val defaultLink by settings.globalVkHashes.collectAsStateWithLifecycle("")
                         var linkDraft by remember(defaultLink) { mutableStateOf(defaultLink) }
@@ -207,6 +214,8 @@ fun SettingsScreen() {
                             SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
                             Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
                         }
+                        }
+                        }
                     }
                     if (confirmSignOut) {
                         com.wdtt.client.ui.components.surface.ArdttDialog(
@@ -215,7 +224,10 @@ fun SettingsScreen() {
                             confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Выйти", destructive = true, onClick = {
                                 scope.launch {
                                     com.wdtt.client.vkauth.VkSession.clear()
+                                    // The calls belong to the account signed out of.
+                                    lite.saveAccountCalls(emptyList())
                                     vkSignedIn = false
+                                    vkNote = null
                                     confirmSignOut = false
                                 }
                             }),
@@ -224,6 +236,18 @@ fun SettingsScreen() {
                             Text(com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT_BODY, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                }
+            }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                Section("Подключение") {
+                    SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
+                    Hint(
+                        if (onBoot) "Приложение подключится к активному профилю после включения устройства."
+                        else "Приложение не будет подключаться автоматически."
+                    )
+                    TrustedWifiSettings(lite)
+                }
                 }
             }
             item {

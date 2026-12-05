@@ -33,6 +33,18 @@ private const val TUNNEL_NOTIFICATION_ID = 1
 
 class TunnelService : Service() {
     companion object {
+        /** From a switch of the default network to the restart, screen on / off. */
+        const val DEFAULT_SWITCH_DELAY_MS = 1_500L
+        const val DEFAULT_SWITCH_DELAY_ASLEEP_MS = 5_000L
+        /** Least time between two restarts for a network switch or loss. */
+        const val SWITCH_RESTART_GAP_MS = 20_000L
+        /**
+         * The default-network watch (restart at once when the transport's network is lost).
+         * Off until it is tried on a test server: with it on, a phone that moved its default
+         * between Wi‑Fi and mobile lost the internet for minutes. Off, the app behaves on a
+         * network change as 1.2.2 does.
+         */
+        const val FAST_NETWORK_SWITCH = false
         /** Stop because Android gave the VPN to another app: forced, no connect grace. */
         const val ACTION_STOP_REVOKED = "STOP_REVOKED"
     }
@@ -55,6 +67,13 @@ class TunnelService : Service() {
     private val activeNetworks = mutableSetOf<Network>()
     private val networkFingerprints = mutableMapOf<Network, String>()
     private var lastUnderlyingFingerprint = ""
+    // The default network itself (DefaultNetworkWatch): a switch restarts the transport at once.
+    private var defaultCallback: ConnectivityManager.NetworkCallback? = null
+    private val defaultWatch = DefaultNetworkWatch<Network>()
+    private var defaultSwitchJob: Job? = null
+    private var lastDefaultSwitchRecoveryMs = 0L
+    /** The network the transport runs on: the default one when it last (re)started. */
+    @Volatile private var transportNetwork: Network? = null
     private var isTunnelPaused = false
     // Trusted Wi‑Fi: a Wi‑Fi watcher, a settings watcher and one pending evaluation.
     private var trustedCallback: ConnectivityManager.NetworkCallback? = null
@@ -73,6 +92,7 @@ class TunnelService : Service() {
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
+        if (FAST_NETWORK_SWITCH) setupDefaultNetworkCallback()
         setupScreenStateReceiver()
     }
 
@@ -508,6 +528,7 @@ class TunnelService : Service() {
 
             override fun onLost(network: Network) {
                 super.onLost(network)
+                val carriedTransport = network == transportNetwork
                 activeNetworks.remove(network)
                 networkFingerprints.remove(network)
                 checkWifiStopOnTransition()
@@ -518,6 +539,10 @@ class TunnelService : Service() {
                     Log.d("TunnelService", "Сеть потеряна, приостанавливаем туннель")
                     TunnelManager.pause()
                     updateNotification("Ожидание сети...")
+                } else if (FAST_NETWORK_SWITCH && carriedTransport && TunnelManager.running.value && !isTunnelPaused) {
+                    // The network the streams went out through is gone, another one is up:
+                    // start again on it at once, not after 15 s of silence in every stream.
+                    onTransportNetworkLost()
                 } else {
                     noteUnderlyingNetworkChange()
                 }
@@ -689,20 +714,107 @@ class TunnelService : Service() {
     }
 
     private fun scheduleNetworkRecovery() {
+        // The switch of the default network is handled at once (onDefaultNetworkSwitched).
+        if (defaultSwitchHandled()) return
         networkRecoveryJob?.cancel()
         networkRecoveryJob = TunnelManager.scope.launch {
             if (!TunnelManager.running.value || isTunnelPaused) return@launch
             TunnelManager.addNetworkLog("[СЕТЬ] Сеть изменилась. Ждём стабилизации и переподключаемся.")
             delay(4_000)
-            if (!TunnelManager.running.value || isTunnelPaused ||
+            if (!TunnelManager.running.value || isTunnelPaused || defaultSwitchHandled() ||
                 System.currentTimeMillis() < wakeGraceUntilMs || !hasValidatedUnderlyingNetwork()) return@launch
             performNetworkRecovery("смена сети")
+        }
+    }
+
+    /** A restart for a switch of the default network is pending or was made just now. */
+    private fun defaultSwitchHandled(): Boolean =
+        defaultSwitchJob?.isActive == true || System.currentTimeMillis() - lastDefaultSwitchRecoveryMs < 15_000L
+
+    /** Follows the default network of the app: its real network, as it is left out of its VPN. */
+    private fun setupDefaultNetworkCallback() {
+        val cm = connectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                when (val event = defaultWatch.available(network)) {
+                    is DefaultNetworkWatch.Event.First -> if (transportNetwork == null) transportNetwork = network
+                    is DefaultNetworkWatch.Event.Switched -> onDefaultNetworkSwitched(event.from, event.to)
+                    else -> Unit
+                }
+            }
+
+            override fun onLost(network: Network) {
+                defaultWatch.lost(network)
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess) defaultCallback = callback
+    }
+
+    /**
+     * The default network changed (Wi‑Fi ↔ mobile). While the network the transport runs on
+     * is still up, nothing is restarted: its streams go on working, as in 1.2.2 (some phones,
+     * OnePlus among them, move the default between Wi‑Fi and mobile by themselves as the
+     * Wi‑Fi weakens, and restarting on every move made the connection start over and over,
+     * each time joining the VK call anew until VK held it back for minutes). When that
+     * network is gone, the transport starts again at once (onTransportNetworkLost).
+     */
+    private fun onDefaultNetworkSwitched(from: Network, to: Network) {
+        if (!TunnelManager.running.value || isTunnelPaused || recoveringFromNetworkLoss ||
+            TunnelManager.trustedPause.value != null) return
+        val carrier = transportNetwork
+        if (carrier != null && carrier in activeNetworks && isValidated(carrier)) {
+            TunnelManager.addNetworkLog("[СЕТЬ] Основная сеть: ${networkKind(from)} → ${networkKind(to)}; подключение остаётся на прежней, пока она работает.")
+            return
+        }
+        TunnelManager.addNetworkLog("[СЕТЬ] Основная сеть сменилась: ${networkKind(from)} → ${networkKind(to)}. Переподключаемся.")
+        scheduleSwitchRestart("смена сети", to)
+    }
+
+    /** The network the transport ran on was lost while another one is up. */
+    private fun onTransportNetworkLost() {
+        if (recoveringFromNetworkLoss || TunnelManager.trustedPause.value != null) return
+        TunnelManager.addNetworkLog("[СЕТЬ] Сеть подключения пропала. Переподключаемся через другую сеть.")
+        scheduleSwitchRestart("сеть пропала", defaultWatch.current())
+    }
+
+    /**
+     * Restart on [to] (the new default) after a short wait, once it is validated. At most
+     * one such restart in [SWITCH_RESTART_GAP_MS]: a network that keeps changing does not
+     * restart the connection over and over.
+     */
+    private fun scheduleSwitchRestart(reason: String, to: Network?) {
+        networkRecoveryJob?.cancel()
+        defaultSwitchJob?.cancel()
+        defaultSwitchJob = TunnelManager.scope.launch {
+            val settle = if (deviceWasInteractive) DEFAULT_SWITCH_DELAY_MS else DEFAULT_SWITCH_DELAY_ASLEEP_MS
+            val sinceLast = System.currentTimeMillis() - lastDefaultSwitchRecoveryMs
+            delay(maxOf(settle, SWITCH_RESTART_GAP_MS - sinceLast))
+            val deadline = System.currentTimeMillis() + 6_000L
+            while (to != null && !isValidated(to) && System.currentTimeMillis() < deadline) delay(250)
+            if (!TunnelManager.running.value || isTunnelPaused || !hasValidatedUnderlyingNetwork()) return@launch
+            lastDefaultSwitchRecoveryMs = System.currentTimeMillis()
+            performNetworkRecovery(reason)
+        }
+    }
+
+    private fun isValidated(network: Network): Boolean =
+        connectivityManager?.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+    /** «Wi‑Fi», «мобильная», …: for the journal. */
+    private fun networkKind(network: Network): String {
+        val caps = connectivityManager?.getNetworkCapabilities(network) ?: return "прежняя"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi‑Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "мобильная"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "другая"
         }
     }
 
     private suspend fun performNetworkRecovery(reason: String) {
         if (!TunnelManager.running.value || isTunnelPaused || !hasValidatedUnderlyingNetwork()) return
         lastNetworkRecoveryAttemptMs = System.currentTimeMillis()
+        transportNetwork = defaultWatch.current() ?: transportNetwork
         updateNotification("Переподключение...")
         // VPN-интерфейс не пересоздаётся: он не привязан к сети (следует за
         // системной), а адрес устройства на сервере тот же. Приложения не видят
@@ -732,7 +844,7 @@ class TunnelService : Service() {
                         wakeRecoveryJob?.cancel()
                         wakeRecoveryJob = null
                         wakeGraceUntilMs = 0L
-                        TunnelManager.addNetworkLog("[СОН] Экран выключен. Не перезапускаем VPN из-за фоновых событий сети.")
+                        TunnelManager.addNetworkLog("[СОН] Экран выключен: подключение перезапускается только при смене основной сети.")
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         deviceWasInteractive = true
@@ -990,8 +1102,11 @@ class TunnelService : Service() {
         networkCallback?.let {
             connectivityManager?.unregisterNetworkCallback(it)
         }
+        defaultSwitchJob?.cancel()
+        defaultCallback?.let { cb -> runCatching { connectivityManager?.unregisterNetworkCallback(cb) } }
         stopTunnel()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
 }

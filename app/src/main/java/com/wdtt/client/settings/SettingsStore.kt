@@ -25,7 +25,13 @@ class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
     companion object {
         /** Макс. потоков при входе через аккаунт VK (лимит TURN relay на звонок). */
-        const val VK_ACCOUNT_MAX_WORKERS = 4
+        /**
+         * Account mode: VK gives 10 relays per call for one account, and the calls' quotas
+         * are independent; 8 per call leaves 2 for the relays VK holds a while after a
+         * network change (qWDTT 1.4.6). The power level is the number of calls.
+         */
+        const val VK_ACCOUNT_WORKERS_PER_CALL = 8
+        const val VK_ACCOUNT_MAX_WORKERS_PER_CALL = 10
         /** Потоков в одной группе Go-клиента (workersPerGroup). */
         const val WORKERS_PER_VK_GROUP = 9
         const val MAX_VK_HASHES = 6
@@ -629,6 +635,11 @@ class SettingsStore(context: Context) {
             prefs[LISTEN_PORT] = listenPort
             prefs[SNI] = sni
         }
+    }
+
+    /** The call links the engine joins (the account's calls in account mode). */
+    suspend fun saveVkHashes(hashes: String) {
+        dataStore.edit { prefs -> prefs[VK_HASHES] = hashes }
     }
 
     suspend fun saveWorkersPerHash(workers: Int) {

@@ -39,7 +39,24 @@ class LiteSettings(context: Context) {
         private val HAPTICS = booleanPreferencesKey("haptics")
         private val MAGNET = booleanPreferencesKey("magnet")
         private val SCREEN_FIT = booleanPreferencesKey("screen_fit")
+        /** Set once the beta defaults below have been settled for this install. */
+        private val BETA_DEFAULTS_SETTLED = booleanPreferencesKey("beta_defaults_settled")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
+        private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
+        private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
+        private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
+        private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
+        private val ACCOUNT_CALLS = androidx.datastore.preferences.core.stringPreferencesKey("vk_account_calls")
+        private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
+        internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
+            if (p[BETA_DEFAULTS_SETTLED] == true) return
+            if (updated) {
+                if (p[MAGNET] == null) p[MAGNET] = true
+                if (p[SCREEN_FIT] == null) p[SCREEN_FIT] = true
+            }
+            p[BETA_DEFAULTS_SETTLED] = true
+        }
+
         /** Set whenever the glass is turned on. */
         const val DEFAULT_GLASS_TRANSPARENCY = 0.9f
         const val DEFAULT_WARN_DAYS = 3
@@ -68,17 +85,53 @@ class LiteSettings(context: Context) {
     val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
     suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
 
-    /** Beta: magnet motion (accelerating pull to stops, snapping lists); on by default. */
-    val magnet: Flow<Boolean> = store.data.map { it[MAGNET] ?: true }
+    /** Beta: magnet motion (accelerating pull to stops, snapping lists); off by default. */
+    val magnet: Flow<Boolean> = store.data.map { it[MAGNET] ?: false }
     suspend fun saveMagnet(enabled: Boolean) = store.edit { it[MAGNET] = enabled }
 
-    /** Beta: the tab bar and the corners of cards and fields follow the screen corners; on by default. */
-    val screenFit: Flow<Boolean> = store.data.map { it[SCREEN_FIT] ?: true }
+    /** Beta: the tab bar and the corners of cards and fields follow the screen corners; off by default. */
+    val screenFit: Flow<Boolean> = store.data.map { it[SCREEN_FIT] ?: false }
+
+    /**
+     * Every beta function is off on a fresh install. Before 1.3 the magnet and the screen
+     * fit were on by default: an install updated from such a version ([updated]) keeps
+     * them as they were, unless they had been turned off.
+     */
+    suspend fun settleBetaDefaults(updated: Boolean) = store.edit { settleBetaDefaults(it, updated) }
     suspend fun saveScreenFit(enabled: Boolean) = store.edit { it[SCREEN_FIT] = enabled }
+
 
     /** Vibration on presses, switches and results; on by default. */
     val haptics: Flow<Boolean> = store.data.map { it[HAPTICS] ?: true }
     suspend fun saveHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
+
+    /** The version «Что нового» was last shown for (or the app first started with). */
+    suspend fun whatsNewSeen(): String? = store.data.first()[WHATS_NEW_SEEN]
+    suspend fun saveWhatsNewSeen(version: String) = store.edit { it[WHATS_NEW_SEEN] = version }
+
+    /** A dead VK call link is replaced by a new call (needs the VK account); on by default. */
+    val recreateCallLink: Flow<Boolean> = store.data.map { it[RECREATE_CALL_LINK] ?: true }
+    suspend fun saveRecreateCallLink(enabled: Boolean) = store.edit { it[RECREATE_CALL_LINK] = enabled }
+
+    /**
+     * Connect with a call link and no VK account (the mode before VK closed anonymous
+     * joining); off by default, the VK account is the way. To be removed if VK does not
+     * open anonymous joining again (see CLAUDE.md).
+     */
+    val callLinkMode: Flow<Boolean> = store.data.map { it[CALL_LINK_MODE] ?: false }
+    suspend fun saveCallLinkMode(enabled: Boolean) = store.edit { it[CALL_LINK_MODE] = enabled }
+
+    /** The VK account's calls the tunnel runs on (see AccountCalls). */
+    suspend fun accountCalls(): List<String> =
+        store.data.first()[ACCOUNT_CALLS].orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+    suspend fun saveAccountCalls(calls: List<String>) = store.edit { it[ACCOUNT_CALLS] = calls.joinToString(",") }
+
+    /** A notification once per new version; on by default. */
+    val updateNotices: Flow<Boolean> = store.data.map { it[UPDATE_NOTICES] ?: true }
+    suspend fun saveUpdateNotices(enabled: Boolean) = store.edit { it[UPDATE_NOTICES] = enabled }
+    /** The version the last update notification was shown for. */
+    suspend fun updateToldFor(): String? = store.data.first()[UPDATE_TOLD_FOR]
+    suspend fun saveUpdateToldFor(version: String) = store.edit { it[UPDATE_TOLD_FOR] = version }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

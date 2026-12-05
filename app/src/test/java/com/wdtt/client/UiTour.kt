@@ -1,6 +1,7 @@
 package com.wdtt.client
 
 import android.net.Uri
+import com.wdtt.client.testing.tab
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
@@ -161,7 +162,7 @@ class UiTour {
         pressBack(); settle(8)
 
         // Profiles tab, add sheet, import preview.
-        compose.onNodeWithText("Профили").performClick()
+        compose.tab("Профили").performClick()
         settle(8)
         shot(dir, "07_profiles")
         compose.onAllNodesWithContentDescription("Добавить профиль")[0].performClick()
@@ -179,7 +180,7 @@ class UiTour {
         shot(dir, "10_other_profile_sheet")
         pressBack(); settle(8)
 
-        compose.onNodeWithText("Обход").performClick()
+        compose.tab("Обход").performClick()
         settle(14)
         shot(dir, "11_apps")
         compose.onAllNodesWithContentDescription("Экспорт и импорт")[0].performClick()
@@ -191,7 +192,7 @@ class UiTour {
         shot(dir, "11a_sites")
         compose.onNodeWithText("Приложения").performClick()
         settle(6)
-        compose.onNodeWithText("Настройки").performClick()
+        compose.tab("Настройки").performClick()
         settle(12)
         shot(dir, "11b_settings")
         swipeSheetUp("АККАУНТ VK")
@@ -214,7 +215,7 @@ class UiTour {
         settle(6)
         shot(dir, "11g_logs_all")
         pressBack(); settle(8)
-        compose.onNodeWithText("Главная").performClick()
+        compose.tab("Главная").performClick()
         settle(8)
         shot(dir, "12_home_again")
         TunnelManager.running.value = false

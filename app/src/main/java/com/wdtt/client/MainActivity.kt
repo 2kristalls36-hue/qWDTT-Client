@@ -70,6 +70,10 @@ class MainActivity : ComponentActivity() {
 
         /** Link or file opened from outside (qwdtt://, .qwdtt, .conf), waiting for import. */
         val pendingFileUri = mutableStateOf<Uri?>(null)
+
+        /** The update notification was tapped: «Настройки» → «Обновления». */
+        const val ACTION_OPEN_UPDATES = "com.wdtt.client.OPEN_UPDATES"
+        val pendingUpdates = mutableStateOf(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,6 +91,7 @@ class MainActivity : ComponentActivity() {
             }
             AppShortcuts.ACTION_STOP_TUNNEL -> TunnelControl.stop(applicationContext)
             Intent.ACTION_VIEW -> intent.data?.let { pendingFileUri.value = it }
+            ACTION_OPEN_UPDATES -> pendingUpdates.value = true
         }
     }
 
@@ -128,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val settingsStore = remember { SettingsStore(this) }
             val savedTheme by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = null)
             val themeMode = savedTheme ?: StartupSettings.themeMode ?: "system"
+            androidx.compose.runtime.LaunchedEffect(savedTheme) { StartupSettings.keep(themeMode = savedTheme) }
             ArdttTheme(themeMode = themeMode) {
                 AppRoot(settingsStore = settingsStore)
             }

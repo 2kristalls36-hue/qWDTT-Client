@@ -1,6 +1,7 @@
 package com.wdtt.client
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.wdtt.client.testing.tab
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ class AppSmokeTest {
 
     private fun step(ms: Long = 800) = compose.mainClock.advanceTimeBy(ms)
 
+
     @Test fun walkThroughScreens() {
         compose.mainClock.autoAdvance = false
         step()
@@ -37,9 +39,9 @@ class AppSmokeTest {
         compose.onNodeWithText("Вставить из буфера обмена").assertExists()
         compose.activity.onBackPressedDispatcher.onBackPressed()
         step(1000)
-        compose.onNodeWithText("Обход").performClick()
+        compose.tab("Обход").performClick()
         step(3000)
-        compose.onNodeWithText("Главная").performClick()
+        compose.tab("Главная").performClick()
         step(1500)
     }
 }

@@ -1,6 +1,7 @@
 package com.wdtt.client.ui
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import com.wdtt.client.testing.tab
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -47,7 +48,7 @@ class GlassOlderAndroidScreenshots {
         ActivityScenario.launch(MainActivity::class.java)
         settle(10)
         captureScreenRoboImage("build/outputs/roborazzi/glassold/$dir/home.png")
-        compose.onNodeWithText("Настройки").performClick()
+        compose.tab("Настройки").performClick()
         settle(12)
         captureScreenRoboImage("build/outputs/roborazzi/glassold/$dir/settings.png")
     }

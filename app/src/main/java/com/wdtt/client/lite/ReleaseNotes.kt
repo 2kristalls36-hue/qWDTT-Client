@@ -34,6 +34,44 @@ object ReleaseNotes {
         return out
     }
 
+    /** A part of the description: «Новое», «Улучшения», «Исправления» and their items. */
+    data class Section(val title: String, val items: List<String>)
+
+    /** Parts of the description shown in the app; «Установка» is for the release page. */
+    private val notShown = setOf("Установка")
+
+    /**
+     * The description as parts with their items, for «Что нового». A part starts with a
+     * heading («## Новое») or a line «Новое:»; lines that are neither an item nor a part
+     * name (the first line, the licence) are left out.
+     */
+    fun sections(notes: String): List<Section> {
+        val out = mutableListOf<Section>()
+        var part: String? = null
+        val items = mutableListOf<String>()
+        fun close() {
+            val t = part
+            if (t != null && items.isNotEmpty() && t !in notShown) out += Section(t, items.toList())
+            part = null
+            items.clear()
+        }
+        for (raw in notes.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val h = heading.matchEntire(line)
+            val b = bullet.matchEntire(line)
+            when {
+                h != null -> { close(); part = inline(h.groupValues[1]).trimEnd(':').trim() }
+                b != null -> if (part != null) items += inline(b.groupValues[1])
+                // «Новое:» — a short line ending with a colon names a part.
+                line.endsWith(":") && line.length <= 40 -> { close(); part = inline(line).trimEnd(':').trim() }
+                else -> close()
+            }
+        }
+        close()
+        return out
+    }
+
     internal fun inline(text: String): String =
         text.replace(link, "$1").replace(strong, "$2").replace(code, "$1").trim()
 }

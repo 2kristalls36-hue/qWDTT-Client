@@ -2,6 +2,11 @@ package com.wdtt.client.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -154,6 +159,46 @@ fun cardContainerColor(): Color {
 @ReadOnlyComposable
 fun liteCardColor(): Color =
     if (isDarkSurface()) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
+
+/**
+ * A card over the app background, as frosted glass: its fill lets the background's glows
+ * show through a little (so the cards take on the colour of the page and, with
+ * «Параллакс», the page moves under them), a soft sheen comes down from its top and a
+ * fine edge is lit along the top and fades towards the bottom. [glass] 0..1 takes it back
+ * to a plain opaque card ([fill] as is, no sheen or edge): a card of its own colour, as
+ * the support card or the night panel of the maximum power level, passes 0.
+ */
+@Composable
+fun Modifier.liteCard(
+    shape: androidx.compose.ui.graphics.Shape,
+    fill: Color = liteCardColor(),
+    glass: Float = 1f,
+): Modifier {
+    val dark = isDarkSurface()
+    val g = glass.coerceIn(0f, 1f)
+    val base = fill.copy(alpha = fill.alpha * (1f - g * (if (dark) 0.22f else 0.30f)))
+    var m = this.clip(shape).background(base)
+    if (g > 0f) {
+        m = m
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = g * (if (dark) 0.05f else 0.38f)),
+                    0.55f to Color.Transparent,
+                ),
+            )
+            .border(
+                1.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = g * (if (dark) 0.15f else 0.95f)),
+                        Color.White.copy(alpha = g * (if (dark) 0.03f else 0.30f)),
+                    ),
+                ),
+                shape,
+            )
+    }
+    return m
+}
 
 /** Something recessed inside such a card (slider track, icon placeholder). */
 @Composable

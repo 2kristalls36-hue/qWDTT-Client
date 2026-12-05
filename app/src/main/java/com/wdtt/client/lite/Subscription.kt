@@ -16,10 +16,8 @@ data class SubscriptionView(
     val short: String,
     /** «до 12 декабря 2026», empty when there is no end date. */
     val untilText: String,
-    /** One formal sentence under the progress bar. */
+    /** One formal sentence under the days left. */
     val hint: String,
-    /** 0..1 share of a 30-day period left; null — no bar. */
-    val barFraction: Float?,
 )
 
 object SubscriptionText {
@@ -56,24 +54,23 @@ object SubscriptionText {
         if (info == null) {
             return SubscriptionView(
                 SubscriptionTone.Unknown, "нет данных", "",
-                "Сведения о подписке появятся после первого подключения.", null,
+                "Сведения о подписке появятся после первого подключения.",
             )
         }
         if (info.expiresAt <= 0L) {
-            return SubscriptionView(SubscriptionTone.Normal, "бессрочно", "", "Подписка бессрочная.", null)
+            return SubscriptionView(SubscriptionTone.Normal, "бессрочно", "", "Подписка бессрочная.")
         }
         val until = "до " + Instant.ofEpochSecond(info.expiresAt).atZone(zone).toLocalDate().format(dateFormat)
         if (info.expiresAt * 1000 <= nowMs) {
-            return SubscriptionView(SubscriptionTone.Expired, "истекла", "", "Срок подписки истёк.", 0f)
+            return SubscriptionView(SubscriptionTone.Expired, "истекла", "", "Срок подписки истёк.")
         }
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val left = daysLeft(info.expiresAt, today, zone)
-        val fraction = (left.coerceAtLeast(0) / 30f).coerceIn(0.02f, 1f)
         return when {
-            left <= 0 -> SubscriptionView(SubscriptionTone.Critical, "сегодня", until, "Срок подписки истекает сегодня.", fraction)
-            left == 1L -> SubscriptionView(SubscriptionTone.Critical, days(1), until, "Срок подписки истекает завтра.", fraction)
-            left <= warnDays -> SubscriptionView(SubscriptionTone.Warn, days(left), until, "Срок подписки истекает через ${days(left)}.", fraction)
-            else -> SubscriptionView(SubscriptionTone.Normal, days(left), until, "Подписка активна.", fraction)
+            left <= 0 -> SubscriptionView(SubscriptionTone.Critical, "сегодня", until, "Срок подписки истекает сегодня.")
+            left == 1L -> SubscriptionView(SubscriptionTone.Critical, days(1), until, "Срок подписки истекает завтра.")
+            left <= warnDays -> SubscriptionView(SubscriptionTone.Warn, days(left), until, "Срок подписки истекает через ${days(left)}.")
+            else -> SubscriptionView(SubscriptionTone.Normal, days(left), until, "Подписка активна.")
         }
     }
 }

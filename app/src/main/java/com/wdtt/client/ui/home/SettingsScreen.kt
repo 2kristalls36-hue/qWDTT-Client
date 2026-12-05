@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import kotlin.math.roundToInt
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.ArdttPageHeader
@@ -54,6 +56,7 @@ import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.ArdttChoiceChip
 import com.wdtt.client.ui.components.control.ArdttChoiceChipRow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -77,6 +80,15 @@ fun SettingsScreen() {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.wdtt.client.ui.motion.MagnetSnapTick(listState)
     val snap = com.wdtt.client.ui.motion.rememberMagnetSnapFling(listState)
+    // From the update notification: down to «Обновления», near the end of the list.
+    val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
+    LaunchedEffect(openUpdates) {
+        if (!openUpdates) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val last = listState.layoutInfo.totalItemsCount - 1
+        if (last >= 0) listState.animateScrollToItem(last)
+        com.wdtt.client.MainActivity.pendingUpdates.value = false
+    }
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Настройки",
         scrolled = listState.canScrollBackward,
@@ -93,25 +105,14 @@ fun SettingsScreen() {
         ) {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                Section("Подключение") {
-                    SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
-                    Hint(
-                        if (onBoot) "Приложение подключится к активному профилю после включения устройства."
-                        else "Приложение не будет подключаться автоматически."
-                    )
-                    TrustedWifiSettings(lite)
-                }
-                }
-            }
-            item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
                     // VK account: with it the app creates call links itself.
                     var vkSignedIn by com.wdtt.client.ui.profiles.rememberVkSignedIn()
                     var vkBusy by remember { mutableStateOf(false) }
                     var confirmSignOut by remember { mutableStateOf(false) }
                     var vkNote by remember { mutableStateOf<String?>(null) }
+                    val linkMode by lite.callLinkMode.collectAsStateWithLifecycle(false)
                     Section("Аккаунт VK") {
-                        Hint(if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGNED_IN else com.wdtt.client.ui.profiles.VkAccountText.SIGNED_OUT)
+                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, linkMode))
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
                             text = if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT else com.wdtt.client.ui.profiles.VkAccountText.SIGN_IN,
@@ -131,8 +132,15 @@ fun SettingsScreen() {
                                         vkSignedIn = false
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.LOGIN_CANCELLED
                                         haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                                    } else if (!linkMode) {
+                                        // Right after sign-in the account's calls for the power level are prepared.
+                                        vkNote = com.wdtt.client.ui.profiles.VkAccountText.PREPARING
+                                        val level = lite.powerLevel.first()
+                                        val made = com.wdtt.client.lite.AccountCalls.ensure(context, level.calls)
+                                        vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.READY }, { com.wdtt.client.ui.profiles.VkAccountText.notPrepared(it) })
+                                        haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
                                     } else {
-                                        // Right after sign-in a call link is created and saved as the default.
+                                        // With a call link: a link is created and saved as the default.
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.CREATING
                                         val made = com.wdtt.client.lite.TunnelActions.createDefaultCallLink(context)
                                         vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.CREATED }, { com.wdtt.client.ui.profiles.VkAccountText.notCreated(it) })
@@ -144,6 +152,16 @@ fun SettingsScreen() {
                             modifier = Modifier.fillMaxWidth(),
                         )
 
+                        // Connecting with a call link and no account: a mode of its own, off by
+                        // default (VK closed anonymous joining); its link settings show with it.
+                        SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_TITLE, linkMode) { scope.launch { lite.saveCallLinkMode(it) } }
+                        Hint(if (linkMode) com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_ON else com.wdtt.client.ui.profiles.VkAccountText.LINK_MODE_OFF)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = linkMode,
+                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Default call link: used by profiles without their own link.
                         val defaultLink by settings.globalVkHashes.collectAsStateWithLifecycle("")
                         var linkDraft by remember(defaultLink) { mutableStateOf(defaultLink) }
@@ -191,6 +209,12 @@ fun SettingsScreen() {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            // A dead link replaced by a new call (TunnelManager.recreateCallLinkOrStop).
+                            val recreate by lite.recreateCallLink.collectAsStateWithLifecycle(true)
+                            SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
+                            Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
+                        }
+                        }
                         }
                     }
                     if (confirmSignOut) {
@@ -200,7 +224,10 @@ fun SettingsScreen() {
                             confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Выйти", destructive = true, onClick = {
                                 scope.launch {
                                     com.wdtt.client.vkauth.VkSession.clear()
+                                    // The calls belong to the account signed out of.
+                                    lite.saveAccountCalls(emptyList())
                                     vkSignedIn = false
+                                    vkNote = null
                                     confirmSignOut = false
                                 }
                             }),
@@ -209,6 +236,18 @@ fun SettingsScreen() {
                             Text(com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT_BODY, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                }
+            }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                Section("Подключение") {
+                    SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
+                    Hint(
+                        if (onBoot) "Приложение подключится к активному профилю после включения устройства."
+                        else "Приложение не будет подключаться автоматически."
+                    )
+                    TrustedWifiSettings(lite)
+                }
                 }
             }
             item {
@@ -308,7 +347,7 @@ fun SettingsScreen() {
                             else -> "Панель вкладок отображается в стандартном виде."
                         }
                     )
-                    val magnet by lite.magnet.collectAsStateWithLifecycle(true)
+                    val magnet by lite.magnet.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         com.wdtt.client.ui.components.control.LiteSwitch(
@@ -320,7 +359,7 @@ fun SettingsScreen() {
                         if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
                         else "Ползунки, вкладки и списки останавливаются без притягивания."
                     )
-                    val screenFit by lite.screenFit.collectAsStateWithLifecycle(true)
+                    val screenFit by lite.screenFit.collectAsStateWithLifecycle(false)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Форма под экран", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         com.wdtt.client.ui.components.control.LiteSwitch(
@@ -363,6 +402,15 @@ fun SettingsScreen() {
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
 }
 
+/** The switch «Сообщать о новых версиях» and what it means. */
+internal object UpdateNoticeText {
+    const val ON = "Приложение сообщит о выходе новой версии уведомлением."
+    const val OFF = "Приложение не будет сообщать о новых версиях."
+}
+
+/** How old an update check may be when the settings come into view again. */
+private const val UPDATE_RECHECK_MS = 15 * 60_000L
+
 /** Version, check for a newer GitHub release, download with progress, install. */
 @Composable
 private fun UpdateSection() {
@@ -372,20 +420,60 @@ private fun UpdateSection() {
     val installed = remember { AppUpdate.installedVersion(context) }
     var check by remember { mutableStateOf<AppUpdate.Check?>(null) }
     var checking by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // The download lives in UpdateDownload: it goes on when another tab is opened or the
+    // app is put away, and the screen shows where it is when it comes back.
+    val download by com.wdtt.client.lite.UpdateDownload.state.collectAsStateWithLifecycle()
+    val progress = (download as? com.wdtt.client.lite.UpdateDownload.State.Running)?.fraction
+    val error = (download as? com.wdtt.client.lite.UpdateDownload.State.Failed)?.message
+    val downloaded = download as? com.wdtt.client.lite.UpdateDownload.State.Done
     var needsPermission by remember { mutableStateOf(false) }
+    // Finished while this screen was in view: the installer opens, as in 1.2. Finished
+    // elsewhere (another tab, the app put away): the button «Установить» waits for a tap.
+    // The settings stay composed on other tabs, so «in view» is asked, not assumed.
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    var watchedRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(download, shown) {
+        val d = download
+        if (!shown) {
+            watchedRunning = false
+            return@LaunchedEffect
+        }
+        if (d is com.wdtt.client.lite.UpdateDownload.State.Running) watchedRunning = true
+        if (d is com.wdtt.client.lite.UpdateDownload.State.Done && watchedRunning) {
+            watchedRunning = false
+            runCatching { AppUpdate.install(context, d.file) }
+        }
+    }
+    // A vibration when the result comes while the screen is in view, not each time it is opened.
+    val shownNow by androidx.compose.runtime.rememberUpdatedState(shown)
+    var lastDownload by remember { mutableStateOf(download) }
+    LaunchedEffect(download) {
+        if (shownNow && lastDownload is com.wdtt.client.lite.UpdateDownload.State.Running) when (download) {
+            is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
+            is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+            else -> Unit
+        }
+        lastDownload = download
+    }
 
+    var checkedAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     fun runCheck() {
         if (checking) return
         checking = true
-        error = null
+        com.wdtt.client.lite.UpdateDownload.acknowledge()
         scope.launch {
             check = AppUpdate.check(context)
+            checkedAt = android.os.SystemClock.elapsedRealtime()
             checking = false
         }
     }
-    LaunchedEffect(Unit) { runCheck() }
+    // Checked when the settings come into view: the first time, after a failed check, and
+    // again when the last answer is old (the screen is kept, so its answer is still shown).
+    LaunchedEffect(shown) {
+        val stale = check == null || check == AppUpdate.Check.Failed ||
+            android.os.SystemClock.elapsedRealtime() - checkedAt > UPDATE_RECHECK_MS
+        if (shown && stale) runCheck()
+    }
 
     // Coming back from the permission screen: continue only if it was granted.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -402,27 +490,11 @@ private fun UpdateSection() {
             needsPermission = true
             return
         }
-        error = null
-        progress = 0f
-        scope.launch {
-            AppUpdate.download(context, release).collect { d ->
-                when (d) {
-                    is AppUpdate.Download.Progress -> progress = d.fraction
-                    is AppUpdate.Download.Done -> {
-                        progress = null
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                        AppUpdate.install(context, d.file)
-                    }
-                    is AppUpdate.Download.Error -> {
-                        progress = null
-                        error = d.message
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
-                    }
-                }
-            }
-        }
+        com.wdtt.client.lite.UpdateDownload.start(context.applicationContext, release)
     }
 
+    val lite = remember { LiteSettings(context) }
+    val notices by lite.updateNotices.collectAsStateWithLifecycle(true)
     Section("Обновления") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Установлена версия", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -461,7 +533,14 @@ private fun UpdateSection() {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (progress != null) Hint("Приложение продолжит загрузку при переходе на другую вкладку.")
         when {
+            // Downloaded while the app was away (or the installer was closed): install it.
+            c is AppUpdate.Check.Available && downloaded?.version == c.release.version -> ArdttButton(
+                text = "Установить",
+                onClick = { AppUpdate.install(context, downloaded.file) },
+                modifier = Modifier.fillMaxWidth(),
+            )
             c is AppUpdate.Check.Available -> ArdttButton(
                 text = "Скачать и установить",
                 busy = progress != null,
@@ -478,28 +557,54 @@ private fun UpdateSection() {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        // The version and its check first, then the setting.
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+        SwitchLine("Сообщать о новых версиях", notices) { on ->
+            scope.launch { lite.saveUpdateNotices(on) }
+            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        }
+        Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
     }
 }
 
+/** A settings section: a rounded card with its name in small capitals. The support card
+ *  is the same section in its own colours ([container], [label]). */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(
+    title: String,
+    modifier: Modifier = Modifier,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant,
+    label: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline,
+    /** False: the content places the name itself with [SectionLabel] (the support card). */
+    labeled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = title.length)
-            .clip(com.wdtt.client.ui.components.layout.fitShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            // Frosted over the page; a section of its own colour (the support card) stays as it is.
+            .liteCard(
+                com.wdtt.client.ui.components.layout.fitShape(20.dp), container,
+                glass = if (container == MaterialTheme.colorScheme.surfaceVariant) 1f else 0f,
+            )
             .frost(seed = title.length, strength = 0.45f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            title.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.outline,
-        )
+        if (labeled) SectionLabel(title, label)
         content()
     }
+}
+
+/** The name of a section in small capitals. */
+@Composable
+internal fun SectionLabel(title: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline) {
+    Text(
+        title.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
+        color = color,
+    )
 }
 
 @Composable

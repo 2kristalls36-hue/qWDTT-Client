@@ -34,6 +34,10 @@ internal object Routes {
     const val SETTINGS = "settings"
 }
 
+/** The other screens are made this long after the start, one every [KEEP_PAGES_STEP_MS]. */
+internal const val KEEP_PAGES_AFTER_MS = 2000L
+internal const val KEEP_PAGES_STEP_MS = 300L
+
 @Composable
 fun AppRoot(settingsStore: SettingsStore) {
     var route by rememberSaveable { mutableStateOf(Routes.HOME) }
@@ -41,15 +45,39 @@ fun AppRoot(settingsStore: SettingsStore) {
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pageOrder.indexOf(route).coerceAtLeast(0)) { pageOrder.size }
     // Position of the tab bar droplet, in tabs; the page strip is kept at the same place.
     var dropletPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageOrder.indexOf(route).coerceAtLeast(0).toFloat()) }
+    // How many screens beside the shown one stay composed: none with the first frame, then
+    // one more every few frames until all are (see the pager below).
+    var keptPages by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(KEEP_PAGES_AFTER_MS)
+        while (keptPages < pageOrder.size - 1) {
+            keptPages++
+            kotlinx.coroutines.delay(KEEP_PAGES_STEP_MS)
+        }
+    }
+    // A jump over several tabs after a tap: the screen goes straight to the chosen tab
+    // while the droplet travels, instead of sliding through every screen on the way.
+    var jumpTo by androidx.compose.runtime.remember { mutableStateOf<Int?>(null) }
     androidx.compose.runtime.LaunchedEffect(pager) {
-        androidx.compose.runtime.snapshotFlow { dropletPos }.collect { p ->
+        androidx.compose.runtime.snapshotFlow { dropletPos to jumpTo }.collect { (p, jump) ->
+            if (jump != null) {
+                pager.scrollToPage(jump.coerceIn(0, pageOrder.size - 1))
+                return@collect
+            }
             val page = kotlin.math.round(p).toInt().coerceIn(0, pageOrder.size - 1)
             pager.scrollToPage(page, (p - page).coerceIn(-0.5f, 0.5f))
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val update by com.wdtt.client.lite.AppUpdate.available.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { com.wdtt.client.lite.AppUpdate.checkIfDue(context) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // The version the update notification told about is installed: the notice goes.
+        val told = com.wdtt.client.lite.LiteSettings(context).updateToldFor()
+        if (told != null && !com.wdtt.client.lite.AppUpdate.isNewer(com.wdtt.client.lite.AppUpdate.installedVersion(context), told)) {
+            com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        }
+        com.wdtt.client.lite.AppUpdate.checkIfDue(context)
+    }
     // The installed apps read in the background once the first screen is up, so «Обход»
     // shows its list at once.
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -65,7 +93,12 @@ fun AppRoot(settingsStore: SettingsStore) {
     val backdrop = androidx.compose.runtime.remember(glassLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(glassLayer) }
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
-    val magnetOn by lite.magnet.collectAsState(true)
+    val magnetOn by lite.magnet.collectAsState(false)
+    // Motion in the background (the dot waves): not with the system's animations off or in
+    // battery saver.
+    val motionAllowed = androidx.compose.runtime.remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
     val transparencySaved by lite.glassTransparency.collectAsState(null)
     val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
@@ -74,6 +107,10 @@ fun AppRoot(settingsStore: SettingsStore) {
     // only the maximum level keeps the rainbow.
     val powerSaved by lite.powerLevel.collectAsState(null)
     val power = powerSaved ?: startup.powerLevel ?: com.wdtt.client.lite.PowerLevel.Default
+    // What is read here is what a screen made again later starts from (see StartupSettings).
+    androidx.compose.runtime.LaunchedEffect(powerSaved, glassSaved, transparencySaved) {
+        startup.keep(powerLevel = powerSaved, liquidGlass = glassSaved, glassTransparency = transparencySaved)
+    }
     val rimTarget = com.wdtt.client.ui.home.levelColors(
         if (power == com.wdtt.client.lite.PowerLevel.Maximum) com.wdtt.client.lite.PowerLevel.Balanced else power,
     ).accent
@@ -90,12 +127,16 @@ fun AppRoot(settingsStore: SettingsStore) {
     // A link or file opened from another app is imported on the profiles tab.
     val incoming by com.wdtt.client.MainActivity.pendingFileUri
     androidx.compose.runtime.LaunchedEffect(incoming) { if (incoming != null) route = Routes.PROFILES }
+    // The update notification opens the settings at «Обновления» (see SettingsScreen).
+    val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
+    androidx.compose.runtime.LaunchedEffect(openUpdates) { if (openUpdates) route = Routes.SETTINGS }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
     ) {
     // The physical screen (rounded corners, navigation): the tab bar fits itself to it.
     val screenFitSaved by lite.screenFit.collectAsState(null)
-    val screenFitOn = screenFitSaved ?: startup.screenFit ?: true
+    val screenFitOn = screenFitSaved ?: startup.screenFit ?: false
+    androidx.compose.runtime.LaunchedEffect(screenFitSaved) { startup.keep(screenFit = screenFitSaved) }
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Setting off: as if the corners were unknown, everything keeps its usual shape.
     val screenShape = if (screenFitOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
@@ -119,21 +160,46 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(modifier = Modifier.fillMaxSize())
+        // The bright wallpaper with the maximum power level, the calm one with the others;
+        // one flows into the other as the level changes.
+        val wallpaper = androidx.compose.animation.core.animateFloatAsState(
+            if (power == com.wdtt.client.lite.PowerLevel.Maximum) 1f else 0f,
+            androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "wallpaper",
+        )
+        // The dots lean a little with the phone (not with the animations off or in battery saver).
+        val wallpaperTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(motionAllowed)
+        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed, tilt = wallpaperTilt.takeIf { motionAllowed })
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
+        // The screens stay composed once made (see LocalScreenShown): a tab opens as it was
+        // left, at once, instead of being made again from default values in front of the user.
+        // The others are made one by one a little after the start, not with the first frame.
         androidx.compose.foundation.pager.HorizontalPager(
             state = pager,
             userScrollEnabled = false,
             key = { pageOrder[it] },
+            beyondViewportPageCount = keptPages,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
+            val shown by androidx.compose.runtime.remember(page) {
+                androidx.compose.runtime.derivedStateOf { kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 0.999f }
+            }
+            // A screen that goes out of view gives up the keyboard (the search of «Обход»).
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            var wasShown by androidx.compose.runtime.remember { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(shown) {
+                if (!shown && wasShown) focus.clearFocus()
+                wasShown = shown
+            }
+            androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.motion.LocalScreenShown provides shown) {
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {
                     com.wdtt.client.ui.home.HomeScreen(
                         settingsStore = settingsStore,
                         onOpenProfiles = { route = Routes.PROFILES },
+                        onOpenSettings = { route = Routes.SETTINGS },
                     )
                     // New Year, maximum level: one garland across the top of the main screen,
                     // under the status bar; it slides away with the screen.
@@ -149,6 +215,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 Routes.SETTINGS -> com.wdtt.client.ui.home.SettingsScreen()
                 else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
             }
+            }
         }
         }
         val level = power
@@ -158,6 +225,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             selectedRoute = route,
             onSelect = { route = it },
             onPosition = { dropletPos = it },
+            onJump = { jumpTo = it },
             modifier = Modifier.align(Alignment.BottomCenter),
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain

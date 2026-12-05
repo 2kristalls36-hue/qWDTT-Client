@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
@@ -97,7 +98,7 @@ internal object ToneColors {
 }
 
 @Composable
-fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
+fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lite = remember { LiteSettings(context) }
@@ -217,9 +218,16 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
                                     onOpenProfiles()
                                 }
                                 TunnelActions.Problem.NoCallLink -> {
-                                    Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
                                     sheetOpen = true
                                 }
+                                // The VK account is in the settings, the first section after «Подключение».
+                                TunnelActions.Problem.NoVkAccount -> {
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
+                                    onOpenSettings()
+                                }
+                                TunnelActions.Problem.NoAccountCalls ->
+                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
                             }
                         }
                     }
@@ -264,8 +272,29 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
         )
     }
 
+    // «Что нового»: the parts of this version's description, shown once after an update
+    // (not over the crash report) and from «О приложении».
+    val releaseSections = remember {
+        com.wdtt.client.lite.WhatsNew.notes(context)?.let(com.wdtt.client.lite.ReleaseNotes::sections).orEmpty()
+    }
+    var whatsNewOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val lite = com.wdtt.client.lite.LiteSettings(context)
+        val current = com.wdtt.client.BuildConfig.VERSION_NAME
+        val seen = lite.whatsNewSeen()
+        val due = com.wdtt.client.lite.WhatsNew.due(seen, current, com.wdtt.client.lite.WhatsNew.wasUpdated(context))
+        if (seen != current) lite.saveWhatsNewSeen(current)
+        if (due && releaseSections.isNotEmpty()) {
+            kotlinx.coroutines.delay(600)
+            whatsNewOpen = true
+        }
+    }
+
     // A long press on the logo: about the app. The journal is in the settings.
-    if (aboutOpen) AboutDialog(onDismiss = { aboutOpen = false })
+    if (aboutOpen) AboutDialog(
+        onDismiss = { aboutOpen = false },
+        onWhatsNew = if (releaseSections.isEmpty()) null else ({ aboutOpen = false; whatsNewOpen = true }),
+    )
 
 
     // The app crashed last time: show what happened so it can be sent to the developer.
@@ -291,6 +320,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit) {
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             )
         }
+    }
+
+    if (whatsNewOpen && crash == null) {
+        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, onDismiss = { whatsNewOpen = false })
     }
 
     if (sheetOpen && profile != null) {
@@ -397,8 +430,8 @@ private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
     // The neon of «qWDTT» stays as it is, also in the New Year days.
     val neon = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Neon.Dark else Neon.Light
     val motion = rememberMotionScale()
-    // The neon drifts only while it is visible.
-    val drift = if (k > 0.01f && motion > 0.01f) {
+    // The neon drifts only while it is visible (the maximum level, the main screen in view).
+    val drift = if (k > 0.01f && motion > 0.01f && com.wdtt.client.ui.motion.LocalScreenShown.current) {
         val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "brand")
         t.animateFloat(
             0f, 1f,
@@ -497,16 +530,10 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "traffic")
-    val drift by t.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween((900 / motion.coerceAtLeast(0.01f)).toInt(), easing = LinearEasing), RepeatMode.Restart),
-        label = "drift",
-    )
+    val drift by com.wdtt.client.ui.motion.loopWhileShown((900 / motion.coerceAtLeast(0.01f)).toInt(), "traffic")
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
             .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -551,8 +578,7 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
             .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),

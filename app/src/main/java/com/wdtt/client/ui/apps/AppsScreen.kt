@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.alpha
@@ -145,7 +146,9 @@ fun AppsScreen(settingsStore: SettingsStore) {
 
     // Kept in memory: there at once when it was read before, read again in the background.
     val apps by InstalledApps.list.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { InstalledApps.refresh(context) }
+    // Read again each time the screen comes into view (an app may have been installed).
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    LaunchedEffect(shown) { if (shown) InstalledApps.refresh(context) }
 
     // The list is sorted by a copy of the selection that lags behind it: a toggled row
     // stays in place while its switch animates, then leaves (a slight swipe up with a
@@ -262,7 +265,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     ) { top ->
         // One band for all stubs, sweeping left to right; only while loading, so the
         // loaded list is not redrawn every frame.
-        val shift = if (apps == null) {
+        val shift = if (apps == null && shown) {
             val shimmerT = androidx.compose.animation.core.rememberInfiniteTransition(label = "appsLoading")
             shimmerT.animateFloat(
                 -400f, 1400f,
@@ -435,8 +438,7 @@ private fun SiteRow(rule: String, modifier: Modifier = Modifier, onRemove: () ->
     Row(
         modifier
             .fillMaxWidth()
-            .clip(com.wdtt.client.ui.components.layout.fitShape(16.dp))
-            .background(com.wdtt.client.ui.theme.liteCardColor())
+            .liteCard(com.wdtt.client.ui.components.layout.fitShape(16.dp))
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -483,14 +485,25 @@ internal fun AppRow(
                 alpha = 1f - out
                 translationY = -10.dp.toPx() * out
             }
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onToggle),
+            // Only the switch turns an app on or off: a tap on the row while scrolling the
+            // list must not change it. For TalkBack the row is read as one item with its switch.
+            .semantics(mergeDescendants = true) {},
         icon = { m ->
             icon?.let { Image(it, contentDescription = null, modifier = m) }
                 ?: Box(m.background(com.wdtt.client.ui.theme.liteInsetColor()))
         },
         title = { Text(app.name, style = AppRowTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         subtitle = { Text(app.packageName, style = AppRowSubtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailing = { com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = null) },
+        trailing = {
+            // The row keeps its height (as its loading stub): the switch is not laid out at
+            // the 48 dp of a touch target, touches around it still reach it (Compose widens
+            // the touch area of small controls).
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+            ) {
+                com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle)
+            }
+        },
     )
 }
 
@@ -512,8 +525,7 @@ private fun AppRowFrame(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(com.wdtt.client.ui.components.layout.fitShape(16.dp))
-            .background(com.wdtt.client.ui.theme.liteCardColor())
+            .liteCard(com.wdtt.client.ui.components.layout.fitShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

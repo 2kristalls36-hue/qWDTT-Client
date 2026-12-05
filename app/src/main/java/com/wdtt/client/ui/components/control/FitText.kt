@@ -89,13 +89,30 @@ fun FitText(
         textAlign = textAlign,
         onTextLayout = { layout ->
             if (doesNotFit(layout, text) && shown > minScale) {
-                scale = shown - 0.05f
+                // One line: straight to the size that fits (text width goes with the font
+                // size), so the label is hidden for a frame, not for one frame per 5% step.
+                // Two lines (a word broken): 5% at a time, as the fit is not linear there.
+                scale = fitStep(
+                    shown, minScale, maxLines,
+                    room = layout.layoutInput.constraints.maxWidth.toFloat(),
+                    natural = layout.multiParagraph.intrinsics.maxIntrinsicWidth,
+                )
                 ready = false
             } else {
                 ready = true
             }
         },
     )
+}
+
+/**
+ * The next scale for a label at [shown] that does not fit: on one line straight to where
+ * its [natural] width (at [shown]) meets the [room]; on more lines 5% down.
+ */
+internal fun fitStep(shown: Float, minScale: Float, maxLines: Int, room: Float, natural: Float): Float {
+    val next = if (maxLines == 1 && natural > 0f && room > 0f && room < Float.MAX_VALUE / 2) shown * room / natural * 0.98f
+        else shown - 0.05f
+    return next.coerceIn(minScale, (shown - 0.01f).coerceAtLeast(minScale))
 }
 
 private fun doesNotFit(layout: TextLayoutResult, text: String): Boolean {

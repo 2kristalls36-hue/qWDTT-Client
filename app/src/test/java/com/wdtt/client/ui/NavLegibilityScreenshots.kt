@@ -1,6 +1,8 @@
 package com.wdtt.client.ui
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import com.wdtt.client.testing.tab
+import com.wdtt.client.testing.shownList
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onNodeWithText
@@ -47,12 +49,12 @@ class NavLegibilityScreenshots {
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java)
         settle(10)
-        compose.onNodeWithText("Настройки").performClick()
+        compose.tab("Настройки").performClick()
         settle(12)
         repeat(6) { i ->
             captureScreenRoboImage("build/outputs/roborazzi/navlegible/$dir/$i.png")
             // Each step brings the next item of the list to the top.
-            compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(i + 1)
+            compose.shownList().performScrollToIndex(i + 1)
             settle(6)
         }
     }

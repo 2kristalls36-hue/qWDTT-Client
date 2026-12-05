@@ -54,6 +54,37 @@ class ReleaseNotesTest {
         }
     }
 
+    @Test fun sectionsLeaveOutTheTitleInstallationAndLicence() {
+        val plain = """
+            Обновление qWDTT Client 1.2.0.
+
+            Новое:
+            - Окно «О приложении».
+            - Журнал `подключения`.
+
+            Исправления:
+            - Прочие мелкие исправления и улучшения.
+
+            Установка:
+            - Для большинства телефонов подходит файл arm64-v8a.
+
+            qWDTT Client основан на исходном коде [qWDTT](https://example.org).
+        """.trimIndent()
+        val expected = listOf(
+            ReleaseNotes.Section("Новое", listOf("Окно «О приложении».", "Журнал подключения.")),
+            ReleaseNotes.Section("Исправления", listOf("Прочие мелкие исправления и улучшения.")),
+        )
+        assertEquals(expected, ReleaseNotes.sections(plain))
+        // The same with the headings and bold of 1.1.0.
+        val marked = plain.replace("Новое:", "## Новое").replace("Исправления:", "## Исправления")
+            .replace("Установка:", "## Установка").replace("- Окно «О приложении».", "- **Окно «О приложении».**")
+        assertEquals(expected, ReleaseNotes.sections(marked))
+    }
+
+    @Test fun everyDescriptionHasParts() {
+        for (f in descriptions()) assertTrue(f.name, ReleaseNotes.sections(f.readText()).isNotEmpty())
+    }
+
     @Test fun everyPublishedDescriptionReadsWithoutMarkup() {
         val files = descriptions()
         assertTrue(files.isNotEmpty())

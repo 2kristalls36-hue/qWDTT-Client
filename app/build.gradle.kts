@@ -29,7 +29,7 @@ android {
         versionCode = buildMinute
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
-        versionName = "1.2.3"
+        versionName = "1.3.0"
 
         // -PlogcatMirror=true: test builds copy the journal to logcat (tag qWDTT),
         // so a phone on USB can be checked with adb. Off in published builds.
@@ -130,8 +130,21 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.setSrcDirs(listOf("src/main/jniLibs"))
+            // «Что нового»: the description of this version (copyWhatsNew below).
+            assets.srcDir(layout.buildDirectory.dir("generated/whatsNew").get().asFile)
         }
     }
+}
+
+// docs/releases/v<versionName>.md goes into the app as release_notes.md; without
+// that file the app has nothing to show in «Что нового».
+val copyWhatsNew = tasks.register<Sync>("copyWhatsNew") {
+    val version = android.defaultConfig.versionName
+    from(rootDir.resolve("docs/releases")) {
+        include("v$version.md")
+        rename { "release_notes.md" }
+    }
+    into(layout.buildDirectory.dir("generated/whatsNew"))
 }
 
 tasks.register<Exec>("buildNativeLibs") {
@@ -148,6 +161,7 @@ tasks.register<Exec>("buildNativeLibs") {
 
 tasks.named("preBuild").configure {
     dependsOn("buildNativeLibs")
+    dependsOn(copyWhatsNew)
 }
 
 dependencies {

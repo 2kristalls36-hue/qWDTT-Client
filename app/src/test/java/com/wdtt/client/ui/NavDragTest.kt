@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -112,7 +113,7 @@ class NavDragTest {
         assertEquals(listOf(Haptic.Grab, Haptic.Drop), felt)
     }
 
-    private fun glassBar(felt: MutableList<Haptic>, onPosition: (Float) -> Unit = {}, onRoute: (String) -> Unit) {
+    private fun glassBar(felt: MutableList<Haptic>, onPosition: (Float) -> Unit = {}, onJump: (Int?) -> Unit = {}, onRoute: (String) -> Unit) {
         val haptics = com.wdtt.client.ui.motion.AppHaptics(null, { felt += it }) { true }
         // The glass is animated without end: the clock is moved by hand.
         compose.mainClock.autoAdvance = false
@@ -130,6 +131,7 @@ class NavDragTest {
                             selectedRoute = route,
                             onSelect = { route = it; onRoute(it) },
                             onPosition = onPosition,
+                            onJump = onJump,
                         )
                     }
                 }
@@ -279,4 +281,69 @@ class NavDragTest {
     @Test fun tabLensDark() = lensShot("dark")
     @Test fun tabLensClearDark() = lensShot("dark", clear = 1f)
     @Test fun tabLensClearLight() = lensShot("light", clear = 1f)
+
+    /**
+     * The bold part of a label goes with the droplet: held halfway between two tabs, the
+     * droplet covers part of each label, and only that part is bold (shot for review). The
+     * bold copy is not read out: each label is still one node.
+     */
+    @Test fun labelWeightFollowsTheDroplet() {
+        val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
+        glassBar(felt) {}
+        val a = compose.onNodeWithText("Tab a").fetchSemanticsNode().boundsInRoot.center
+        val b = compose.onNodeWithText("Tab b").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput {
+            down(a)
+            val steps = 20
+            for (i in 1..steps) moveTo(Offset(a.x + (b.x - a.x) * 0.45f * i / steps, a.y))
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/nav_label_weight_midway.png")
+        assertEquals(1, compose.onAllNodesWithText("Tab a").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Tab b").fetchSemanticsNodes().size)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/nav_label_weight_rest.png")
+    }
+
+    @Test fun farTapJumpsStraightToTheTab() {
+        // A tap two tabs away: the droplet travels, the screens are told to go straight
+        // to the target at its start, and the jump is over when it lands.
+        val jumps = mutableListOf<Int?>()
+        var route = "a"
+        glassBar(mutableListOf(), onJump = { jumps += it }) { route = it }
+        compose.onNodeWithText("Tab d").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("d", route)
+        assertEquals(true, 3 in jumps)
+        assertEquals(null, jumps.last())
+        // The next tab over is a plain slide, no jump.
+        jumps.clear()
+        compose.onNodeWithText("Tab c").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals(true, jumps.all { it == null })
+    }
+
+    @Test fun aTapLiftedLateNeverLeavesTheScreensHeld() {
+        // As on a phone: the finger stays down a moment, the droplet is already on its way
+        // when the tab is selected on release; then a next tab. Every jump is cleared.
+        val jumps = mutableListOf<Int?>()
+        var route = "a"
+        glassBar(mutableListOf(), onJump = { jumps += it }) { route = it }
+        val d = compose.onNodeWithText("Tab d").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(d) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("d", route)
+        assertEquals(true, 3 in jumps)
+        assertEquals(null, jumps.last())
+        val b = compose.onNodeWithText("Tab b").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(b) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("b", route)
+        assertEquals(null, jumps.last())
+    }
 }

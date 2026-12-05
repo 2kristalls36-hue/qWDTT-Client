@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.IntOffset
@@ -132,8 +133,8 @@ fun PowerCard(
             .fillMaxWidth()
             .onGloballyPositioned { cardRoot = it.positionInRoot() }
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(24.dp), seed = 3)
-            .clip(shape)
-            .background(cardColor)
+            // Frosted like the other cards; the night panel of the maximum level is solid.
+            .liteCard(shape, cardColor, glass = 1f - k)
             .frost(seed = 3)
             .then(if (k > 0.01f && !festive) Modifier.border(1.dp, colors.neon[1].copy(alpha = 0.45f * k), shape) else Modifier),
     ) {
@@ -200,14 +201,14 @@ fun PowerCard(
 @Composable
 private fun SheenTitle(text: String, color: Color, strength: Float) {
     val style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-    if (strength <= 0.01f) {
+    // Out of view (another tab) the title rests without the sheen.
+    if (strength <= 0.01f || !com.wdtt.client.ui.motion.LocalScreenShown.current) {
         Text(text, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
     }
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "sheen")
     // One pass every ~4 s: the band crosses in the first 40%, then rests.
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween((4200 / motion.coerceAtLeast(0.05f)).toInt(), easing = LinearEasing)), label = "p")
+    val p by com.wdtt.client.ui.motion.loopWhileShown((4200 / motion.coerceAtLeast(0.05f)).toInt(), "sheen")
     val width = with(LocalDensity.current) { 260.dp.toPx() }
     val x = (p / 0.4f).coerceAtMost(1.2f) * width * 1.6f - width * 0.4f
     val light = lerp(color, Color.White, 0.55f * strength)
@@ -222,16 +223,10 @@ private fun SheenTitle(text: String, color: Color, strength: Float) {
 @Composable
 private fun NeonTitle(text: String, neon: List<Color>) {
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "neon")
-    val shift by t.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween((2600 / motion).toInt(), easing = LinearEasing), RepeatMode.Restart),
-        label = "shift",
-    )
-    val pulse by t.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween((1600 / motion).toInt()), RepeatMode.Reverse),
-        label = "pulse",
+    val shift by com.wdtt.client.ui.motion.loopWhileShown((2600 / motion).toInt(), "neonShift")
+    val pulse by com.wdtt.client.ui.motion.loopWhileShown(
+        (1600 / motion).toInt(), "neonPulse",
+        easing = androidx.compose.animation.core.FastOutSlowInEasing, repeat = RepeatMode.Reverse,
     )
     val period = with(LocalDensity.current) { 220.dp.toPx() }
     val brush = remember(shift, neon) {
@@ -264,10 +259,7 @@ private fun NeonTitle(text: String, neon: List<Color>) {
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.NeonAura(neon: List<Color>, strength: Float, source: () -> Offset) {
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "aura")
-    val angle by t.animateFloat(
-        0f, 360f, infiniteRepeatable(tween((9000 / motion).toInt(), easing = LinearEasing)), label = "a",
-    )
+    val angle by com.wdtt.client.ui.motion.loopWhileShown((9000 / motion).toInt(), "aura", to = 360f)
     Canvas(
         Modifier
             .matchParentSize()
@@ -362,11 +354,11 @@ private fun PowerSlider(
         if (!dragging) pos.magnetTo(level.ordinal / 2f, enabled = magnetOn)
     }
     val motion = rememberMotionScale()
-    val t = rememberInfiniteTransition(label = "slider")
-    val flow by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween((2400 / motion).toInt(), easing = LinearEasing)), label = "flow",
+    val flow by com.wdtt.client.ui.motion.loopWhileShown((2400 / motion).toInt(), "sliderFlow")
+    val halo by com.wdtt.client.ui.motion.loopWhileShown(
+        900, "sliderHalo", from = 0.85f, to = 1.1f,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing, repeat = RepeatMode.Reverse,
     )
-    val halo by t.animateFloat(0.85f, 1.1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "halo")
     val alpha by animateFloatAsState(if (locked) 0.45f else 1f, tween(300), label = "lock")
     var widthPx by remember { mutableFloatStateOf(1f) }
     // Track ends inset so the (large) thumb stays inside the card at both stops.

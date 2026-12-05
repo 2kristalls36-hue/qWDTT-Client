@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -320,6 +321,12 @@ fun ArdttNavigationBar(
     accent: NavAccent = NavAccent.Plain,
     /** The droplet position in tabs, on every move (drag, travel after a tap). */
     onPosition: ((Float) -> Unit)? = null,
+    /**
+     * A travel of the droplet over more than one tab after a tap: its target, at its start
+     * (the screens go straight there instead of sliding through the tabs on the way), and
+     * null when it is over.
+     */
+    onJump: ((Int?) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shell = ArdttFloatingShell.shellColor()
@@ -383,10 +390,26 @@ fun ArdttNavigationBar(
     // Without glass the droplet never travels: it jumps to the chosen tab, and the screens
     // (they follow the droplet position) change at once.
     val instant = !(LocalGlassBackdrop.current != null && LiquidGlass.supported)
+    val jumpSink = rememberUpdatedState(onJump)
+    val travelId = remember { intArrayOf(0) }
+    // The droplet's travel to a tab; over more than one tab it is told as a jump. Every
+    // travel sets the jump anew (or clears it), so one travel cut short by the next (the
+    // tap's own travel cut by the travel to the tab selected on release) never leaves the
+    // screens held on a target that is no longer the droplet's; the last one clears it.
+    suspend fun travelTo(target: Int) {
+        val id = ++travelId[0]
+        val far = kotlin.math.abs(selPos.value - target) > 1.01f
+        jumpSink.value?.invoke(if (far) target else null)
+        try {
+            selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
+        } finally {
+            if (travelId[0] == id) jumpSink.value?.invoke(null)
+        }
+    }
     LaunchedEffect(committedIndex, dragging, instant) {
         if (dragging) return@LaunchedEffect
         if (instant) selPos.snapTo(committedIndex.toFloat())
-        else selPos.magnetTo(committedIndex.toFloat(), fullRange = range, enabled = magnetOn)
+        else travelTo(committedIndex)
     }
     val currentItems by rememberUpdatedState(items)
     // The drag handler lives across recompositions: read the selected tab through state,
@@ -423,7 +446,7 @@ fun ArdttNavigationBar(
             if (!glassNow) return@awaitEachGesture
             touching = true
             haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
-            if (!onDroplet && !dragging) scope.launch { selPos.magnetTo(from, fullRange = range, enabled = magnetOn) }
+            if (!onDroplet && !dragging) scope.launch { travelTo(at) }
             try {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -437,9 +460,7 @@ fun ArdttNavigationBar(
                 scope.launch {
                     androidx.compose.runtime.withFrameNanos { }
                     androidx.compose.runtime.withFrameNanos { }
-                    if (!dragging && committedNow != at) {
-                        selPos.magnetTo(committedNow.toFloat(), fullRange = range, enabled = magnetOn)
-                    }
+                    if (!dragging && committedNow != at) travelTo(committedNow)
                 }
             }
         }
@@ -489,6 +510,9 @@ fun ArdttNavigationBar(
         }
         detectHorizontalDragGestures(
             onDragStart = { o ->
+                // The droplet goes with the finger now: no jump holds the screens.
+                travelId[0]++
+                jumpSink.value?.invoke(null)
                 dragging = true
                 if (!glassNow) haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
                 follow(o.x)
@@ -1170,30 +1194,78 @@ private fun NavBarTab(
         // One line; with a large system font the label shrinks instead of breaking mid-word.
         // Under the glass droplet the label is magnified; it is kept so narrow that even
         // magnified it stays inside the droplet's flat middle and is never bent by the rim.
-        val labelFit = if (glass != null && LiquidGlass.supported) {
+        val glassLabel = glass != null && LiquidGlass.supported
+        // Where the label sits in the tab (its left edge, the tab width), for the droplet cut.
+        val labelGeom = remember { floatArrayOf(0f, 0f) }
+        val labelFit = if (glassLabel) {
             Modifier.layout { measurable, constraints ->
                 val rim = NavDropletBezel.toPx() + NavDropletEndCap.toPx() + 1.dp.toPx()
                 val maxW = ((constraints.maxWidth * NavDropletWidth - 2f * rim) / (1f + NavDropletZoom)).roundToInt()
                     .coerceIn(0, constraints.maxWidth)
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxW))
                 layout(constraints.maxWidth, placeable.height) {
-                    placeable.place((constraints.maxWidth - placeable.width) / 2, 0)
+                    val left = (constraints.maxWidth - placeable.width) / 2
+                    labelGeom[0] = left.toFloat()
+                    labelGeom[1] = constraints.maxWidth.toFloat()
+                    placeable.place(left, 0)
                 }
             }
         } else Modifier.fillMaxWidth()
-        com.wdtt.client.ui.components.control.FitText(
-            text = item.label,
-            modifier = labelFit,
-            style = ArdttNavigationLabelStyle.copy(
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.Both,
-                ),
+        val labelStyle = ArdttNavigationLabelStyle.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both,
             ),
-            fontWeight = if (paint.bold) FontWeight.SemiBold else FontWeight.Normal,
-            color = paint.color.copy(alpha = paint.labelAlpha),
-            minScale = 0.55f,
         )
+        if (!glassLabel) {
+            com.wdtt.client.ui.components.control.FitText(
+                text = item.label,
+                modifier = labelFit,
+                style = labelStyle,
+                fontWeight = if (paint.bold) FontWeight.SemiBold else FontWeight.Normal,
+                color = paint.color.copy(alpha = paint.labelAlpha),
+                minScale = 0.55f,
+            )
+        } else {
+            // The weight goes with the droplet as the colour does (navTint): the label is
+            // laid twice, regular outside the droplet and bold under it, cut along its edge,
+            // so while the droplet slides over a label the bold part slides with it instead
+            // of the whole label switching when the droplet passes half of the tab. Both
+            // keep one size (FitTogether), the bold one is not read out a second time.
+            val trackPad = with(androidx.compose.ui.platform.LocalDensity.current) { NavBarDefaults.TrackPadding.toPx() }
+            val outsideAlpha = NavBarDefaults.FadedLabelAlpha + (1f - NavBarDefaults.FadedLabelAlpha) * legible
+            com.wdtt.client.ui.components.control.FitTogether {
+                Box(labelFit, contentAlignment = Alignment.Center) {
+                    for (bold in booleanArrayOf(false, true)) {
+                        com.wdtt.client.ui.components.control.FitText(
+                            text = item.label,
+                            // Both span the whole label (text centred in it), so they share
+                            // the label's coordinates: the tab's, less the label's left edge.
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (bold) Modifier.clearAndSetSemantics {} else Modifier)
+                                .drawWithContent {
+                                    val (l, r) = dropletRangeInTab(droplet(), index, count, labelGeom[1], trackPad)
+                                    val from = l - labelGeom[0]
+                                    val to = r - labelGeom[0]
+                                    val tall = size.height
+                                    if (bold) {
+                                        if (to <= 0f || from >= size.width) return@drawWithContent
+                                        clipRect(left = from, top = -tall, right = to, bottom = size.height + tall) { this@drawWithContent.drawContent() }
+                                    } else {
+                                        clipRect(left = -size.width, top = -tall, right = from, bottom = size.height + tall) { this@drawWithContent.drawContent() }
+                                        clipRect(left = to, top = -tall, right = size.width * 2f, bottom = size.height + tall) { this@drawWithContent.drawContent() }
+                                    }
+                                },
+                            style = labelStyle,
+                            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (bold) paint.color else paint.color.copy(alpha = outsideAlpha),
+                            minScale = 0.55f,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -52,9 +53,11 @@ fun TransferSheet(profile: ConnectionProfile, onDismiss: () -> Unit, onFinished:
 
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Перенос на другое устройство", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        val linkMode by androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context).callLinkMode }
+            .collectAsState(false)
         Text(
-            "Отсканируйте QR-код в qWDTT Client на новом устройстве или передайте ссылку.\n" +
-                "Ссылка на звонок VK переносится вместе с профилем.",
+            "Отсканируйте QR-код в qWDTT Client на новом устройстве или передайте ссылку." +
+                if (linkMode) "\nСсылка на звонок VK переносится вместе с профилем." else "",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

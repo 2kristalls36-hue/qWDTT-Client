@@ -61,6 +61,10 @@ object TunnelManager {
 
     // Error counters for circuit breaker
     private var currentHashErrorCount = 0
+    /** The engine reported the call gone in this run: handled once, not per group. */
+    @Volatile private var deadCallHandled = false
+    /** When a dead call link was last replaced by a new one: at most once in 10 minutes. */
+    @Volatile private var callLinkRecreatedAtMs = 0L
     private var wrapAuthTimeoutCount = 0
     private var processStartedAtMs = 0L
     private var lastActiveAtMs = 0L
@@ -389,6 +393,7 @@ object TunnelManager {
                 }
             }
             currentHashErrorCount = 0
+            deadCallHandled = false
             wrapAuthTimeoutCount = 0
             processStartedAtMs = 0L
             lastActiveAtMs = 0L
@@ -475,7 +480,7 @@ object TunnelManager {
                 val hashCount = hashList.size.coerceIn(1, SettingsStore.MAX_VK_HASHES)
                 val accountMode = !params.vkAuthMode.equals("anonymous", ignoreCase = true)
                 val maxWorkers = if (accountMode) {
-                    SettingsStore.VK_ACCOUNT_MAX_WORKERS
+                    hashCount * SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL
                 } else {
                     SettingsStore.maxAnonymousWorkers(hashCount)
                 }
@@ -507,6 +512,11 @@ object TunnelManager {
                     "-n", totalWorkers.toString(),
                     "-listen", "127.0.0.1:${params.port}"
                 )
+                // Account mode: one group of streams per call, 8 each (see SettingsStore).
+                if (accountMode) {
+                    cmd.add("-account-per-hash")
+                    cmd.add(SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL.toString())
+                }
 
                 val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
                 cmd.add("-device-id")
@@ -1047,6 +1057,27 @@ object TunnelManager {
                     // ограничение (VK_WAIT), берёт свежие креды и повторяет потоки.
                     // Остановка — только там, где повтор не поможет: неверный пароль
                     // (FATAL_AUTH выше) и недоступный звонок (ниже).
+                    // The engine found the call itself gone (VK 951/954/9xxx): no retry helps,
+                    // every group stops. Handled once for the run, not for each group.
+                    // VK closed anonymous joining (02.12.2026): a call link without the
+                    // account cannot connect, no retry helps.
+                    if (lineTrim.startsWith("VK_ANON_DISABLED")) {
+                        if (!deadCallHandled) {
+                            deadCallHandled = true
+                            handleCriticalError(
+                                "VK отключил анонимный вход в звонки",
+                                "Подключение по ссылке на звонок без входа в аккаунт VK недоступно.",
+                            )
+                        }
+                        return@forEachLine
+                    }
+                    if (lineTrim.contains("Звонок недоступен")) {
+                        if (!deadCallHandled) {
+                            deadCallHandled = true
+                            handleHashError()
+                        }
+                        return@forEachLine
+                    }
                     if (isError) {
                         when {
                             lineTrim.contains("9000") || lineTrim.contains("Call not found", true) -> {
@@ -1444,6 +1475,9 @@ object TunnelManager {
                 try {
                     val exitCode = observedProcess.exitValue()
                     com.wdtt.client.lite.RawLog.marker("клиент завершился, код $exitCode")
+                    // Its local entrances into the tunnel closed with it.
+                    com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
+                    com.wdtt.client.lite.AppUpdate.tunnelReady = false
                     if (exitCode != 0 && !transportRestartInProgress) {
                         updateLog("sys_exit", "Процесс крашнулся с кодом $exitCode", 99, true)
                     }
@@ -1562,7 +1596,48 @@ object TunnelManager {
             start(context, params, isSwitching = true)
         } else {
             val msg = if (activeHashIndex == 1) "Запасной хеш тоже мертв. Отключение." else "Хеш умер, запасного нет. Отключение."
-            handleCriticalError(msg, "Ссылка на звонок VK не работает. Подключение остановлено.")
+            recreateCallLinkOrStop(context, params, msg)
+        }
+    }
+
+    /**
+     * «Пересоздавать ссылку на звонок» (on by default, needs the VK account): the dead link
+     * is replaced by a new call and the engine starts again on it, the VPN staying up.
+     * Once in 10 minutes at most, so a new link that dies at once does not go round.
+     * Otherwise, or when VK does not give a new call, the connection stops as before.
+     */
+    private fun recreateCallLinkOrStop(context: Context, params: TunnelParams, msg: String) {
+        val notice = "Ссылка на звонок VK не работает. Подключение остановлено."
+        val now = System.currentTimeMillis()
+        if (now - callLinkRecreatedAtMs < 10 * 60_000L) {
+            handleCriticalError(msg, notice)
+            return
+        }
+        scope.launch {
+            // With the VK account the app keeps its calls itself: a call gone is always
+            // replaced. With a call link it is the switch «Пересоздавать ссылку на звонок».
+            val accountMode = !params.vkAuthMode.equals("anonymous", ignoreCase = true)
+            val on = accountMode || runCatching { com.wdtt.client.lite.LiteSettings(context).recreateCallLink.first() }.getOrDefault(false)
+            val signedIn = on && runCatching {
+                withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
+            }.getOrDefault(false)
+            if (!signedIn) {
+                handleCriticalError(msg, notice)
+                return@launch
+            }
+            callLinkRecreatedAtMs = System.currentTimeMillis()
+            com.wdtt.client.lite.RawLog.add("[VK] ссылка на звонок недействительна — создаётся новая")
+            updateLog("call_link_recreate", "Ссылка на звонок недействительна. Создаётся новая…", 50, true)
+            stopOnlyProcess()
+            val made = com.wdtt.client.lite.TunnelActions.recreateDeadCallLink(context)
+            val hashes = runCatching { SettingsStore(context).vkHashes.first() }.getOrDefault("")
+            if (made.isFailure || hashes.isBlank()) {
+                handleCriticalError("$msg Новая ссылка не создана.", "Ссылка на звонок VK не работает, новая ссылка не создана. Подключение остановлено.")
+                return@launch
+            }
+            com.wdtt.client.lite.RawLog.add("[VK] новая ссылка на звонок создана, подключение повторяется")
+            activeHashIndex = 0
+            start(context, params.copy(vkHashes = hashes, secondaryVkHash = ""), isSwitching = true)
         }
     }
 

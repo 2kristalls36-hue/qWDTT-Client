@@ -315,12 +315,35 @@ class NavDragTest {
         compose.onNodeWithText("Tab d").performClick()
         compose.mainClock.advanceTimeBy(2000)
         assertEquals("d", route)
-        assertEquals(3, jumps.first())
+        assertEquals(true, 3 in jumps)
         assertEquals(null, jumps.last())
         // The next tab over is a plain slide, no jump.
         jumps.clear()
         compose.onNodeWithText("Tab c").performClick()
         compose.mainClock.advanceTimeBy(2000)
-        assertEquals(emptyList<Int?>(), jumps)
+        assertEquals(true, jumps.all { it == null })
+    }
+
+    @Test fun aTapLiftedLateNeverLeavesTheScreensHeld() {
+        // As on a phone: the finger stays down a moment, the droplet is already on its way
+        // when the tab is selected on release; then a next tab. Every jump is cleared.
+        val jumps = mutableListOf<Int?>()
+        var route = "a"
+        glassBar(mutableListOf(), onJump = { jumps += it }) { route = it }
+        val d = compose.onNodeWithText("Tab d").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(d) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("d", route)
+        assertEquals(true, 3 in jumps)
+        assertEquals(null, jumps.last())
+        val b = compose.onNodeWithText("Tab b").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(b) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("b", route)
+        assertEquals(null, jumps.last())
     }
 }

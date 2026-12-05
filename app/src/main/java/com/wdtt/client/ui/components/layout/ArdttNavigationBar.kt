@@ -392,15 +392,18 @@ fun ArdttNavigationBar(
     val instant = !(LocalGlassBackdrop.current != null && LiquidGlass.supported)
     val jumpSink = rememberUpdatedState(onJump)
     val travelId = remember { intArrayOf(0) }
-    // The droplet's travel to a tab; over more than one tab it is told as a jump.
+    // The droplet's travel to a tab; over more than one tab it is told as a jump. Every
+    // travel sets the jump anew (or clears it), so one travel cut short by the next (the
+    // tap's own travel cut by the travel to the tab selected on release) never leaves the
+    // screens held on a target that is no longer the droplet's; the last one clears it.
     suspend fun travelTo(target: Int) {
         val id = ++travelId[0]
         val far = kotlin.math.abs(selPos.value - target) > 1.01f
-        if (far) jumpSink.value?.invoke(target)
+        jumpSink.value?.invoke(if (far) target else null)
         try {
             selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
         } finally {
-            if (far && travelId[0] == id) jumpSink.value?.invoke(null)
+            if (travelId[0] == id) jumpSink.value?.invoke(null)
         }
     }
     LaunchedEffect(committedIndex, dragging, instant) {
@@ -507,6 +510,9 @@ fun ArdttNavigationBar(
         }
         detectHorizontalDragGestures(
             onDragStart = { o ->
+                // The droplet goes with the finger now: no jump holds the screens.
+                travelId[0]++
+                jumpSink.value?.invoke(null)
                 dragging = true
                 if (!glassNow) haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
                 follow(o.x)

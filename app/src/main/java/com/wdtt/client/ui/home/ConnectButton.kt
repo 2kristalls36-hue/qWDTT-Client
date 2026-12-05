@@ -1,6 +1,8 @@
 package com.wdtt.client.ui.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -113,8 +115,20 @@ fun ConnectButton(
     }
 
     val surface = MaterialTheme.colorScheme.surface
+    // The state the last tap was made in, until the state changes (see «Feedback» below).
+    var tappedIn by remember { androidx.compose.runtime.mutableStateOf<TunnelUiState?>(null) }
+    val stopping = tappedIn == TunnelUiState.On || tappedIn == TunnelUiState.Paused
     // Paused: a pale core, the session is kept but nothing goes through the tunnel.
-    val onF by animateFloatAsState(if (on) 1f else if (paused) 0.22f else 0f, tween(400), label = "on")
+    // Stopping (after a tap on «Отключиться»): the core already fades half way.
+    val onF by animateFloatAsState(
+        when {
+            on && stopping -> 0.5f
+            on -> 1f
+            paused -> 0.22f
+            else -> 0f
+        },
+        tween(400), label = "on",
+    )
     val core = lerp(lerp(surface, Neon.Night, k), lerp(accent, Neon.Night, k), onF)
     val glyph = lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
     val neonGlow = k * (0.3f + 0.6f * onF)
@@ -128,6 +142,59 @@ fun ConnectButton(
         if (pressed) 0.93f else 1f,
         spring(dampingRatio = 0.45f, stiffness = 600f), label = "press",
     )
+
+    // Feedback that the button took the tap and what it is doing about it:
+    // - a tap: the core gives and springs back (also for a tap too quick for «pressed»),
+    //   and a ring runs out from it;
+    // - a tap on «Отключиться»: until the tunnel stops the button says «Отключение», the
+    //   rings stop and the glyph breathes;
+    // - connected: one bright ring runs out; a connection that ends without connecting
+    //   (and was not cancelled by a tap) shakes the button a little.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    val bounce = remember { Animatable(1f) }
+    val burst = remember { Animatable(1f) }
+    var burstStrong by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shake = remember { Animatable(0f) }
+    var previous by remember { androidx.compose.runtime.mutableStateOf(state) }
+    fun runBurst(strong: Boolean) {
+        if (reduced) return
+        burstStrong = strong
+        scope.launch {
+            burst.snapTo(0f)
+            burst.animateTo(1f, tween(if (strong) 700 else 480, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(state) {
+        val was = previous
+        previous = state
+        val cancelled = tappedIn == TunnelUiState.Connecting
+        if (state != tappedIn) tappedIn = null
+        when {
+            was == TunnelUiState.Connecting && state == TunnelUiState.On -> runBurst(strong = true)
+            was == TunnelUiState.Connecting && state == TunnelUiState.Off && !cancelled && !reduced -> {
+                haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                shake.snapTo(0f)
+                for (x in listOf(10f, -8f, 6f, -4f, 2f, 0f)) shake.animateTo(x, tween(55))
+            }
+        }
+    }
+    // A tap whose state never changes (the tunnel did not answer) lets go after a while.
+    LaunchedEffect(tappedIn) {
+        if (tappedIn != null) {
+            kotlinx.coroutines.delay(10_000)
+            tappedIn = null
+        }
+    }
+    val tap: () -> Unit = {
+        tappedIn = state
+        runBurst(strong = false)
+        scope.launch {
+            bounce.snapTo(0.9f)
+            bounce.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+        }
+        onClick()
+    }
 
     // Connecting arc: fills once per attempt, while the whole arc turns.
     val arc = remember { Animatable(0f) }
@@ -152,16 +219,33 @@ fun ConnectButton(
         0f, 1f, infiniteRepeatable(tween(2700, easing = LinearEasing), RepeatMode.Restart), label = "rp",
     )
 
-    val label = when (state) {
-        TunnelUiState.Off -> "Подключиться"
-        TunnelUiState.Connecting -> "Подключение"
-        TunnelUiState.On -> "Отключиться"
-        TunnelUiState.Paused -> "Пауза"
+    val label = when {
+        stopping -> "Отключение"
+        state == TunnelUiState.Off -> "Подключиться"
+        state == TunnelUiState.Connecting -> "Подключение"
+        state == TunnelUiState.On -> "Отключиться"
+        else -> "Пауза"
     }
 
-    Box(modifier.size(236.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.size(236.dp).graphicsLayer { translationX = shake.value * density },
+        contentAlignment = Alignment.Center,
+    ) {
+        // The ring a tap (or a connection made) sends out from the core.
+        if (burst.value < 1f) {
+            Canvas(Modifier.size(236.dp)) {
+                val p = burst.value
+                val r = size.minDimension / 2f * (0.66f + 0.34f * p)
+                drawCircle(
+                    color = lerp(accent, neon[1], k),
+                    radius = r,
+                    alpha = (1f - p) * (if (burstStrong) 0.7f else 0.45f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (burstStrong) 5f else 3f) * density * (1f - 0.6f * p)),
+                )
+            }
+        }
         // Radiating rings, three staggered.
-        if (on && !reduced) {
+        if (on && !reduced && !stopping) {
             Canvas(Modifier.size(236.dp)) {
                 for (i in 0 until 3) {
                     val p = (ripplePhase + i / 3f) % 1f
@@ -308,11 +392,11 @@ fun ConnectButton(
         Box(
             Modifier
                 .size(156.dp)
-                .scale(press)
+                .scale(press * bounce.value)
                 .shadow((14f * onF * (1f - k)).dp, CircleShape, ambientColor = accent, spotColor = accent)
                 .background(core, CircleShape)
                 .border(2.dp, accent.copy(alpha = 0.35f * (1f - onF) * (1f - k)), CircleShape)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .clickable(interactionSource = interaction, indication = null, onClick = tap)
                 .semantics { contentDescription = if (paused) "Пауза. Отключиться" else label },
             contentAlignment = Alignment.Center,
         ) {
@@ -326,22 +410,32 @@ fun ConnectButton(
                         .size(46.dp)
                         .alpha(
                             when {
-                                state == TunnelUiState.Connecting -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
+                                state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
                                 // Paused: a slow breath, the session is waiting.
                                 paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
                                 else -> 1f
                             },
                         ),
                 )
-                Text(
-                    label,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = glyph,
-                        shadow = if (glow) Shadow(neon[1].copy(alpha = k), blurRadius = 16f) else null,
-                    ),
-                )
+                // The label changes with a short fade and rise instead of a jump.
+                androidx.compose.animation.AnimatedContent(
+                    targetState = label,
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 })
+                            .togetherWith(androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 3 })
+                    },
+                    label = "connectLabel",
+                ) { text ->
+                    Text(
+                        text,
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = glyph,
+                            shadow = if (glow) Shadow(neon[1].copy(alpha = k), blurRadius = 16f) else null,
+                        ),
+                    )
+                }
             }
         }
     }

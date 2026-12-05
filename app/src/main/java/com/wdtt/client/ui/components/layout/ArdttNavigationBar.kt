@@ -392,18 +392,27 @@ fun ArdttNavigationBar(
     val instant = !(LocalGlassBackdrop.current != null && LiquidGlass.supported)
     val jumpSink = rememberUpdatedState(onJump)
     val travelId = remember { intArrayOf(0) }
+    // The tab the screens are held on by a jump, -1 without one.
+    val jumpTarget = remember { intArrayOf(-1) }
     // The droplet's travel to a tab; over more than one tab it is told as a jump. Every
     // travel sets the jump anew (or clears it), so one travel cut short by the next (the
     // tap's own travel cut by the travel to the tab selected on release) never leaves the
     // screens held on a target that is no longer the droplet's; the last one clears it.
+    // A travel to the tab a jump already holds keeps the jump, however near the droplet is
+    // by then: a finger lifted late (the droplet already one tab away) made the screens
+    // leave the target and follow the droplet, the tab passed showing for a moment.
     suspend fun travelTo(target: Int) {
         val id = ++travelId[0]
-        val far = kotlin.math.abs(selPos.value - target) > 1.01f
+        val far = jumpTarget[0] == target || kotlin.math.abs(selPos.value - target) > 1.01f
+        jumpTarget[0] = if (far) target else -1
         jumpSink.value?.invoke(if (far) target else null)
         try {
             selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
         } finally {
-            if (travelId[0] == id) jumpSink.value?.invoke(null)
+            if (travelId[0] == id) {
+                jumpTarget[0] = -1
+                jumpSink.value?.invoke(null)
+            }
         }
     }
     LaunchedEffect(committedIndex, dragging, instant) {
@@ -512,6 +521,7 @@ fun ArdttNavigationBar(
             onDragStart = { o ->
                 // The droplet goes with the finger now: no jump holds the screens.
                 travelId[0]++
+                jumpTarget[0] = -1
                 jumpSink.value?.invoke(null)
                 dragging = true
                 if (!glassNow) haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)

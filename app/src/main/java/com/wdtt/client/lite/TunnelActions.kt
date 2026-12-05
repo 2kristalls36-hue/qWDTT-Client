@@ -8,6 +8,7 @@ import com.wdtt.client.TunnelControl
 import com.wdtt.client.TunnelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,24 +43,45 @@ object TunnelActions {
         return null
     }
 
+    /** The preparation before the tunnel starts (the account's calls), while it runs. */
+    @Volatile private var preparing: kotlinx.coroutines.Job? = null
+
+    /**
+     * Connects. The button shows «Подключение» at once: the preparation (with the VK
+     * account it asks VK about the calls and may create one, which takes seconds, longer
+     * right after a disconnect while the network settles) runs inside that state, so a tap
+     * never looks lost. A tap while it runs is a disconnect and cancels it; a preparation
+     * that cannot connect takes the button back and says why.
+     */
     fun connect(activity: MainActivity, onProblem: (Problem) -> Unit) {
+        if (preparing?.isActive == true) return
         val appContext = activity.applicationContext
-        TunnelManager.scope.launch {
+        TunnelManager.beginConnecting()
+        preparing = TunnelManager.scope.launch {
             val problem = prepareActive(appContext)
+            if (!isActive) return@launch
             if (problem != null) {
-                withContext(Dispatchers.Main) { onProblem(problem) }
+                withContext(Dispatchers.Main) {
+                    TunnelManager.cancelConnectingIfNeeded()
+                    onProblem(problem)
+                }
                 return@launch
             }
             withContext(Dispatchers.Main) {
-                TunnelManager.beginConnecting()
-                activity.prepareVpnThen { TunnelControl.startFromSavedSettings(appContext) }
+                activity.prepareVpnThen { TunnelControl.startPrepared(appContext) }
             }
             val profileId = SettingsStore(appContext).currentProfileId.first()
             refreshSubscription(appContext, profileId)
         }
     }
 
-    fun disconnect(context: Context) = TunnelControl.stop(context.applicationContext)
+    fun disconnect(context: Context) {
+        preparing?.cancel()
+        preparing = null
+        // Still preparing, nothing started: the button goes back at once.
+        TunnelManager.cancelConnectingIfNeeded()
+        TunnelControl.stop(context.applicationContext)
+    }
 
     /**
      * Copies the profile into the engine settings with the chosen power and RAW mode. With

@@ -34,10 +34,20 @@ object TunnelControl {
                     TunnelManager.cancelConnectingIfNeeded()
                     return@withContext
                 }
-                val startIntent = Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }
-                if (Build.VERSION.SDK_INT >= 26) appContext.startForegroundService(startIntent)
-                else appContext.startService(startIntent)
+                startPrepared(appContext)
             }
         }
+    }
+
+    /**
+     * Starts the tunnel on settings already prepared (TunnelActions.prepareActive): the
+     * home button prepares first, inside its «Подключение», and must not prepare twice
+     * (with the VK account each preparation asks VK about the calls).
+     */
+    fun startPrepared(context: Context) {
+        val appContext = context.applicationContext
+        val startIntent = Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }
+        if (Build.VERSION.SDK_INT >= 26) appContext.startForegroundService(startIntent)
+        else appContext.startService(startIntent)
     }
 }

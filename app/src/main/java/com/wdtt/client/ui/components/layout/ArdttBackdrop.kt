@@ -1,6 +1,9 @@
 package com.wdtt.client.ui.components.layout
 
+import androidx.compose.animation.core.VectorConverter
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +62,9 @@ private fun rememberBackdropBrush(): Brush {
  * their crests dissolve a little and come back as the crest passes, so the grid seems to
  * be moving. Never under [LEAST]: a dot only fades, it does not vanish.
  */
+/** How far the dots slide at the whole tilt of the phone, dp. */
+internal const val DOT_LEAN_DP = 5f
+
 internal object DotField {
     const val LEAST = 0.45f
 
@@ -91,6 +97,8 @@ fun ArdttBackdrop(
     modifier: Modifier = Modifier,
     bright: androidx.compose.runtime.State<Float> = remember { androidx.compose.runtime.mutableFloatStateOf(0f) },
     animate: Boolean = true,
+    /** The phone's tilt (see TiltFilter): the dots move a little with it; null — they stay. */
+    tilt: androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset>? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = isDarkSurface()
@@ -127,6 +135,19 @@ fun ArdttBackdrop(
         }
     }
 
+    // A light lean: the grid of dots slides a little downhill as the phone tilts (up to
+    // 5 dp), following on a soft spring; the glows stay.
+    val dotShift = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
+    androidx.compose.runtime.LaunchedEffect(tilt) {
+        val spec = androidx.compose.animation.core.spring<androidx.compose.ui.geometry.Offset>(dampingRatio = 1f, stiffness = 60f)
+        if (tilt == null) {
+            dotShift.animateTo(androidx.compose.ui.geometry.Offset.Zero, spec)
+            return@LaunchedEffect
+        }
+        androidx.compose.runtime.snapshotFlow { tilt.value }.collectLatest { t ->
+            dotShift.animateTo(androidx.compose.ui.geometry.Offset(-t.x * DOT_LEAN_DP, t.y * DOT_LEAN_DP), spec)
+        }
+    }
     Box(modifier.fillMaxSize().background(rememberBackdropBrush())) {
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             val k = bright.value.coerceIn(0f, 1f)
@@ -148,6 +169,11 @@ fun ArdttBackdrop(
         androidx.compose.foundation.layout.Spacer(
             Modifier
                 .matchParentSize()
+                .graphicsLayer {
+                    val d = dotShift.value
+                    translationX = d.x * density
+                    translationY = d.y * density
+                }
                 .drawWithCache {
                     val step = 22.dp.toPx()
                     val w = size.width

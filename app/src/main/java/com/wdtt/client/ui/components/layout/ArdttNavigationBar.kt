@@ -321,6 +321,12 @@ fun ArdttNavigationBar(
     accent: NavAccent = NavAccent.Plain,
     /** The droplet position in tabs, on every move (drag, travel after a tap). */
     onPosition: ((Float) -> Unit)? = null,
+    /**
+     * A travel of the droplet over more than one tab after a tap: its target, at its start
+     * (the screens go straight there instead of sliding through the tabs on the way), and
+     * null when it is over.
+     */
+    onJump: ((Int?) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shell = ArdttFloatingShell.shellColor()
@@ -384,10 +390,23 @@ fun ArdttNavigationBar(
     // Without glass the droplet never travels: it jumps to the chosen tab, and the screens
     // (they follow the droplet position) change at once.
     val instant = !(LocalGlassBackdrop.current != null && LiquidGlass.supported)
+    val jumpSink = rememberUpdatedState(onJump)
+    val travelId = remember { intArrayOf(0) }
+    // The droplet's travel to a tab; over more than one tab it is told as a jump.
+    suspend fun travelTo(target: Int) {
+        val id = ++travelId[0]
+        val far = kotlin.math.abs(selPos.value - target) > 1.01f
+        if (far) jumpSink.value?.invoke(target)
+        try {
+            selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
+        } finally {
+            if (far && travelId[0] == id) jumpSink.value?.invoke(null)
+        }
+    }
     LaunchedEffect(committedIndex, dragging, instant) {
         if (dragging) return@LaunchedEffect
         if (instant) selPos.snapTo(committedIndex.toFloat())
-        else selPos.magnetTo(committedIndex.toFloat(), fullRange = range, enabled = magnetOn)
+        else travelTo(committedIndex)
     }
     val currentItems by rememberUpdatedState(items)
     // The drag handler lives across recompositions: read the selected tab through state,
@@ -424,7 +443,7 @@ fun ArdttNavigationBar(
             if (!glassNow) return@awaitEachGesture
             touching = true
             haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
-            if (!onDroplet && !dragging) scope.launch { selPos.magnetTo(from, fullRange = range, enabled = magnetOn) }
+            if (!onDroplet && !dragging) scope.launch { travelTo(at) }
             try {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -438,9 +457,7 @@ fun ArdttNavigationBar(
                 scope.launch {
                     androidx.compose.runtime.withFrameNanos { }
                     androidx.compose.runtime.withFrameNanos { }
-                    if (!dragging && committedNow != at) {
-                        selPos.magnetTo(committedNow.toFloat(), fullRange = range, enabled = magnetOn)
-                    }
+                    if (!dragging && committedNow != at) travelTo(committedNow)
                 }
             }
         }

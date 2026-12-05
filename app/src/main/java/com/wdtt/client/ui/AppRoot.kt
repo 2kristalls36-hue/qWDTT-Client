@@ -41,8 +41,15 @@ fun AppRoot(settingsStore: SettingsStore) {
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pageOrder.indexOf(route).coerceAtLeast(0)) { pageOrder.size }
     // Position of the tab bar droplet, in tabs; the page strip is kept at the same place.
     var dropletPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageOrder.indexOf(route).coerceAtLeast(0).toFloat()) }
+    // A jump over several tabs after a tap: the screen goes straight to the chosen tab
+    // while the droplet travels, instead of sliding through every screen on the way.
+    var jumpTo by androidx.compose.runtime.remember { mutableStateOf<Int?>(null) }
     androidx.compose.runtime.LaunchedEffect(pager) {
-        androidx.compose.runtime.snapshotFlow { dropletPos }.collect { p ->
+        androidx.compose.runtime.snapshotFlow { dropletPos to jumpTo }.collect { (p, jump) ->
+            if (jump != null) {
+                pager.scrollToPage(jump.coerceIn(0, pageOrder.size - 1))
+                return@collect
+            }
             val page = kotlin.math.round(p).toInt().coerceIn(0, pageOrder.size - 1)
             pager.scrollToPage(page, (p - page).coerceIn(-0.5f, 0.5f))
         }
@@ -141,7 +148,9 @@ fun AppRoot(settingsStore: SettingsStore) {
             androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             label = "wallpaper",
         )
-        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed)
+        // The dots lean a little with the phone (not with the animations off or in battery saver).
+        val wallpaperTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(motionAllowed)
+        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed, tilt = wallpaperTilt.takeIf { motionAllowed })
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -180,6 +189,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             selectedRoute = route,
             onSelect = { route = it },
             onPosition = { dropletPos = it },
+            onJump = { jumpTo = it },
             modifier = Modifier.align(Alignment.BottomCenter),
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain

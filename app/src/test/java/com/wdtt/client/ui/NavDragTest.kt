@@ -113,7 +113,7 @@ class NavDragTest {
         assertEquals(listOf(Haptic.Grab, Haptic.Drop), felt)
     }
 
-    private fun glassBar(felt: MutableList<Haptic>, onPosition: (Float) -> Unit = {}, onRoute: (String) -> Unit) {
+    private fun glassBar(felt: MutableList<Haptic>, onPosition: (Float) -> Unit = {}, onJump: (Int?) -> Unit = {}, onRoute: (String) -> Unit) {
         val haptics = com.wdtt.client.ui.motion.AppHaptics(null, { felt += it }) { true }
         // The glass is animated without end: the clock is moved by hand.
         compose.mainClock.autoAdvance = false
@@ -131,6 +131,7 @@ class NavDragTest {
                             selectedRoute = route,
                             onSelect = { route = it; onRoute(it) },
                             onPosition = onPosition,
+                            onJump = onJump,
                         )
                     }
                 }
@@ -303,5 +304,23 @@ class NavDragTest {
         compose.onRoot().performTouchInput { up() }
         compose.mainClock.advanceTimeBy(2000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/nav_label_weight_rest.png")
+    }
+
+    @Test fun farTapJumpsStraightToTheTab() {
+        // A tap two tabs away: the droplet travels, the screens are told to go straight
+        // to the target at its start, and the jump is over when it lands.
+        val jumps = mutableListOf<Int?>()
+        var route = "a"
+        glassBar(mutableListOf(), onJump = { jumps += it }) { route = it }
+        compose.onNodeWithText("Tab d").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("d", route)
+        assertEquals(3, jumps.first())
+        assertEquals(null, jumps.last())
+        // The next tab over is a plain slide, no jump.
+        jumps.clear()
+        compose.onNodeWithText("Tab c").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals(emptyList<Int?>(), jumps)
     }
 }

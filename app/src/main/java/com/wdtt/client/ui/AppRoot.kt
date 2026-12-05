@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
@@ -55,17 +56,26 @@ fun AppRoot(settingsStore: SettingsStore) {
             kotlinx.coroutines.delay(KEEP_PAGES_STEP_MS)
         }
     }
-    // A jump over several tabs after a tap: the screen goes straight to the chosen tab
-    // while the droplet travels, instead of sliding through every screen on the way.
+    // A jump over several tabs after a tap: while the droplet travels, the screen left and
+    // the chosen one slide side by side as neighbours do (see TabJump), instead of the
+    // strip sliding through every screen on the way.
     var jumpTo by androidx.compose.runtime.remember { mutableStateOf<Int?>(null) }
+    var jump by androidx.compose.runtime.remember { mutableStateOf<TabJump?>(null) }
     androidx.compose.runtime.LaunchedEffect(pager) {
-        androidx.compose.runtime.snapshotFlow { dropletPos to jumpTo }.collect { (p, jump) ->
-            if (jump != null) {
-                pager.scrollToPage(jump.coerceIn(0, pageOrder.size - 1))
+        androidx.compose.runtime.snapshotFlow { dropletPos to jumpTo }.collect { (p, to) ->
+            if (to != null) {
+                val target = to.coerceIn(0, pageOrder.size - 1)
+                val held = jump
+                if (held?.to == target) return@collect
+                val next = TabJump.toward(target, p, held, keptPages)
+                // The strip and the shift change together: no frame shows one without the other.
+                pager.scrollToPage(next?.from ?: target)
+                jump = next
                 return@collect
             }
             val page = kotlin.math.round(p).toInt().coerceIn(0, pageOrder.size - 1)
             pager.scrollToPage(page, (p - page).coerceIn(-0.5f, 0.5f))
+            jump = null
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -184,7 +194,9 @@ fun AppRoot(settingsStore: SettingsStore) {
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val shown by androidx.compose.runtime.remember(page) {
-                androidx.compose.runtime.derivedStateOf { kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 0.999f }
+                androidx.compose.runtime.derivedStateOf {
+                    kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 0.999f || jump?.to == page
+                }
             }
             // A screen that goes out of view gives up the keyboard (the search of «Обход»).
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -194,6 +206,13 @@ fun AppRoot(settingsStore: SettingsStore) {
                 wasShown = shown
             }
             androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.motion.LocalScreenShown provides shown) {
+            // During a jump the screen left and the chosen one are moved side by side (read
+            // in the layer: the droplet's travel only redraws them).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationX = (jump?.shift(page, dropletPos) ?: 0f) * size.width },
+            ) {
             when (pageOrder[page]) {
                 Routes.HOME -> Box(Modifier.fillMaxSize()) {
                     com.wdtt.client.ui.home.HomeScreen(
@@ -214,6 +233,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 Routes.PROFILES -> com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore)
                 Routes.SETTINGS -> com.wdtt.client.ui.home.SettingsScreen()
                 else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
+            }
             }
             }
         }

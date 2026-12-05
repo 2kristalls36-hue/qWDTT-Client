@@ -346,4 +346,29 @@ class NavDragTest {
         assertEquals("b", route)
         assertEquals(null, jumps.last())
     }
+
+    @Test fun aFingerLiftedNearTheTargetKeepsTheJump() {
+        // The finger stays down until the droplet is within a tab of the target (or has
+        // landed): the travel started on release must keep the screens on the target, not
+        // let them follow the droplet over the tab in between. The jump is cleared only
+        // with the droplet on the target.
+        val jumps = mutableListOf<Pair<Int?, Float>>()
+        var pos = 0f
+        var route = "a"
+        glassBar(mutableListOf(), onPosition = { pos = it }, onJump = { jumps += it to pos }) { route = it }
+        for (hold in listOf(120L, 250L, 400L, 450L, 500L, 550L, 600L, 900L)) {
+            val (label, index) = if (route == "a") "d" to 3 else "a" to 0
+            jumps.clear()
+            val at = compose.onNodeWithText("Tab $label").fetchSemanticsNode().boundsInRoot.center
+            compose.onRoot().performTouchInput { down(at) }
+            compose.mainClock.advanceTimeBy(hold)
+            compose.onRoot().performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(2000)
+            assertEquals(label, route)
+            assertEquals("hold $hold ms: $jumps", index, jumps.first().first)
+            val cleared = jumps.first { it.first == null }
+            assertEquals("hold $hold ms, the jump was cleared before the landing: $jumps", index.toFloat(), cleared.second, 0.02f)
+            assertEquals(null, jumps.last().first)
+        }
+    }
 }

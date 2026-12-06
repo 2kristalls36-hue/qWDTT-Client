@@ -30,6 +30,10 @@ android {
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
         versionName = "1.4.0"
+        // -Pbeta=true: a test build, «1.4.0b». The in-app update check takes it for older
+        // than the release 1.4.0 and offers the release over it. Whether one APK installs
+        // over another is decided by versionCode above, not by this name.
+        if (providers.gradleProperty("beta").orNull.toBoolean()) versionName = versionName + "b"
 
         // -PlogcatMirror=true: test builds copy the journal to logcat (tag qWDTT),
         // so a phone on USB can be checked with adb. Off in published builds.
@@ -136,10 +140,10 @@ android {
     }
 }
 
-// docs/releases/v<versionName>.md goes into the app as release_notes.md; without
-// that file the app has nothing to show in «Что нового».
+// docs/releases/v<versionName>.md goes into the app as release_notes.md (a test build
+// 1.4.0b takes v1.4.0.md); without that file the app has nothing to show in «Что нового».
 val copyWhatsNew = tasks.register<Sync>("copyWhatsNew") {
-    val version = android.defaultConfig.versionName
+    val version = android.defaultConfig.versionName?.removeSuffix("b")
     from(rootDir.resolve("docs/releases")) {
         include("v$version.md")
         rename { "release_notes.md" }

@@ -15,6 +15,12 @@ class AppUpdateTest {
         assertFalse(AppUpdate.isNewer("1.0.1", "1.0.0"))
         assertFalse(AppUpdate.isNewer("1.0.0", "1.0.0"))
         assertFalse(AppUpdate.isNewer("1.1.0", "1.1.0-beta1"))
+        // Test builds: 1.4.0b is older than the release 1.4.0, newer than 1.3.2.
+        assertTrue(AppUpdate.isNewer("1.4.0b", "1.4.0"))
+        assertTrue(AppUpdate.isNewer("1.3.2b", "1.4.0"))
+        assertFalse(AppUpdate.isNewer("1.4.0b", "1.3.2"))
+        assertFalse(AppUpdate.isNewer("1.4.0", "1.4.0b"))
+        assertFalse(AppUpdate.isNewer("1.4.0b", "1.4.0b"))
     }
 
     @Test fun apkForDevice() {

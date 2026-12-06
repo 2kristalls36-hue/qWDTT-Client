@@ -142,11 +142,11 @@ object AppUpdate {
         return names.firstOrNull { it.contains("universal") }
     }
 
-    /** Semantic version compare: 1.2.10 > 1.2.9; a release beats its own -beta. */
+    /** Semantic version compare: 1.2.10 > 1.2.9; a release beats its own test build (1.4.0b, 1.1.0-beta1). */
     internal fun isNewer(local: String, remote: String): Boolean {
         fun parts(v: String): Pair<List<Int>, String?> {
-            val core = v.substringBefore('-')
-            val pre = v.substringAfter('-', "").ifBlank { null }
+            val core = v.takeWhile { it.isDigit() || it == '.' }.trimEnd('.')
+            val pre = v.substring(core.length).trimStart('-', '.').ifBlank { null }
             return core.split('.').map { it.toIntOrNull() ?: 0 } to pre
         }
         val (l, lp) = parts(local.trim().removePrefix("v"))

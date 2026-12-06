@@ -67,9 +67,6 @@ import kotlin.math.sin
 /** Paused: on a trusted Wi‑Fi network the tunnel is down and waits for the device to leave it. */
 enum class TunnelUiState { Off, Connecting, On, Paused }
 
-/** From the top of the button's 236 dp box to its 196 dp ring: room for a notice above it. */
-internal val ConnectButtonRingTop = (236.dp - 196.dp) / 2
-
 /**
  * Round connect button. Flat level-colored core; around it, depending on state and level:
  * a progress arc while connecting, radiating rings when connected and, at the maximum level,

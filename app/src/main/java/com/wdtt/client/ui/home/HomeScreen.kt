@@ -95,7 +95,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Above the connect button before connecting, when the mobile network has whitelists. */
+/** Under the connect button before connecting, when the mobile network has whitelists. */
 internal const val WHITELISTS_NOTICE = "Белые списки в мобильной сети"
 
 internal object ToneColors {
@@ -258,8 +258,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 ?: trustedPause?.let { "Пауза: доверенная сеть «$it»." }
                 ?: VK_WAIT_NOTICE.takeIf { vkWait && state == TunnelUiState.Connecting },
         )
-        // Before connecting, on a mobile network: whitelists found there. Over the gap between
-        // the header and the button's ring: nothing else moves when it comes or goes.
+        // Before connecting, on a mobile network: whitelists found there. It takes the place
+        // kept for the statistics, empty until connected, so nothing moves when it comes or goes.
         androidx.compose.animation.AnimatedVisibility(
             visible = whitelisted && state == TunnelUiState.Off,
             modifier = Modifier.layoutId(HomeSlot.Notice),
@@ -675,8 +675,8 @@ private const val ButtonMinScale = 0.75f
  * [ButtonMinScale]; beyond that the screen scrolls). The status line takes the place of one
  * line: a longer one (a notice, a failed stage) runs over the place of the statistics, which
  * are hidden then, so the card does not move and the button does not change its size. A child
- * tagged [HomeSlot.Notice] (whitelists, before connecting) takes no place: it is laid over the
- * gap between the header and the button's ring, above both.
+ * tagged [HomeSlot.Notice] (whitelists, before connecting) takes no place of its own: it sits in
+ * the place of the statistics, hidden then.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
  */
@@ -713,17 +713,15 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
                 scaleX = scale
                 scaleY = scale
             }
-            // Between the header and the ring (the button scaled down brings it closer);
-            // placed after the button, so drawn over its glow.
-            val headerEnd = header.height
-            val ringTop = y + (ConnectButtonRingTop.toPx() * scale).roundToInt()
             y += buttonPlace + small
             status.place(status.centre(), y)
+            val statusEnd = y + status.height
             y += statusPlace + small
             stats.place(stats.centre(), y)
+            // In the middle of the statistics' place, below a status that runs over it.
+            notice?.let { it.place(it.centre(), maxOf(y + (stats.height - it.height) / 2, statusEnd + small)) }
             y += stats.height + gap
             card.place(card.centre(), y)
-            notice?.let { it.place(it.centre(), headerEnd + (ringTop - headerEnd - it.height) / 2) }
         }
     }
 }

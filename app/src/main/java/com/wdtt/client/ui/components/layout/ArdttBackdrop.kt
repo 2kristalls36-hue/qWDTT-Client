@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.wdtt.client.ui.theme.NEON_FLOW_MS
+import com.wdtt.client.ui.theme.NEON_SPAN_DP
+import com.wdtt.client.ui.theme.drawFlowingNeon
 import com.wdtt.client.ui.theme.isDarkSurface
 
 private object ArdttBackdropDefaults {
@@ -82,7 +85,8 @@ internal object DotField {
 }
 
 /**
- * Two soft lights drifting under the wallpaper, seen through its dots. Each wanders on its
+ * Two soft lights drifting under the wallpaper, seen through its dots (on the bright
+ * wallpaper: two windows in it, through whose dots the neon shows). Each wanders on its
  * own, smoothly and with no pattern to see (slow sines with unrelated periods), crossing the
  * screen in some 15–25 s and now and then drifting partly off it.
  */
@@ -104,16 +108,20 @@ internal object BackLights {
 
 /**
  * The wallpaper of every screen: a soft gradient, wide glows in the colours of the app
- * icon and a fine grid of dots. Under it two soft lights drift ([BackLights]): the
- * wallpaper hides them, the dots let a little of their light through, so the dots near a
- * light glow in its colour. Two of them, one flowing into the other by [bright] (0..1,
+ * icon and a fine grid of dots. Two of them, one flowing into the other by [bright] (0..1,
  * animated as the power level changes):
  * - calm (Стабильный, Сбалансированный): a violet glow at the top left, a blue one at the
- *   bottom right, plain dots;
+ *   bottom right, plain dots. Under the wallpaper two soft lights drift, violet and blue
+ *   ([BackLights]): the wallpaper hides them, the dots let a little of their light
+ *   through, so the dots near a light glow in its colour;
  * - bright (Максимальный): the glows stronger, a pink one at the right and a light from
  *   above the screen, the dots tinted by the glow nearest to them, and slow waves running
- *   across the grid that dissolve the dots a little as they pass ([DotField]).
- * [animate] false (the system's animations off, battery saver): the dots and the lights stand still.
+ *   across the grid that dissolve the dots a little as they pass ([DotField]). Under the
+ *   wallpaper flows the neon of the logo in «О приложении» ([drawFlowingNeon]); the two
+ *   lights have no colour of their own, they only open the dots, and the neon shows
+ *   through them.
+ * [animate] false (the system's animations off, battery saver): the dots, the lights and
+ * the neon stand still.
  */
 @Composable
 fun ArdttBackdrop(
@@ -143,14 +151,16 @@ fun ArdttBackdrop(
     val dotVio = lerp(colors.onBackground, violetHue, 0.55f).copy(alpha = dotA)
     val dotMid = colors.onBackground.copy(alpha = dotA * 0.75f)
     val dotBlue = lerp(colors.onBackground, blueHue, 0.55f).copy(alpha = dotA)
-    // The lights under the wallpaper: violet and blue, the first turning pink when bright.
-    // In the dark theme a little whiter, so the dots they reach glow.
-    val lightA = { k: Float -> lerp(lerp(violetHue, pinkHue, k), Color.White, if (dark) 0.35f else 0f) }
+    // The lights under the calm wallpaper: violet and blue. In the dark theme a little
+    // whiter, so the dots they reach glow.
+    val lightA = lerp(violetHue, Color.White, if (dark) 0.35f else 0f)
     val lightB = lerp(blueHue, Color.White, if (dark) 0.35f else 0f)
-    // How much of the light the dots let through, at the very centre of a light.
+    // How much of the light the dots let through at the very centre of a light; on the
+    // bright wallpaper, how much of the neon.
     val throughCalm = if (dark) 0.50f else 0.40f
-    val throughBright = if (dark) 0.72f else 0.58f
-    // And the wallpaper itself, barely: the light seems soft and scattered, not a spot.
+    val throughNeon = if (dark) 0.90f else 0.62f
+    // And the calm wallpaper itself, barely: the light seems soft and scattered, not a
+    // spot. The bright one has none: there the lights only open the dots.
     val wash = if (dark) 0.05f else 0.035f
     // Where the lights start, new at every launch.
     val seed = remember { kotlin.random.Random.nextFloat() * 1000f }
@@ -199,12 +209,14 @@ fun ArdttBackdrop(
                 androidx.compose.ui.util.lerp(0.95f, 0.92f, k), androidx.compose.ui.util.lerp(0.80f, 0.82f, k),
                 0.95f,
             )
-            // The lights under the wallpaper show on it only faintly.
-            val t = time.floatValue
-            val a = BackLights.position(0, t, seed)
-            val b = BackLights.position(1, t, seed)
-            glow(lightA(k), wash, a.x, a.y, 0.75f)
-            glow(lightB, wash, b.x, b.y, 0.7f)
+            // The lights under the calm wallpaper show on it only faintly.
+            if (k < 0.999f) {
+                val t = time.floatValue
+                val a = BackLights.position(0, t, seed)
+                val b = BackLights.position(1, t, seed)
+                glow(lightA, wash * (1f - k), a.x, a.y, 0.75f)
+                glow(lightB, wash * (1f - k), b.x, b.y, 0.7f)
+            }
         }
         androidx.compose.foundation.layout.Spacer(
             Modifier
@@ -244,6 +256,15 @@ fun ArdttBackdrop(
                         strokeWidth = 2.2.dp.toPx()
                         strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
                     }
+                    // Bright: the dots the lights open, as a mask for the neon, in a layer of
+                    // their own. Each light is a pass of its own: a ComposeShader of two radial
+                    // gradients is drawn with the GPU only from Android 9.
+                    val window = androidx.compose.ui.graphics.Paint().apply {
+                        strokeWidth = 2.2.dp.toPx()
+                        strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                    }
+                    val layer = androidx.compose.ui.graphics.Paint()
+                    val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, w, h)
                     fun light(c: Color, center: androidx.compose.ui.geometry.Offset, r: Float, a: Float) =
                         androidx.compose.ui.graphics.RadialGradientShader(
                             center, r,
@@ -283,18 +304,42 @@ fun ArdttBackdrop(
                             drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, paint)
                         }
                         // The light through the dots, fading with them on the waves.
-                        val through = androidx.compose.ui.util.lerp(throughCalm, throughBright, k)
                         val a = BackLights.position(0, t, seed)
                         val b = BackLights.position(1, t, seed)
-                        lit.shader = android.graphics.ComposeShader(
-                            light(lightA(k), androidx.compose.ui.geometry.Offset(a.x * w, a.y * h), w * 0.66f, through),
-                            light(lightB, androidx.compose.ui.geometry.Offset(b.x * w, b.y * h), w * 0.6f, through),
-                            android.graphics.PorterDuff.Mode.ADD,
-                        )
-                        for (l in 0 until levels) {
-                            val pts = byLevel[l] ?: continue
-                            lit.alpha = DotField.LEAST + (1f - DotField.LEAST) * l / (levels - 1)
-                            drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, lit)
+                        val ca = androidx.compose.ui.geometry.Offset(a.x * w, a.y * h)
+                        val cb = androidx.compose.ui.geometry.Offset(b.x * w, b.y * h)
+                        fun dots(p: androidx.compose.ui.graphics.Paint, share: Float) {
+                            for (l in 0 until levels) {
+                                val pts = byLevel[l] ?: continue
+                                p.alpha = share * (DotField.LEAST + (1f - DotField.LEAST) * l / (levels - 1))
+                                drawContext.canvas.drawRawPoints(androidx.compose.ui.graphics.PointMode.Points, pts, p)
+                            }
+                        }
+                        // Calm: the violet and the blue light.
+                        if (k < 0.999f) {
+                            lit.shader = light(lightA, ca, w * 0.66f, throughCalm)
+                            dots(lit, 1f - k)
+                            lit.shader = light(lightB, cb, w * 0.6f, throughCalm)
+                            dots(lit, 1f - k)
+                        }
+                        // Bright: the lights open the dots, the neon flows through them.
+                        if (k > 0.001f) {
+                            layer.alpha = k
+                            drawContext.canvas.saveLayer(bounds, layer)
+                            window.blendMode = androidx.compose.ui.graphics.BlendMode.SrcOver
+                            window.shader = light(Color.White, ca, w * 0.66f, throughNeon)
+                            dots(window, 1f)
+                            window.blendMode = androidx.compose.ui.graphics.BlendMode.Plus
+                            window.shader = light(Color.White, cb, w * 0.6f, throughNeon)
+                            dots(window, 1f)
+                            drawFlowingNeon(
+                                (t * 1000f / NEON_FLOW_MS) % 1f,
+                                blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                                // Its colours as close together as behind the logo: a light
+                                // shows several of them, not one.
+                                span = NEON_SPAN_DP.dp.toPx(),
+                            )
+                            drawContext.canvas.restore()
                         }
                     }
                 },

@@ -16,8 +16,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.wdtt.client.ui.home.NEON_FLOW_MS
-import com.wdtt.client.ui.home.drawFlowingNeon
+import com.wdtt.client.ui.theme.NEON_FLOW_MS
+import com.wdtt.client.ui.theme.drawFlowingNeon
 import com.wdtt.client.ui.theme.Brand
 import com.wdtt.client.ui.theme.BrandWordmark
 import org.junit.Rule

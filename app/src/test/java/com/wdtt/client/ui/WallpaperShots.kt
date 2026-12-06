@@ -83,4 +83,12 @@ class WallpaperShots {
         compose.mainClock.advanceTimeBy(8000)
         shot("dark_lights_8s", 0f)
     }
+
+    @Test fun neonFlows() {
+        // Максимальный: the neon through the dots the two lights open, some seconds apart.
+        screen("dark")
+        shot("dark_neon_0", 1f)
+        compose.mainClock.advanceTimeBy(6000)
+        shot("dark_neon_8s", 1f)
+    }
 }

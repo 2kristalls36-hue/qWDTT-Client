@@ -27,6 +27,7 @@ data class SubscriptionInfo(
 /** Settings that exist only in qWDTT Client: power level, expiry warnings, cached subscription data. */
 class LiteSettings(context: Context) {
     private val store = context.applicationContext.liteStore
+    private val appContext = context.applicationContext
 
     companion object {
         private val POWER = intPreferencesKey("power_level")
@@ -63,6 +64,8 @@ class LiteSettings(context: Context) {
         private val VK_PROFILE_ID = longPreferencesKey("vk_profile_id")
         private val VK_PROFILE_FIRST = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_first_name")
         private val VK_PROFILE_LAST = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_last_name")
+        /** The address of the photo saved on the device (VkAvatar), blank for none. */
+        private val VK_PROFILE_PHOTO = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_photo")
         private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
         internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
             if (p[BETA_DEFAULTS_SETTLED] == true) return
@@ -151,16 +154,21 @@ class LiteSettings(context: Context) {
     /** The signed-in VK account, as last asked (see VkAccountProfile); null — not known. */
     val vkProfile: Flow<com.wdtt.client.VkAccountProfile.Profile?> = store.data.map { p ->
         p[VK_PROFILE_ID]?.takeIf { it > 0 }?.let {
-            com.wdtt.client.VkAccountProfile.Profile(it, p[VK_PROFILE_FIRST].orEmpty(), p[VK_PROFILE_LAST].orEmpty())
+            com.wdtt.client.VkAccountProfile.Profile(it, p[VK_PROFILE_FIRST].orEmpty(), p[VK_PROFILE_LAST].orEmpty(), p[VK_PROFILE_PHOTO].orEmpty())
         }
     }
-    suspend fun saveVkProfile(profile: com.wdtt.client.VkAccountProfile.Profile?) = store.edit {
-        if (profile == null) {
-            it.remove(VK_PROFILE_ID); it.remove(VK_PROFILE_FIRST); it.remove(VK_PROFILE_LAST)
-        } else {
-            it[VK_PROFILE_ID] = profile.id
-            it[VK_PROFILE_FIRST] = profile.firstName
-            it[VK_PROFILE_LAST] = profile.lastName
+    /** Null (signed out): the name, the ID and the photo on the device are forgotten together. */
+    suspend fun saveVkProfile(profile: com.wdtt.client.VkAccountProfile.Profile?) {
+        if (profile == null) com.wdtt.client.VkAvatar.forget(appContext)
+        store.edit {
+            if (profile == null) {
+                it.remove(VK_PROFILE_ID); it.remove(VK_PROFILE_FIRST); it.remove(VK_PROFILE_LAST); it.remove(VK_PROFILE_PHOTO)
+            } else {
+                it[VK_PROFILE_ID] = profile.id
+                it[VK_PROFILE_FIRST] = profile.firstName
+                it[VK_PROFILE_LAST] = profile.lastName
+                it[VK_PROFILE_PHOTO] = profile.photo
+            }
         }
     }
 

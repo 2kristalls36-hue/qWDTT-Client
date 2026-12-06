@@ -142,7 +142,11 @@ fun SettingsScreen() {
                             if (!vkSignedIn) { lite.saveVkProfile(null); return@LaunchedEffect }
                             vkProfileAsking = true
                             val asked = com.wdtt.client.VkAccountProfile.fetch(context)
-                            if (asked != null) lite.saveVkProfile(asked) else vkProfileFailed = true
+                            if (asked != null) {
+                                // The photo is saved first, so the row shows it with the name.
+                                val had = lite.vkProfile.first()?.photo.orEmpty()
+                                lite.saveVkProfile(asked.copy(photo = com.wdtt.client.VkAvatar.sync(context, asked.photo, had)))
+                            } else vkProfileFailed = true
                             vkProfileAsking = false
                         }
                         if (vkSignedIn) {

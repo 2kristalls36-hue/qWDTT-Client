@@ -1,0 +1,96 @@
+package com.wdtt.client
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * The signed-in VK account's photo, shown in «Аккаунт VK» in place of the initials.
+ * Downloaded from the address users.get gives (photo_200) into the app's own files and
+ * nowhere else; the address of the saved photo is kept with the name, so the same photo
+ * is not downloaded twice. When VK does not answer, the last saved photo stays. Forgotten
+ * on sign-out with the name and ID ([forget]). Never written to the journal.
+ */
+object VkAvatar {
+    private const val FILE = "vk_avatar"
+    /** A 200×200 photo is some ten kilobytes; anything far bigger is not one. */
+    private const val MAX_BYTES = 1_000_000
+
+    internal fun file(context: Context) = File(context.applicationContext.filesDir, FILE)
+
+    /** How a photo is downloaded; replaced in tests. Null — not downloaded. */
+    @Volatile internal var downloader: suspend (String) -> ByteArray? = { url -> download(url) }
+
+    /**
+     * Brings the saved photo to [wanted] (the address VK gave now; blank — the account has
+     * no photo). [saved] is the address of the photo on the device. Returns the address
+     * of the photo now on the device, blank for none.
+     */
+    suspend fun sync(context: Context, wanted: String, saved: String): String = withContext(Dispatchers.IO) {
+        val file = file(context)
+        when {
+            wanted.isBlank() -> { file.delete(); "" }
+            wanted == saved && file.exists() -> saved
+            else -> {
+                val bytes = runCatching { downloader(wanted) }.getOrNull()
+                // Signed out while it was downloading: nothing is written after [forget].
+                currentCoroutineContext().ensureActive()
+                if (bytes != null && isImage(bytes)) {
+                    val part = File(file.parentFile, "$FILE.part")
+                    part.writeBytes(bytes)
+                    if (part.renameTo(file)) wanted else { part.delete(); saved.takeIf { file.exists() }.orEmpty() }
+                } else {
+                    // Not downloaded: the last saved photo stays, and is asked for again next time.
+                    saved.takeIf { file.exists() }.orEmpty()
+                }
+            }
+        }
+    }
+
+    /** The saved photo, or null for none (or a file that is not a picture). */
+    suspend fun load(context: Context): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = file(context)
+        if (!file.exists()) null else runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
+    }
+
+    /** Sign-out: the photo goes with the name and ID. */
+    fun forget(context: Context) {
+        file(context).delete()
+        File(file(context).parentFile, "$FILE.part").delete()
+    }
+
+    private fun isImage(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > MAX_BYTES) return false
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        return o.outWidth > 0 && o.outHeight > 0
+    }
+
+    private fun download(url: String): ByteArray? {
+        val request = Request.Builder().url(url).get().build()
+        return VkAccountProfile.client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body ?: return null
+            if (body.contentLength() > MAX_BYTES) return null
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            body.byteStream().use { input ->
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > MAX_BYTES) return null
+                }
+            }
+            out.toByteArray()
+        }
+    }
+}

@@ -3,6 +3,8 @@ package com.wdtt.client.ui.profiles
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
@@ -31,7 +33,7 @@ fun rememberVkSignedIn(): MutableState<Boolean> {
 }
 
 /**
- * The signed-in VK account: initials on the neon of the app icon, the first and last
+ * The signed-in VK account: the photo (or initials on the neon of the app icon), the first and last
  * name, the ID below. The user sees which account the calls are made in.
  */
 @Composable
@@ -53,6 +55,24 @@ fun VkAccountRow(profile: com.wdtt.client.VkAccountProfile.Profile, modifier: an
                 style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                 color = androidx.compose.ui.graphics.Color.White,
             )
+            // The photo over the initials, faded in once read; none saved — the initials stay.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val photo by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, profile.photo) {
+                value = if (profile.photo.isBlank()) null else com.wdtt.client.VkAvatar.load(context)
+            }
+            val shown by androidx.compose.animation.core.animateFloatAsState(
+                if (photo != null) 1f else 0f,
+                androidx.compose.animation.core.tween(220),
+                label = "vk photo",
+            )
+            photo?.let {
+                androidx.compose.foundation.Image(
+                    it,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = androidx.compose.ui.Modifier.matchParentSize().graphicsLayer { alpha = shown },
+                )
+            }
         }
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f)) {
             if (profile.name.isNotBlank()) {

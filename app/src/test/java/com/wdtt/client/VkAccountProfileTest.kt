@@ -28,6 +28,23 @@ class VkAccountProfileTest {
         assertNull(VkAccountProfile.parse(""))
     }
 
+    @Test fun readsThePhoto() {
+        val p = VkAccountProfile.parse(
+            """{"response":[{"id":7,"first_name":"Иван","last_name":"Петров","has_photo":1,"photo_200":"https://sun1-2.userapi.com/s/v1/ig2/abc.jpg?size=200x200&quality=95"}]}""",
+        )!!
+        assertEquals("https://sun1-2.userapi.com/s/v1/ig2/abc.jpg?size=200x200&quality=95", p.photo)
+    }
+
+    @Test fun noPhotoForTheStubOrPlainHttp() {
+        fun photo(fields: String) = VkAccountProfile.parse("""{"response":[{"id":7,"first_name":"И","last_name":"П",$fields}]}""")!!.photo
+        assertEquals("", photo(""""has_photo":0,"photo_200":"https://sun1-2.userapi.com/x.jpg""""))
+        assertEquals("", photo(""""photo_200":"https://vk.com/images/camera_200.png""""))
+        assertEquals("", photo(""""photo_200":"https://vk.ru/images/deactivated_200.png""""))
+        assertEquals("", photo(""""photo_200":"http://sun1-2.userapi.com/x.jpg""""))
+        assertEquals("", photo(""""photo_200":"not an address""""))
+        assertEquals("", photo(""""has_photo":1"""))
+    }
+
     @Test fun aNameMayBeMissing() {
         val p = VkAccountProfile.parse("""{"response":[{"id":42,"first_name":"Иван","last_name":""}]}""")!!
         assertEquals("Иван", p.name)

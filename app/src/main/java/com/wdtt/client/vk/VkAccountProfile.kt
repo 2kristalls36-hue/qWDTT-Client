@@ -5,19 +5,21 @@ import com.wdtt.client.lite.RawLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Which VK account is signed in: its ID, first and last name, shown in the settings so
- * the user sees the account the calls are made in. Asked with users.get and the session's
- * web token ([VkCallLiveness.token], no windows). Kept on the device only, never written
- * to the journal.
+ * Which VK account is signed in: its ID, first and last name and photo, shown in the
+ * settings so the user sees the account the calls are made in. Asked with users.get and
+ * the session's web token ([VkCallLiveness.token], no windows). Kept on the device only,
+ * never written to the journal; the photo itself is kept by [VkAvatar].
  */
 object VkAccountProfile {
-    data class Profile(val id: Long, val firstName: String, val lastName: String) {
+    /** [photo]: the address of the account's photo, blank for none (VK's stub is none). */
+    data class Profile(val id: Long, val firstName: String, val lastName: String, val photo: String = "") {
         val name: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ")
         val initials: String get() = listOf(firstName, lastName)
             .mapNotNull { it.trim().firstOrNull()?.uppercaseChar() }
@@ -26,7 +28,7 @@ object VkAccountProfile {
 
     private const val API_VERSION = "5.199"
 
-    private val client by lazy {
+    internal val client by lazy {
         OkHttpClient.Builder()
             .dns(AppDnsResolver.okHttpDns)
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -46,6 +48,7 @@ object VkAccountProfile {
             .host("api.vk.ru")
             .addPathSegments("method/users.get")
             .addQueryParameter("access_token", token)
+            .addQueryParameter("fields", "photo_200,has_photo")
             .addQueryParameter("v", API_VERSION)
             .build()
         val body = runCatching {
@@ -62,6 +65,17 @@ object VkAccountProfile {
         val user = json.optJSONArray("response")?.optJSONObject(0) ?: return null
         val id = user.optLong("id")
         if (id <= 0) return null
-        return Profile(id, user.optString("first_name").trim(), user.optString("last_name").trim())
+        return Profile(id, user.optString("first_name").trim(), user.optString("last_name").trim(), photo(user))
+    }
+
+    /**
+     * The photo's address: https only. An account with no photo (or a deleted, blocked
+     * one) gets a stub from VK's own images (a camera on grey): none, the initials stay.
+     */
+    private fun photo(user: JSONObject): String {
+        if (user.optInt("has_photo", 1) == 0) return ""
+        val url = user.optString("photo_200").trim().toHttpUrlOrNull() ?: return ""
+        if (!url.isHttps || url.encodedPath.startsWith("/images/")) return ""
+        return url.toString()
     }
 }

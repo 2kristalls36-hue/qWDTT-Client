@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
@@ -33,6 +34,7 @@ import com.wdtt.client.ui.motion.pressHold
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertIsDisplayed
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -203,7 +205,7 @@ class BottomAccessoryLineTest {
     @Test fun docked() = check(floating = false)
 }
 
-/** Before connecting on a mobile network with whitelists, the main screen says so under the button. */
+/** Before connecting on a mobile network with whitelists, the main screen says so above the button; nothing else moves. */
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
@@ -215,16 +217,34 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = null
     }
 
-    @Test fun shownOnMobileWithWhitelists() {
+    @Test fun shownOnMobileWithWhitelists() = check("home_whitelists")
+
+    @Test @Config(sdk = [35], qualifiers = "w400dp-h900dp-night-xxhdpi")
+    fun shownOnMobileWithWhitelistsDark() = check("home_whitelists_dark")
+
+    private fun check(shot: String) {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(800)
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        fun at(text: String) = compose.onNode(androidx.compose.ui.test.hasText(text)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val button = at("Подключиться")
+        val card = at("МОЩНОСТЬ")
         val network = org.robolectric.shadows.ShadowNetwork.newInstance(101)
         com.wdtt.client.lite.Whitelists.pretend(network, detected = true)
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertExists()
+        val notice = at(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
+        // Above the button, below the profile chip; the button and the power card stay where
+        // they were.
+        val chip = at("Нет профиля")
+        assertTrue("notice $notice, chip $chip", notice.top >= chip.bottom)
+        assertTrue("notice $notice, button $button", notice.bottom <= button.top)
+        fun same(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
+            assertTrue("$a moved to $b", kotlin.math.abs(a.top - b.top) < 1.5f && kotlin.math.abs(a.left - b.left) < 1.5f)
+        same(button, at("Подключиться"))
+        same(card, at("МОЩНОСТЬ"))
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$shot.png")
         // On Wi‑Fi: gone.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(102), cellular = false)
         Snapshot.sendApplyNotifications()

@@ -134,18 +134,23 @@ fun SettingsScreen() {
                         // with the session.
                         val vkProfile by lite.vkProfile.collectAsStateWithLifecycle(null)
                         var vkProfileAsking by remember { mutableStateOf(false) }
+                        var vkProfileFailed by remember { mutableStateOf(false) }
                         LaunchedEffect(vkSignedIn) {
+                            vkProfileFailed = false
                             if (!vkSignedIn) { lite.saveVkProfile(null); return@LaunchedEffect }
                             vkProfileAsking = true
-                            com.wdtt.client.VkAccountProfile.fetch(context)?.let { lite.saveVkProfile(it) }
+                            val asked = com.wdtt.client.VkAccountProfile.fetch(context)
+                            if (asked != null) lite.saveVkProfile(asked) else vkProfileFailed = true
                             vkProfileAsking = false
                         }
                         if (vkSignedIn) {
+                            // The last known account stays when VK does not answer; with none
+                            // known yet, the answer is said plainly.
                             val shown = vkProfile
-                            if (shown != null) {
-                                com.wdtt.client.ui.profiles.VkAccountRow(shown, Modifier.padding(vertical = 2.dp))
-                            } else if (vkProfileAsking) {
-                                Hint(com.wdtt.client.ui.profiles.VkAccountText.PROFILE_LOADING)
+                            when {
+                                shown != null -> com.wdtt.client.ui.profiles.VkAccountRow(shown, Modifier.padding(vertical = 2.dp))
+                                vkProfileAsking -> Hint(com.wdtt.client.ui.profiles.VkAccountText.PROFILE_LOADING)
+                                vkProfileFailed -> Hint(com.wdtt.client.ui.profiles.VkAccountText.PROFILE_UNKNOWN)
                             }
                         }
                         Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, method))

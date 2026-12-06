@@ -90,6 +90,7 @@ object VkAccountText {
     }
 
     const val PROFILE_LOADING = "Определение аккаунта…"
+    const val PROFILE_UNKNOWN = "Аккаунт не определён."
     fun profileId(id: Long) = "ID $id"
 
     const val METHOD_TITLE = "Способ подключения"

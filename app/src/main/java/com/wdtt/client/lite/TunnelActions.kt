@@ -24,8 +24,13 @@ object TunnelActions {
         Problem.NoAccountCalls -> "Не удалось создать звонок VK."
     }
 
-    /** Applies the active profile, RAW mode and power. Returns why it cannot connect, or null. */
-    suspend fun prepareActive(context: Context): Problem? {
+    /**
+     * Applies the active profile, RAW mode and power. Returns why it cannot connect, or null.
+     * [offline]: only what is on the device, nothing asked of VK (the account's calls, a new
+     * call link) — for a start that goes straight to the pause on a trusted Wi‑Fi network;
+     * the rest is done when the pause ends (TunnelService.prepareThenStart).
+     */
+    suspend fun prepareActive(context: Context, offline: Boolean = false): Problem? {
         val settings = SettingsStore(context)
         val profileId = settings.currentProfileId.first()
         if (profileId.isBlank() || ProfilesStore(context).getProfileOnce(profileId) == null) return Problem.NoProfile
@@ -34,7 +39,7 @@ object TunnelActions {
             // The main way: VK Teams, a call of its own for each group, made by the engine.
             ConnectMethod.Teams -> return prepareTeams(context)
             // The VK account and its calls, as many as the power level.
-            ConnectMethod.Account -> return prepareAccount(context)
+            ConnectMethod.Account -> return if (offline) Problem.NoVkAccount.takeUnless { vkSignedIn() } else prepareAccount(context)
             ConnectMethod.CallLink -> Unit
         }
         // Without a VK call link the tunnel service stops silently; say so instead —
@@ -42,11 +47,15 @@ object TunnelActions {
         // Neither the profile nor the settings have a link: with a signed-in VK account a
         // default link is created (then every profile without its own link uses it).
         if (settings.vkHashes.first().isBlank()) {
+            if (offline) return Problem.NoCallLink.takeUnless { vkSignedIn() }
             if (!createDefaultCallLink(context).isSuccess) return Problem.NoCallLink
             prepareSettings(context, profileId)
         }
         return null
     }
+
+    private suspend fun vkSignedIn(): Boolean =
+        withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
 
     /** The preparation before the tunnel starts (the account's calls), while it runs. */
     @Volatile private var preparing: kotlinx.coroutines.Job? = null
@@ -61,9 +70,15 @@ object TunnelActions {
     fun connect(activity: MainActivity, onProblem: (Problem) -> Unit) {
         if (preparing?.isActive == true) return
         val appContext = activity.applicationContext
-        TunnelManager.beginConnecting()
+        // Why the last connection ended no longer matters: a new one is asked for (and the
+        // pause on a trusted network never reaches TunnelManager.start, which clears it).
+        TunnelManager.stopNotice.value = null
         preparing = TunnelManager.scope.launch {
-            val problem = prepareActive(appContext)
+            // On a trusted Wi‑Fi network the connection goes straight to its pause: no
+            // «Подключение» first, nothing asked of VK until the pause ends.
+            val trusted = TrustedWifi.current(appContext)
+            if (trusted == null) withContext(Dispatchers.Main) { TunnelManager.beginConnecting() }
+            val problem = prepareActive(appContext, offline = trusted != null)
             if (!isActive) return@launch
             if (problem != null) {
                 withContext(Dispatchers.Main) {
@@ -73,7 +88,12 @@ object TunnelActions {
                 return@launch
             }
             withContext(Dispatchers.Main) {
-                activity.prepareVpnThen { TunnelControl.startPrepared(appContext) }
+                activity.prepareVpnThen {
+                    // Shown paused at once; the service confirms it (or, off that network by
+                    // then, connects after all).
+                    if (trusted != null) TunnelManager.trustedPause.value = trusted
+                    TunnelControl.startPrepared(appContext, preparedOffline = trusted != null)
+                }
             }
             val profileId = SettingsStore(appContext).currentProfileId.first()
             refreshSubscription(appContext, profileId)

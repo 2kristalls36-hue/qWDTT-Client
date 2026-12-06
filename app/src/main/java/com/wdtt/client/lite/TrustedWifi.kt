@@ -10,6 +10,7 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.first
 
 /**
  * Trusted Wi‑Fi networks: while the device is on one of them the connection is paused
@@ -78,6 +79,19 @@ object TrustedWifi {
         enabled && trusted.isNotEmpty() && (paused || tunnelActive) &&
             wifi.connected && wifi.problem == null && !wifi.ssidKnown &&
             sinceWifiEventMs < SSID_WAIT_MS
+
+    /**
+     * The trusted network the device is on now, or null (feature off, another network, name
+     * not known yet). Read at once, without waiting for the name: for a start from the app,
+     * which then goes straight to the pause instead of showing «Подключение» first.
+     */
+    suspend fun current(context: Context): String? {
+        val lite = LiteSettings(context)
+        val ssids = lite.trustedSsids.first()
+        if (!lite.trustedWifi.first() || ssids.isEmpty()) return null
+        val wifi = read(context, requireBackground = false)
+        return wifi.ssid.takeIf { wifi.ssidKnown && isTrusted(it, ssids) }
+    }
 
     /** Case-insensitive: some firmware changes the case of the name between APIs. */
     fun isTrusted(ssid: String, trusted: Set<String>): Boolean =

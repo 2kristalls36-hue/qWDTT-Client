@@ -80,6 +80,10 @@ class TunnelService : Service() {
     private var trustedSettingsJob: Job? = null
     private var trustedEvalJob: Job? = null
     private var startGateJob: Job? = null
+    // The pause is in effect here (the app may show it a moment earlier, see TunnelActions.connect).
+    private var pauseApplied = false
+    // Preparing a start the app left to the service (after a pause on a trusted network).
+    private var prepareJob: Job? = null
     private var lastWifiEventMs = 0L
     private var recoveringFromNetworkLoss = false
     private var lastVpnReconnectAttemptMs = 0L
@@ -189,7 +193,8 @@ class TunnelService : Service() {
                         launch(Dispatchers.Main) {
                             startTunnel(
                                 params,
-                                forceStart = intent.action == "START_FORCED" || intent.action == "START_SAVED"
+                                forceStart = intent.action == "START_FORCED" || intent.action == "START_SAVED",
+                                preparedOffline = intent.getBooleanExtra(TunnelControl.EXTRA_PREPARED_OFFLINE, false),
                             )
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -280,13 +285,46 @@ class TunnelService : Service() {
      * Every start passes here: on a trusted Wi‑Fi network the connection is paused
      * right away instead of being brought up.
      */
-    private fun startTunnel(params: TunnelParams, forceStart: Boolean = false) {
+    private fun startTunnel(params: TunnelParams, forceStart: Boolean = false, preparedOffline: Boolean = false) {
         watchTrustedWifi()
         startGateJob?.cancel()
         startGateJob = TunnelManager.scope.launch {
             val trusted = trustedSsidNow()
             launch(Dispatchers.Main) {
-                if (trusted != null) enterTrustedPause(trusted) else launchTunnel(params, forceStart)
+                when {
+                    trusted != null -> enterTrustedPause(trusted)
+                    // The app expected the pause and asked VK nothing: that is done first.
+                    preparedOffline -> prepareThenStart()
+                    else -> launchTunnel(params, forceStart)
+                }
+            }
+        }
+    }
+
+    /**
+     * A start whose preparation was left to the service: after a pause on a trusted network,
+     * or when the network changed between the tap and the start. «Подключение» from here on;
+     * the account's calls and the call link are asked of VK now, then the tunnel starts.
+     */
+    private fun prepareThenStart() {
+        if (prepareJob?.isActive == true) return
+        startGateJob?.cancel()
+        pauseApplied = false
+        TunnelManager.trustedPause.value = null
+        TunnelManager.beginConnecting()
+        updateNotification("Подключение...")
+        val appContext = applicationContext
+        prepareJob = TunnelManager.scope.launch {
+            val problem = com.wdtt.client.lite.TunnelActions.prepareActive(appContext)
+            launch(Dispatchers.Main) {
+                if (problem != null) {
+                    val text = com.wdtt.client.lite.TunnelActions.problemText(problem)
+                    com.wdtt.client.lite.RawLog.add("[СЕТЬ] Подключение не начато: $text")
+                    stopTunnel(force = true)
+                    TunnelManager.stopNotice.value = text
+                    return@launch
+                }
+                onStartCommand(Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }, 0, 0)
             }
         }
     }
@@ -337,6 +375,7 @@ class TunnelService : Service() {
     private fun stopTunnel(force: Boolean = false) {
         updateJob?.cancel()
         unwatchTrustedWifi()
+        pauseApplied = false
         TunnelManager.trustedPause.value = null
 
         // Уничтожаем текущий WebView (если капча решается) и чистим контекст
@@ -423,6 +462,7 @@ class TunnelService : Service() {
 
     private fun unwatchTrustedWifi() {
         startGateJob?.cancel()
+        prepareJob?.cancel()
         trustedEvalJob?.cancel()
         trustedSettingsJob?.cancel()
         trustedSettingsJob = null
@@ -462,7 +502,9 @@ class TunnelService : Service() {
 
     /** Tunnel and VPN down, the service stays with its notification and waits. */
     private fun enterTrustedPause(ssid: String) {
-        if (TunnelManager.trustedPause.value != null) return
+        if (pauseApplied) return
+        pauseApplied = true
+        prepareJob?.cancel()
         com.wdtt.client.lite.RawLog.add("[СЕТЬ] Доверенная сеть Wi‑Fi «$ssid»: подключение приостановлено")
         updateJob?.cancel()
         networkRecoveryJob?.cancel()
@@ -483,9 +525,8 @@ class TunnelService : Service() {
             stopTunnel(force = true)
             return
         }
-        TunnelManager.trustedPause.value = null
-        TunnelManager.beginConnecting()
-        onStartCommand(Intent(applicationContext, TunnelService::class.java).apply { action = "START_SAVED" }, 0, 0)
+        // The account's calls may have ended during the pause, or were never asked for.
+        prepareThenStart()
     }
 
     private fun pausedText(ssid: String) = "Пауза: доверенная сеть «$ssid»."

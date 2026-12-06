@@ -44,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -92,8 +95,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Under the connect button before connecting, when the mobile network has whitelists. */
-internal const val WHITELISTS_NOTICE = "В мобильной сети обнаружены белые списки."
+/** Above the connect button before connecting, when the mobile network has whitelists. */
+internal const val WHITELISTS_NOTICE = "Белые списки в мобильной сети"
 
 internal object ToneColors {
     val Warn = Color(0xFFF59E0B)
@@ -255,19 +258,15 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 ?: trustedPause?.let { "Пауза: доверенная сеть «$it»." }
                 ?: VK_WAIT_NOTICE.takeIf { vkWait && state == TunnelUiState.Connecting },
         )
-        // Before connecting, on a mobile network: whitelists found there.
+        // Before connecting, on a mobile network: whitelists found there. Over the gap between
+        // the header and the button's ring: nothing else moves when it comes or goes.
         androidx.compose.animation.AnimatedVisibility(
             visible = whitelisted && state == TunnelUiState.Off,
-            enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandVertically(),
-            exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.shrinkVertically(),
+            modifier = Modifier.layoutId(HomeSlot.Notice),
+            enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.92f),
+            exit = androidx.compose.animation.fadeOut(tween(160)),
         ) {
-            Text(
-                WHITELISTS_NOTICE,
-                style = MaterialTheme.typography.bodySmall,
-                color = ToneColors.Warn,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            WhitelistsPill()
         }
         StatsRow(
             visible = state == TunnelUiState.On,
@@ -397,6 +396,30 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         if (value != null) {
             Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
         }
+    }
+}
+
+/** Tags for [HomeColumn] children that are not always there. */
+private enum class HomeSlot { Notice }
+
+/** Whitelists found on the mobile network: a quiet amber pill, a fact rather than an error. */
+@Composable
+private fun WhitelistsPill() {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
+            .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape)
+            .padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, contentDescription = null,
+            tint = ToneColors.Warn, modifier = Modifier.size(16.dp),
+        )
+        Text(WHITELISTS_NOTICE, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
     }
 }
 
@@ -651,7 +674,9 @@ private const val ButtonMinScale = 0.75f
  * smaller, as much as it takes for the power card to fit above the tab bar (down to
  * [ButtonMinScale]; beyond that the screen scrolls). The status line takes the place of one
  * line: a longer one (a notice, a failed stage) runs over the place of the statistics, which
- * are hidden then, so the card does not move and the button does not change its size.
+ * are hidden then, so the card does not move and the button does not change its size. A child
+ * tagged [HomeSlot.Notice] (whitelists, before connecting) takes no place: it is laid over the
+ * gap between the header and the button's ring, above both.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
  */
@@ -661,7 +686,12 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
     val line = MaterialTheme.typography.bodySmall.lineHeight
     androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-        val (header, button, status, stats, card) = measurables.map { it.measure(loose) }
+        // The notice comes and goes; the five others are always there, in this order.
+        val noticeAt = measurables.firstOrNull { it.layoutId == HomeSlot.Notice }
+        val fixed = measurables.filter { it !== noticeAt }
+        check(fixed.size == 5) { "HomeColumn: ${fixed.size} children, 5 expected" }
+        val (header, button, status, stats, card) = fixed.map { it.measure(loose) }
+        val notice = noticeAt?.measure(loose)
         val gap = 24.dp.roundToPx()
         val small = 14.dp.roundToPx()
         val oneLine = with(density) { line.toPx() }
@@ -683,12 +713,17 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
                 scaleX = scale
                 scaleY = scale
             }
+            // Between the header and the ring (the button scaled down brings it closer);
+            // placed after the button, so drawn over its glow.
+            val headerEnd = header.height
+            val ringTop = y + (ConnectButtonRingTop.toPx() * scale).roundToInt()
             y += buttonPlace + small
             status.place(status.centre(), y)
             y += statusPlace + small
             stats.place(stats.centre(), y)
             y += stats.height + gap
             card.place(card.centre(), y)
+            notice?.let { it.place(it.centre(), headerEnd + (ringTop - headerEnd - it.height) / 2) }
         }
     }
 }

@@ -944,6 +944,8 @@ object VkAuthWebViewManager {
         val cm = CookieManager.getInstance()
         cm.removeAllCookies(null)
         cm.flush()
+        // The VK API token belongs to the session dropped here.
+        VkCallLiveness.forgetToken()
     }
 
     fun authLoadHeaders(): Map<String, String> = mapOf(

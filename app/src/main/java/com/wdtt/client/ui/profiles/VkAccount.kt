@@ -8,6 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.wdtt.client.vkauth.VkSession
 
 /** Whether a VK account is signed in; re-read when the screen resumes (after the login page). */
@@ -25,6 +30,49 @@ fun rememberVkSignedIn(): MutableState<Boolean> {
     return state
 }
 
+/**
+ * The signed-in VK account: initials on the neon of the app icon, the first and last
+ * name, the ID below. The user sees which account the calls are made in.
+ */
+@Composable
+fun VkAccountRow(profile: com.wdtt.client.VkAccountProfile.Profile, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    androidx.compose.foundation.layout.Row(
+        modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier
+                .size(40.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(com.wdtt.client.ui.theme.Brand.IconNeon)),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            androidx.compose.material3.Text(
+                profile.initials.ifBlank { "VK" },
+                style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = androidx.compose.ui.graphics.Color.White,
+            )
+        }
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f)) {
+            if (profile.name.isNotBlank()) {
+                androidx.compose.material3.Text(
+                    profile.name,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            androidx.compose.material3.Text(
+                VkAccountText.profileId(profile.id),
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 /** Formal texts of the VK account features. */
 object VkAccountText {
     const val SIGNED_IN = "Вход в аккаунт VK выполнен.\nПриложение подключается через звонки этого аккаунта."
@@ -40,6 +88,9 @@ object VkAccountText {
         com.wdtt.client.lite.ConnectMethod.Account -> if (signedIn) SIGNED_IN else SIGNED_OUT
         com.wdtt.client.lite.ConnectMethod.CallLink -> if (signedIn) SIGNED_IN_LINK else SIGNED_OUT_LINK
     }
+
+    const val PROFILE_LOADING = "Определение аккаунта…"
+    fun profileId(id: Long) = "ID $id"
 
     const val METHOD_TITLE = "Способ подключения"
     const val ACCOUNT_TITLE = "Аккаунт VK"

@@ -59,6 +59,9 @@ class LiteSettings(context: Context) {
             ConnectMethod.fromKey(p[CONNECT_METHOD])
                 ?: if (p[CALL_LINK_MODE] == true) ConnectMethod.CallLink else ConnectMethod.Default
         private val ACCOUNT_CALLS = androidx.datastore.preferences.core.stringPreferencesKey("vk_account_calls")
+        private val VK_PROFILE_ID = longPreferencesKey("vk_profile_id")
+        private val VK_PROFILE_FIRST = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_first_name")
+        private val VK_PROFILE_LAST = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_last_name")
         private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
         internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
             if (p[BETA_DEFAULTS_SETTLED] == true) return
@@ -143,6 +146,22 @@ class LiteSettings(context: Context) {
     suspend fun accountCalls(): List<String> =
         store.data.first()[ACCOUNT_CALLS].orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
     suspend fun saveAccountCalls(calls: List<String>) = store.edit { it[ACCOUNT_CALLS] = calls.joinToString(",") }
+
+    /** The signed-in VK account, as last asked (see VkAccountProfile); null — not known. */
+    val vkProfile: Flow<com.wdtt.client.VkAccountProfile.Profile?> = store.data.map { p ->
+        p[VK_PROFILE_ID]?.takeIf { it > 0 }?.let {
+            com.wdtt.client.VkAccountProfile.Profile(it, p[VK_PROFILE_FIRST].orEmpty(), p[VK_PROFILE_LAST].orEmpty())
+        }
+    }
+    suspend fun saveVkProfile(profile: com.wdtt.client.VkAccountProfile.Profile?) = store.edit {
+        if (profile == null) {
+            it.remove(VK_PROFILE_ID); it.remove(VK_PROFILE_FIRST); it.remove(VK_PROFILE_LAST)
+        } else {
+            it[VK_PROFILE_ID] = profile.id
+            it[VK_PROFILE_FIRST] = profile.firstName
+            it[VK_PROFILE_LAST] = profile.lastName
+        }
+    }
 
     /** A notification once per new version; on by default. */
     val updateNotices: Flow<Boolean> = store.data.map { it[UPDATE_NOTICES] ?: true }

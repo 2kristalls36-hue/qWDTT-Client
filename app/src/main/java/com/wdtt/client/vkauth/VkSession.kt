@@ -57,6 +57,8 @@ object VkSession {
      */
     suspend fun clear() {
         cachedDisplayName = null
+        // The VK API token belongs to the account signed out of.
+        com.wdtt.client.VkCallLiveness.forgetToken()
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
                 val cm = CookieManager.getInstance()

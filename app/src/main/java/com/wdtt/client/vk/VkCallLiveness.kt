@@ -52,6 +52,16 @@ object VkCallLiveness {
             .build()
     }
 
+    /**
+     * Забыть токен: после выхода из аккаунта он принадлежит старому аккаунту, и звонки
+     * нового создавались бы в старом, пока токен не истечёт.
+     */
+    fun forgetToken() {
+        cachedToken = null
+        cachedTokenAt = 0L
+        tokenFailedAt = 0L
+    }
+
     /** Токен VK API без окон; null — не вышло (тогда остаётся старый путь). */
     internal suspend fun token(context: Context): String? = withContext(Dispatchers.IO) { cachedOrFreshToken(context) }
 

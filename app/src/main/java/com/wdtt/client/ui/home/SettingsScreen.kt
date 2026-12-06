@@ -130,6 +130,24 @@ fun SettingsScreen() {
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                        // Which account: asked each time the screen opens signed in, forgotten
+                        // with the session.
+                        val vkProfile by lite.vkProfile.collectAsStateWithLifecycle(null)
+                        var vkProfileAsking by remember { mutableStateOf(false) }
+                        LaunchedEffect(vkSignedIn) {
+                            if (!vkSignedIn) { lite.saveVkProfile(null); return@LaunchedEffect }
+                            vkProfileAsking = true
+                            com.wdtt.client.VkAccountProfile.fetch(context)?.let { lite.saveVkProfile(it) }
+                            vkProfileAsking = false
+                        }
+                        if (vkSignedIn) {
+                            val shown = vkProfile
+                            if (shown != null) {
+                                com.wdtt.client.ui.profiles.VkAccountRow(shown, Modifier.padding(vertical = 2.dp))
+                            } else if (vkProfileAsking) {
+                                Hint(com.wdtt.client.ui.profiles.VkAccountText.PROFILE_LOADING)
+                            }
+                        }
                         Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, method))
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
@@ -244,8 +262,9 @@ fun SettingsScreen() {
                             confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Выйти", destructive = true, onClick = {
                                 scope.launch {
                                     com.wdtt.client.vkauth.VkSession.clear()
-                                    // The calls belong to the account signed out of.
+                                    // The calls and the name belong to the account signed out of.
                                     lite.saveAccountCalls(emptyList())
+                                    lite.saveVkProfile(null)
                                     vkSignedIn = false
                                     vkNote = null
                                     confirmSignOut = false

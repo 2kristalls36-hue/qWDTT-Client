@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The way of connecting: VK Teams by default, kept from before 1.5, and what it sets up. */
+/** The way of connecting: VK Teams by default, kept from before 1.4, and what it sets up. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ConnectMethodTest {
@@ -28,11 +28,11 @@ class ConnectMethodTest {
 
     @After fun reset() { runBlocking { lite.saveConnectMethod(ConnectMethod.Default) } }
 
-    @Test fun anInstallFromBefore15KeepsTheCallLinkAndMovesTheAccountToTeams() {
+    @Test fun anInstallFromBefore14KeepsTheCallLinkAndMovesTheAccountToTeams() {
         assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf()))
         assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to false)))
         assertEquals(ConnectMethod.CallLink, LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to true)))
-        // A method chosen in 1.5 wins over the old switch.
+        // A method chosen in 1.4 wins over the old switch.
         assertEquals(
             ConnectMethod.Account,
             LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to true, methodKey to "account")),

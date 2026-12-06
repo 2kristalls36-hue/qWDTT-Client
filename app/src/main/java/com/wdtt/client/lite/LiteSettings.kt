@@ -46,12 +46,12 @@ class LiteSettings(context: Context) {
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
         private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
-        /** Until 1.5: «Подключение по ссылке на звонок» on or off (read for the method below). */
+        /** Until 1.4: «Подключение по ссылке на звонок» on or off (read for the method below). */
         private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
         private val CONNECT_METHOD = androidx.datastore.preferences.core.stringPreferencesKey("connect_method")
 
         /**
-         * The way of connecting: the one chosen, or for an install from before 1.5 the one
+         * The way of connecting: the one chosen, or for an install from before 1.4 the one
          * it had — the call link stays, the VK account becomes VK Teams (the account is then
          * used when VK Teams gives no access).
          */

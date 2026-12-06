@@ -28,9 +28,14 @@ class AppSmokeTest {
         compose.onNodeWithText("Подключиться").assertExists()
         // Connect without a VK call link: must explain, not crash.
         compose.onNodeWithText("Подключиться").performClick()
-        // The check runs on a background thread and posts back to the main thread.
-        Thread.sleep(1500)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        // The check runs on a background thread and posts back to the main thread (more than
+        // once): wait for its answer, not for a fixed time.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() != "Профиль не выбран." && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+        org.junit.Assert.assertEquals("Профиль не выбран.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         step(2000)
         // No profile: the connect button leads to the profiles tab.
         compose.onNodeWithText("Профилей нет").assertExists()

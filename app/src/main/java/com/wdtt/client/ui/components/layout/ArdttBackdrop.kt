@@ -192,8 +192,19 @@ fun ArdttBackdrop(
             dotShift.animateTo(androidx.compose.ui.geometry.Offset(-t.x * DOT_LEAN_DP, t.y * DOT_LEAN_DP), spec)
         }
     }
-    Box(modifier.fillMaxSize().background(rememberBackdropBrush())) {
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+    // The page colour with its glows, and the dots, are each kept in a layer of their own
+    // and drawn again only when they change (a few times a second, see time above): a
+    // frame in between, while a list scrolls over them, only puts the two layers on the
+    // screen instead of painting the whole wallpaper again. The glows are kept with the page
+    // colour under them, so their faint colours lose nothing in the layer.
+    val brush = rememberBackdropBrush()
+    Box(modifier.fillMaxSize()) {
+        androidx.compose.foundation.Canvas(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .background(brush),
+        ) {
             val k = bright.value.coerceIn(0f, 1f)
             val w = size.width
             val h = size.height
@@ -222,6 +233,8 @@ fun ArdttBackdrop(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {
+                    // Moving the layer does not draw the dots again.
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                     val d = dotShift.value
                     translationX = d.x * density
                     translationY = d.y * density

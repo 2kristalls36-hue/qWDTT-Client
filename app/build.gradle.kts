@@ -29,11 +29,14 @@ android {
         versionCode = buildMinute
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
-        versionName = "1.4.1"
+        versionName = "1.4.2"
         // -Pbeta=true: a test build, «1.4.0b». The in-app update check takes it for older
         // than the release 1.4.0 and offers the release over it. Whether one APK installs
         // over another is decided by versionCode above, not by this name.
-        if (providers.gradleProperty("beta").orNull.toBoolean()) versionName = versionName + "b"
+        val beta = providers.gradleProperty("beta").orNull.toBoolean()
+        if (beta) versionName = versionName + "b"
+        // Test builds also write to the journal how smooth each scroll of the long lists was.
+        buildConfigField("boolean", "BETA", beta.toString())
 
         // -PlogcatMirror=true: test builds copy the journal to logcat (tag qWDTT),
         // so a phone on USB can be checked with adb. Off in published builds.

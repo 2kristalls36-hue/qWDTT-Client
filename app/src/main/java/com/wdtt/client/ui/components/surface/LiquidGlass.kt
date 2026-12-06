@@ -127,11 +127,18 @@ fun LiquidGlassPanel(
     content: @Composable BoxScope.() -> Unit,
 ) {
     var position by remember { mutableStateOf(Offset.Zero) }
+    // Where the backdrop lies under the panel. Read through this, the glass is drawn again
+    // only when that changes: a panel that scrolls together with its backdrop (the switch
+    // in a list row) is not redrawn in every frame of the scroll, though both positions move.
+    val offset by remember(backdrop) { androidx.compose.runtime.derivedStateOf { position - backdrop.origin } }
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.toPx() }
     // Read only while drawing the layer: a step redraws the glass without recomposing it.
     val time by rememberGlassTime()
-    val shader = remember { if (LiquidGlass.refracts) GlassShader.create() else null }
+    // One compiled lens for every panel: each sets its own values just before making its
+    // effect (the effect keeps a copy). Compiling one per panel took a moment on the main
+    // thread for every row with a switch scrolled into view, and for the header plate.
+    val shader = if (LiquidGlass.refracts) GlassShader.shared else null
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
     Box(modifier.onGloballyPositioned { position = it.positionInRoot() }) {
@@ -167,7 +174,6 @@ fun LiquidGlassPanel(
                 }
                 .drawBehind {
                     if (underlay != null) drawRect(underlay)
-                    val offset = position - backdrop.origin
                     if (shader == null) {
                         // Without the lens a glass still magnifies a little (the droplet as
                         // much as it asks for).
@@ -379,7 +385,8 @@ private object GlassShader {
         }
     """
 
-    fun create() = RuntimeShader(SRC)
+    /** Compiled once, on first use (the first glass drawn: the tab bar). */
+    val shared: RuntimeShader by lazy { RuntimeShader(SRC) }
 
     fun effect(
         shader: RuntimeShader,

@@ -89,6 +89,7 @@ fun SettingsScreen() {
         if (last >= 0) listState.animateScrollToItem(last)
         com.wdtt.client.MainActivity.pendingUpdates.value = false
     }
+    com.wdtt.client.ui.motion.FrameMeter(listState, "Настройки")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Настройки",
         scrolled = listState.canScrollBackward,

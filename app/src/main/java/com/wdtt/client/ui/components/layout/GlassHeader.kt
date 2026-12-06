@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -131,12 +132,24 @@ private fun BoxScope.HeaderPlate(backdrop: GlassBackdrop?, alpha: Float) {
     }
 }
 
-/** Fades what is drawn out towards the top: hidden by [strength] above [from], whole below [to]. */
+/**
+ * Fades what is drawn out towards the top: hidden by [strength] above [from], whole below [to].
+ * Only the strip above [to] goes through a layer of its own; the rest of the page is drawn
+ * as is. (The whole page in a layer meant painting it twice in every frame of a scroll.)
+ */
 private fun Modifier.fadeTop(from: Float, to: Float, strength: Float): Modifier = this
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
-        drawContent()
-        if (to <= 0f) return@drawWithContent
+        val edge = to.coerceAtMost(size.height)
+        if (edge <= 0f) {
+            drawContent()
+            return@drawWithContent
+        }
+        clipRect(top = edge) { this@drawWithContent.drawContent() }
+        drawContext.canvas.saveLayer(
+            androidx.compose.ui.geometry.Rect(0f, 0f, size.width, edge),
+            androidx.compose.ui.graphics.Paint(),
+        )
+        clipRect(bottom = edge) { this@drawWithContent.drawContent() }
         val faint = androidx.compose.ui.graphics.Color.Black.copy(alpha = 1f - strength)
         val whole = androidx.compose.ui.graphics.Color.Black
         drawRect(
@@ -147,9 +160,10 @@ private fun Modifier.fadeTop(from: Float, to: Float, strength: Float): Modifier 
                 startY = 0f,
                 endY = to,
             ),
-            size = androidx.compose.ui.geometry.Size(size.width, to),
+            size = androidx.compose.ui.geometry.Size(size.width, edge),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
+        drawContext.canvas.restore()
     }
 
 /** Takes every touch that lands here, so nothing drawn beneath gets it. */

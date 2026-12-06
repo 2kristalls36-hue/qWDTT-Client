@@ -124,7 +124,7 @@ class SettingsStore(context: Context) {
         private val GO_DNS_PRESET = stringPreferencesKey("go_dns_preset") // yandex/cloudflare/google/custom
         private val GO_DNS_CUSTOM = stringPreferencesKey("go_dns_custom")
         private val GO_DNS_DOH_CUSTOM = stringPreferencesKey("go_dns_doh_custom")
-        private val OBFS_MODE = stringPreferencesKey("obfs_mode") // "audio" or "video"
+        private val OBFS_MODE = stringPreferencesKey("obfs_mode") // "unified" (по умолчанию), "audio" или "video"
         private val INTERFACE_ROLE = stringPreferencesKey("interface_role") // "user" or "admin"
         
         // ═══ VPN Exclusions Mode ═══
@@ -211,8 +211,19 @@ class SettingsStore(context: Context) {
             return input.filter { it.isLetterOrDigit() || it in ".:-[],; " }.take(512)
         }
 
+        /**
+         * Маскировка трафика. По умолчанию «unified» (qWDTT 1.5.1): голос и видео —
+         * мелкие пакеты идут как аудио (OPUS), крупные отдельным видеопотоком (H.264).
+         * Начинается как аудио и делится на два потока, только если сервер объявил
+         * поддержку; со старым сервером остаётся аудио. «audio» и «video» — только если
+         * сохранены явно (в интерфейсе выбора нет).
+         */
         fun normalizeObfsMode(mode: String?): String {
-            return if (mode.equals("video", ignoreCase = true)) "video" else "audio"
+            return when {
+                mode.equals("video", ignoreCase = true) -> "video"
+                mode.equals("audio", ignoreCase = true) -> "audio"
+                else -> "unified"
+            }
         }
 
         fun normalizeConnectionMode(mode: String?): String {
@@ -228,7 +239,11 @@ class SettingsStore(context: Context) {
         fun socksListenAddress(port: Int): String = "127.0.0.1:${normalizeSocksPort(port)}"
 
         fun obfsModeDisplay(mode: String): String {
-            return if (normalizeObfsMode(mode) == "video") "Видеозвонок (H.264)" else "Аудиозвонок (OPUS)"
+            return when (normalizeObfsMode(mode)) {
+                "video" -> "Видеозвонок (H.264)"
+                "audio" -> "Аудиозвонок (OPUS)"
+                else -> "Голос + видео (OPUS + H.264)"
+            }
         }
 
         /** DNS для Go-резолвера (login.vk.ru, api.vk.me). */

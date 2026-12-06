@@ -64,7 +64,7 @@ class ScreenKeptTest {
         settle()
         compose.onAllNodesWithText(chosen.title).fetchSemanticsNodes().let { assert(it.isNotEmpty()) { "level not shown" } }
         // The settings are already there while the main screen is shown.
-        assert(compose.onAllNodesWithText("Предупреждать об окончании").fetchSemanticsNodes().isNotEmpty()) {
+        assert(compose.onAllNodesWithText(com.wdtt.client.ui.profiles.VkAccountText.METHOD_TITLE.uppercase()).fetchSemanticsNodes().isNotEmpty()) {
             "the settings are not kept beside the main screen"
         }
 

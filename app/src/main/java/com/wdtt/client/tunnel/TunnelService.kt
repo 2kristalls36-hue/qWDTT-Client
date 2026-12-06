@@ -2,7 +2,6 @@ package com.wdtt.client
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -18,7 +17,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,7 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private const val TUNNEL_NOTIFICATION_CHANNEL_ID = NotificationHelper.TUNNEL_CHANNEL_ID
 private const val TUNNEL_NOTIFICATION_ID = 1
 
 class TunnelService : Service() {
@@ -53,6 +50,12 @@ class TunnelService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var updateJob: Job? = null
     private var lastNotificationText: String? = null
+    // «Уведомление о подключении» in the settings; read once at the start, then followed.
+    @Volatile private var notificationShown = true
+    private var notificationSettingJob: Job? = null
+    // What the foreground notification holds now: its text and whether it was the shown kind.
+    private var postedText: String? = null
+    private var postedShown: Boolean? = null
     
     // Network Monitoring
     private var connectivityManager: ConnectivityManager? = null
@@ -93,6 +96,7 @@ class TunnelService : Service() {
         super.onCreate()
         NotificationHelper.ensureTunnelChannel(this)
         createNotificationChannel()
+        followNotificationSetting()
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
@@ -108,8 +112,7 @@ class TunnelService : Service() {
 
         when (intent.action) {
             "START", "START_FORCED", "START_SAVED" -> {
-                val notification = createNotification("Запуск...")
-                startPersistentForeground(notification)
+                postNotification("Запуск...")
 
                 val appContext = applicationContext
                 TunnelManager.scope.launch {
@@ -212,8 +215,7 @@ class TunnelService : Service() {
     }
 
     private fun restoreTunnel() {
-        val notification = createNotification("Восстановление соединения...")
-        startPersistentForeground(notification)
+        postNotification("Восстановление соединения...")
         
         val appContext = applicationContext
         TunnelManager.scope.launch {
@@ -385,6 +387,8 @@ class TunnelService : Service() {
         releaseWakeLock()
         releaseWifiLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        postedText = null
+        postedShown = null
         getSystemService(NotificationManager::class.java).cancel(TUNNEL_NOTIFICATION_ID)
         TunnelWidgetProvider.updateWidgetState(applicationContext, false, "Нажмите для подключения")
         QuickToggleTileService.requestTileUpdate(applicationContext)
@@ -1080,39 +1084,37 @@ class TunnelService : Service() {
         NotificationHelper.ensureTunnelChannel(this)
     }
 
-    private fun createNotification(text: String, actionName: String = "STOP", actionTitle: String = "Отключить"): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        
-        val stopIntent = PendingIntent.getService(
-            this, if (actionName == "STOP") 1 else 2,
-            Intent(this, TunnelService::class.java).apply { action = actionName },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+    private fun createNotification(text: String, actionName: String = "STOP", actionTitle: String = "Отключить"): Notification =
+        TunnelNotification.build(this, text, notificationShown, actionName, actionTitle)
 
-        return NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("qWDTT")
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_stat_connected)
-            .setOngoing(true)
-            .setLocalOnly(true)
-            .setContentIntent(openIntent)
-            .addAction(R.drawable.ic_stop, actionTitle, stopIntent)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
-            // ВАЖНО: Делаем уведомление публичным (видимым на локскрине)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            // Категория SERVICE помогает системе понять важность
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setShowWhen(true)
-            .setUsesChronometer(false)
-            .setWhen(System.currentTimeMillis())
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+    /** Puts [text] into the foreground notification (or the silent entry, when it is hidden). */
+    private fun postNotification(text: String) {
+        val shown = notificationShown
+        startPersistentForeground(createNotification(text))
+        postedText = text
+        postedShown = shown
+    }
+
+    /**
+     * The setting is read before the first notification, so a hidden one never flashes up
+     * shown; a change while connected replaces the notification at once.
+     */
+    private fun followNotificationSetting() {
+        val lite = com.wdtt.client.lite.LiteSettings(applicationContext)
+        notificationShown = runCatching {
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(500) { lite.tunnelNotification.first() } }
+        }.getOrNull() ?: true
+        notificationSettingJob?.cancel()
+        notificationSettingJob = TunnelManager.scope.launch {
+            lite.tunnelNotification.distinctUntilChanged().collect { shown ->
+                if (shown == notificationShown) return@collect
+                notificationShown = shown
+                launch(Dispatchers.Main) {
+                    // Only while the service is in the foreground (connecting, connected, paused).
+                    postedText?.let { postNotification(it) }
+                }
+            }
+        }
     }
 
     private fun startPersistentForeground(notification: Notification) {
@@ -1126,9 +1128,9 @@ class TunnelService : Service() {
     private fun updateNotification(text: String) {
         if (lastNotificationText == text) return
         lastNotificationText = text
-        val notification = createNotification(text)
         // Обновляем через startForeground — так надёжнее на Android 13+ и китайских прошивках.
-        startPersistentForeground(notification)
+        // The silent entry has no text: it is not posted again for a new one, only remembered.
+        if (notificationShown || postedShown != false) postNotification(text) else postedText = text
         TunnelWidgetProvider.updateWidgetState(applicationContext, TunnelManager.running.value, text)
         QuickToggleTileService.requestTileUpdate(applicationContext)
         AppShortcuts.refreshAsync(applicationContext)
@@ -1136,6 +1138,7 @@ class TunnelService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        notificationSettingJob?.cancel()
         unwatchTrustedWifi()
         networkRecoveryJob?.cancel()
         wakeRecoveryJob?.cancel()

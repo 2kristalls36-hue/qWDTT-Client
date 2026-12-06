@@ -34,6 +34,9 @@ import org.robolectric.shadows.ShadowLooper
 class FarTabTransitionTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    /** The name of the first section of the settings: in view whatever comes below it. */
+    private val SETTINGS_TOP = com.wdtt.client.ui.profiles.VkAccountText.METHOD_TITLE.uppercase()
+
     private fun step(ms: Long) { compose.mainClock.advanceTimeBy(ms); ShadowLooper.idleMainLooper() }
 
     private fun start() {
@@ -68,14 +71,14 @@ class FarTabTransitionTest {
         val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
         val homeAtRest = span("Подключиться", description = true)
         // Before the tap the settings are three screens to the right in the strip.
-        val settingsAtRest = span("Предупреждать об окончании").start - 3 * width
+        val settingsAtRest = span(SETTINGS_TOP).start - 3 * width
         compose.tab("Настройки").performClick()
         var both = 0
         repeat(70) { i ->
             step(16)
             if (i % 3 == 0) captureScreenRoboImage("build/outputs/roborazzi/fartab/%02d.png".format(i / 3))
             val home = span("Подключиться", description = true)
-            val settings = span("Предупреждать об окончании")
+            val settings = span(SETTINGS_TOP)
             // The screens in between («Профили», «Обход») never come into view.
             assertTrue("frame $i: «Обход» in view", !onScreen(span("Мимо туннеля"), width))
             assertTrue("frame $i: «Профили» in view", !onScreen(span("Профили"), width))
@@ -87,7 +90,7 @@ class FarTabTransitionTest {
         }
         assertTrue("the two screens were never seen sliding together ($both frames)", both >= 4)
         // Landed: the settings are where they belong, the main screen is out of view.
-        assertEquals(settingsAtRest, span("Предупреждать об окончании").start, width * 0.01f)
+        assertEquals(settingsAtRest, span(SETTINGS_TOP).start, width * 0.01f)
         assertTrue(!onScreen(span("Подключиться", description = true), width))
 
         // And back: the main screen comes in from the left, right beside the settings.
@@ -96,7 +99,7 @@ class FarTabTransitionTest {
         repeat(70) { i ->
             step(16)
             val home = span("Подключиться", description = true)
-            val settings = span("Предупреждать об окончании")
+            val settings = span(SETTINGS_TOP)
             assertTrue("back, frame $i: «Обход» in view", !onScreen(span("Мимо туннеля"), width))
             assertTrue("back, frame $i: «Профили» in view", !onScreen(span("Профили"), width))
             if (onScreen(home, width) && onScreen(settings, width)) {

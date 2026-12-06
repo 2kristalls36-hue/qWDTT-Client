@@ -33,6 +33,7 @@ class LiteSettings(context: Context) {
         private val WARN_ENABLED = booleanPreferencesKey("expiry_warn_enabled")
         private val WARN_DAYS = intPreferencesKey("expiry_warn_days")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
+        private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
@@ -172,6 +173,13 @@ class LiteSettings(context: Context) {
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }
+
+    /**
+     * The connection's notification in the shade (state, «Отключить»). Off: only the silent
+     * entry the system requires while the connection runs (TunnelNotification).
+     */
+    val tunnelNotification: Flow<Boolean> = store.data.map { it[TUNNEL_NOTIFICATION] ?: true }
+    suspend fun saveTunnelNotification(shown: Boolean) = store.edit { it[TUNNEL_NOTIFICATION] = shown }
 
     /** Pause on trusted Wi‑Fi networks, and the networks (names). */
     val trustedWifi: Flow<Boolean> = store.data.map { it[TRUSTED_WIFI] ?: false }

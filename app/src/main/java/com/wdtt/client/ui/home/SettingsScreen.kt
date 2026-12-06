@@ -61,7 +61,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Settings tab: theme, expiry warnings
- * (they apply to every profile), connecting on boot, the connection log and the version.
+ * (they apply to every profile), connecting on boot, the connection's notification, the
+ * connection log and the version.
  */
 @Composable
 fun SettingsScreen() {
@@ -291,6 +292,7 @@ fun SettingsScreen() {
                         if (onBoot) "Приложение подключится к активному профилю после включения устройства."
                         else "Приложение не будет подключаться автоматически."
                     )
+                    TunnelNotificationSetting(lite)
                     TrustedWifiSettings(lite)
                 }
                 }
@@ -448,6 +450,32 @@ fun SettingsScreen() {
 }
 
 /** The switch «Сообщать о новых версиях» and what it means. */
+/** «Уведомление о подключении»: the connection's notification in the shade, or only the silent entry. */
+internal object TunnelNotificationText {
+    const val TITLE = "Уведомление о подключении"
+    const val ON = "Приложение показывает состояние подключения в шторке уведомлений."
+    const val OFF = "Приложение не показывает состояние подключения.\nПока подключение работает, система оставляет беззвучную служебную запись."
+}
+
+@Composable
+private fun TunnelNotificationSetting(lite: LiteSettings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val shown by lite.tunnelNotification.collectAsStateWithLifecycle(true)
+    // Android 13 and newer show nothing without the permission to notify: asked when it is
+    // switched on without it.
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {}
+    SwitchLine(TunnelNotificationText.TITLE, shown) { on ->
+        scope.launch { lite.saveTunnelNotification(on) }
+        if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
+            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
+}
+
 internal object UpdateNoticeText {
     const val ON = "Приложение сообщит о выходе новой версии уведомлением."
     const val OFF = "Приложение не будет сообщать о новых версиях."

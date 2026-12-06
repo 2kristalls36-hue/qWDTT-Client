@@ -205,7 +205,7 @@ class BottomAccessoryLineTest {
     @Test fun docked() = check(floating = false)
 }
 
-/** Before connecting on a mobile network with whitelists, the main screen says so above the button; nothing else moves. */
+/** Before connecting on a mobile network with whitelists, the main screen says so under the button; nothing else moves. */
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
@@ -235,11 +235,11 @@ class WhitelistNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
         val notice = at(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
-        // Above the button, below the profile chip; the button and the power card stay where
+        // Under «Не подключено», above the power card; the button and the card stay where
         // they were.
-        val chip = at("Нет профиля")
-        assertTrue("notice $notice, chip $chip", notice.top >= chip.bottom)
-        assertTrue("notice $notice, button $button", notice.bottom <= button.top)
+        val status = at("Не подключено")
+        assertTrue("notice $notice, status $status", notice.top >= status.bottom)
+        assertTrue("notice $notice, card $card", notice.bottom <= card.top)
         fun same(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
             assertTrue("$a moved to $b", kotlin.math.abs(a.top - b.top) < 1.5f && kotlin.math.abs(a.left - b.left) < 1.5f)
         same(button, at("Подключиться"))

@@ -215,9 +215,61 @@ class WhitelistNoticeTest {
     @org.junit.After fun clean() {
         com.wdtt.client.lite.Whitelists.forget()
         com.wdtt.client.lite.DefaultNetwork.override = null
+        com.wdtt.client.TunnelManager.running.value = false
+        com.wdtt.client.TunnelManager.connectedSinceMs.value = 0L
     }
 
     @Test fun shownOnMobileWithWhitelists() = check("home_whitelists")
+
+    /** Connected: a mark on the corner of the statistics, the words on a tap; nothing moves. */
+    @Test fun markedWhileConnected() {
+        compose.mainClock.autoAdvance = false
+        com.wdtt.client.TunnelManager.connectedSinceMs.value = System.currentTimeMillis() - 125_000L
+        com.wdtt.client.TunnelManager.running.value = true
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(1200)
+        fun at(text: String) = compose.onNode(androidx.compose.ui.test.hasText(text)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mark = androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
+        assertEquals(0, compose.onAllNodes(mark).fetchSemanticsNodes().size)
+        val time = at("Время")
+        val card = at("МОЩНОСТЬ")
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(103)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = true)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = false)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        val shown = compose.onNode(mark).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // On the corner of «Время»; the tiles and the card stay where they were.
+        assertTrue("mark $shown, label $time", shown.center.x < time.left && shown.center.y < time.top)
+        assertTrue("$time moved", kotlin.math.abs(at("Время").top - time.top) < 1.5f && kotlin.math.abs(at("Время").left - time.left) < 1.5f)
+        assertTrue("$card moved", kotlin.math.abs(at("МОЩНОСТЬ").top - card.top) < 1.5f)
+        // No words until tapped.
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        compose.onNode(mark).performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
+        val words = androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
+        val screen = compose.onNode(androidx.compose.ui.test.isRoot() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Подключено")))
+        screen.captureRoboImage("build/outputs/roborazzi/home_whitelists_connected.png")
+        // The words are a popup, a window of its own.
+        val popup = compose.onNode(androidx.compose.ui.test.isRoot() and androidx.compose.ui.test.hasAnyDescendant(words))
+        // Robolectric does not place popup windows: where the words stand is worked out by
+        // the same rule as on a device, from the mark's place in the window.
+        val markAt = compose.onNode(mark).fetchSemanticsNode().boundsInWindow
+        val status = compose.onNode(androidx.compose.ui.test.hasText("Подключено")).fetchSemanticsNode().boundsInWindow
+        val window = screen.fetchSemanticsNode().size
+        val size = popup.fetchSemanticsNode().size
+        val at = com.wdtt.client.ui.home.WhitelistsFromMark.calculatePosition(
+            androidx.compose.ui.unit.IntRect(markAt.left.toInt(), markAt.top.toInt(), markAt.right.toInt(), markAt.bottom.toInt()),
+            window, androidx.compose.ui.unit.LayoutDirection.Ltr, size,
+        )
+        // On the mark, at its height; the status line left in view.
+        assertTrue("words at $at, mark $markAt", at.y < markAt.center.y && at.y + size.height > markAt.center.y)
+        assertTrue("words at $at over the status $status", at.y >= status.bottom - 2f)
+        // Gone again by itself.
+        compose.mainClock.advanceTimeBy(3500)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+    }
 
     @Test @Config(sdk = [35], qualifiers = "w400dp-h900dp-night-xxhdpi")
     fun shownOnMobileWithWhitelistsDark() = check("home_whitelists_dark")

@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,11 +144,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
     val sub by subFlow.collectAsState(null)
     val subView = SubscriptionText.view(sub, warnDays)
-    // Not connected and in view: the server's ping measured directly, and whitelists of a
-    // mobile network looked for.
-    val probing = com.wdtt.client.ui.motion.LocalScreenShown.current && state == TunnelUiState.Off
+    // Not connected and in view: the server's ping measured directly. Whitelists of the
+    // mobile network are looked for both before connecting and while connected.
+    val screenShown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    val probing = screenShown && state == TunnelUiState.Off
     val directPing = com.wdtt.client.lite.rememberServerPing(profile?.peer?.let { com.wdtt.client.PeerAddress.host(it) }, probing)
-    val whitelisted = com.wdtt.client.lite.rememberWhitelists(probing)
+    val whitelisted = com.wdtt.client.lite.rememberWhitelists(screenShown && (state == TunnelUiState.Off || state == TunnelUiState.On))
 
     var sheetOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -278,6 +280,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
             ),
             ping = ping,
+            whitelists = whitelisted && state == TunnelUiState.On,
         )
 
         PowerCard(
@@ -536,7 +539,7 @@ private data class Traffic(val downMb: Double?, val upMb: Double?, val downActiv
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long) {
+private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long, whitelists: Boolean = false) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(visible) {
@@ -549,7 +552,7 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
         val s = ((now - sinceMs) / 1000).coerceAtLeast(0)
         if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
     } else "00:00"
-    Row(
+    Box(
         Modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()
@@ -557,11 +560,95 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
                 this.alpha = alpha
                 translationY = (1f - alpha) * 10.dp.toPx()
             },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StatTile("Время", uptime, null, Modifier.weight(1f))
-        TrafficTile(traffic, arrowColor, Modifier.weight(1f))
-        StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile("Время", uptime, null, Modifier.weight(1f))
+            TrafficTile(traffic, arrowColor, Modifier.weight(1f))
+            StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
+        }
+        // On the corner of the first tile: nothing moves when it comes or goes.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = visible && whitelists,
+            modifier = Modifier.align(Alignment.TopStart).offset(x = (-18).dp, y = (-18).dp),
+            enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
+            exit = androidx.compose.animation.fadeOut(tween(160)),
+        ) {
+            WhitelistsMark()
+        }
+    }
+}
+
+/**
+ * While connected, whitelists of the mobile network: a small mark on the corner of the
+ * statistics. A tap opens it into the words for a few seconds, over the tiles (the status
+ * line stays in view).
+ */
+@Composable
+private fun WhitelistsMark() {
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    var told by remember { mutableStateOf(false) }
+    LaunchedEffect(told) {
+        if (told) {
+            delay(3000)
+            told = false
+        }
+    }
+    val shape = androidx.compose.foundation.shape.CircleShape
+    // A finger-sized place to tap, the mark drawn small in its middle.
+    Box(
+        Modifier
+            .size(40.dp)
+            .semantics {
+                contentDescription = WHITELISTS_NOTICE
+                role = androidx.compose.ui.semantics.Role.Button
+            }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {
+                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                told = !told
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(22.dp)
+                .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
+                .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, contentDescription = null,
+                tint = ToneColors.Warn, modifier = Modifier.size(13.dp),
+            )
+        }
+        if (told) {
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = WhitelistsFromMark,
+                onDismissRequest = { told = false },
+            ) {
+                WhitelistsPill()
+            }
+        }
+    }
+}
+
+/**
+ * The pill where the mark is: the round end of the pill on the mark, at its height, as if
+ * the mark opened into it; kept inside the window.
+ */
+internal object WhitelistsFromMark : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect,
+        windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        popupContentSize: androidx.compose.ui.unit.IntSize,
+    ): androidx.compose.ui.unit.IntOffset {
+        val centre = anchorBounds.center
+        val x = (centre.x - popupContentSize.height / 2).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = (centre.y - popupContentSize.height / 2).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+        return androidx.compose.ui.unit.IntOffset(x, y)
     }
 }
 

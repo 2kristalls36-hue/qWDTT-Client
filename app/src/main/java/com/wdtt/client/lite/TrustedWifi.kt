@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.SupplicantState
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -142,14 +143,19 @@ object TrustedWifi {
                 it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
                     it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             }
-        }.getOrNull() ?: return WifiState(false)
+        }.getOrNull()
+        // Some firmware leaves Wi‑Fi out of the list of networks for a while (with a VPN up,
+        // right after waking); the Wi‑Fi connection itself is then asked of WifiManager.
+        val manager = runCatching { wm?.connectionInfo }.getOrNull()
+        val associated = manager?.supplicantState == SupplicantState.COMPLETED
+        if (wifiCaps == null && !associated) return WifiState(false)
 
         accessProblem(app, requireBackground)?.let { return WifiState(true, problem = it) }
 
         val fromCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { (wifiCaps.transportInfo as? WifiInfo)?.ssid }.getOrNull()
+            runCatching { (wifiCaps?.transportInfo as? WifiInfo)?.ssid }.getOrNull()
         } else null
-        val fromManager = runCatching { wm?.connectionInfo?.ssid }.getOrNull()
+        val fromManager = manager?.ssid
         val ssid = sanitize(
             listOf(fromCaps, fromManager)
                 .firstOrNull { !it.isNullOrBlank() && !it.equals(UNKNOWN_SSID, ignoreCase = true) }

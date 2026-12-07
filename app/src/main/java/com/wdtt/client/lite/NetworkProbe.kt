@@ -142,8 +142,10 @@ object ServerPing {
 
 /**
  * Whitelists of a mobile network: the operator lets through only a list of allowed
- * services. Seen as allowed services answering while others, always up, do not. Only on a
- * mobile network (Wi‑Fi has none); checked again when the network changes.
+ * services. Seen as allowed services answering while others, always up, do not. Wi‑Fi has
+ * none: on Wi‑Fi the mobile network is asked of the system for the check (when mobile data
+ * is on) and checked over it, at most once in [KEEP_WIFI_MS]. Checked again when the
+ * network changes.
  */
 object Whitelists {
     enum class Verdict { None, Detected, NoInternet }
@@ -155,6 +157,10 @@ object Whitelists {
 
     private const val TIMEOUT_MS = 4000
     private const val KEEP_MS = 3 * 60_000L
+    /** On Wi‑Fi the mobile network is brought up for the check: less often. */
+    internal const val KEEP_WIFI_MS = 10 * 60_000L
+    /** How long the system is given to bring the mobile network up. */
+    private const val CELLULAR_WAIT_MS = 10_000
 
     private val state = MutableStateFlow(false)
     /** Whitelists found on the current mobile network. */
@@ -162,6 +168,14 @@ object Whitelists {
     private val lock = Mutex()
     private var checkedFor: Network? = null
     private var checkedAt = 0L
+    private var lastLogged: String? = null
+
+    /**
+     * The mobile network for [use] while the device is on Wi‑Fi: asked of the system and let
+     * go right after; null when there is none (mobile data off, no SIM). Replaced in tests.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal var overCellular: suspend (Context, suspend (Network) -> Verdict) -> Verdict? = { context, use -> withCellular(context, use) }
 
     /** Allowed answer and none of the outside ones: whitelists. */
     internal fun verdict(allowed: List<Boolean>, outside: List<Boolean>): Verdict = when {
@@ -170,10 +184,14 @@ object Whitelists {
         else -> Verdict.None
     }
 
-    /** Checks the network now, unless it was checked a moment ago; not on Wi‑Fi. */
-    suspend fun check(info: DefaultNetwork.Info = DefaultNetwork.info.value) {
-        if (!info.cellular || info.network == null) {
+    /** Checks the mobile network now, unless it was checked a moment ago. */
+    suspend fun check(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value) {
+        if (info.network == null) {
             state.value = false
+            return
+        }
+        if (!info.cellular) {
+            checkOverWifi(context, info)
             return
         }
         lock.withLock {
@@ -187,8 +205,63 @@ object Whitelists {
                 state.value = v == Verdict.Detected
                 checkedFor = info.network
                 checkedAt = now
-                RawLog.add("[СЕТЬ] мобильная сеть: ${when (v) { Verdict.Detected -> "белые списки"; Verdict.None -> "без ограничений"; Verdict.NoInternet -> "нет доступа в интернет" }}")
+                log("[СЕТЬ] мобильная сеть: ${said(v)}")
             }
+        }
+    }
+
+    private suspend fun checkOverWifi(context: Context, info: DefaultNetwork.Info) = lock.withLock {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (checkedAt != 0L && now - checkedAt < KEEP_WIFI_MS) return@withLock
+        // Also when the mobile network is not there: not asked again at once.
+        checkedAt = now
+        var over: Network? = null
+        val v = runCatching {
+            overCellular(context) { network ->
+                over = network
+                withContext(Dispatchers.IO) {
+                    verdict(ALLOWED.map { reaches(it, network) }, OUTSIDE.map { reaches(it, network) })
+                }
+            }
+        }.getOrNull()
+        // Still on Wi‑Fi (the device may have moved to the mobile network meanwhile).
+        if (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null) {
+            state.value = v == Verdict.Detected
+            checkedFor = over
+            log("[СЕТЬ] мобильная сеть (проверка при Wi‑Fi): ${v?.let(::said) ?: "недоступна"}")
+        }
+    }
+
+    private fun said(v: Verdict) = when (v) {
+        Verdict.Detected -> "белые списки"
+        Verdict.None -> "без ограничений"
+        Verdict.NoInternet -> "нет доступа в интернет"
+    }
+
+    /** The same finding is written once, not on every check. */
+    private fun log(line: String) {
+        if (line == lastLogged) return
+        lastLogged = line
+        RawLog.add(line)
+    }
+
+    private suspend fun withCellular(context: Context, use: suspend (Network) -> Verdict): Verdict? {
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return null
+        val request = android.net.NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val got = kotlinx.coroutines.CompletableDeferred<Network?>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { got.complete(network) }
+            override fun onUnavailable() { got.complete(null) }
+        }
+        if (runCatching { cm.requestNetwork(request, callback, CELLULAR_WAIT_MS) }.isFailure) return null
+        return try {
+            val network = kotlinx.coroutines.withTimeoutOrNull(CELLULAR_WAIT_MS + 1_000L) { got.await() } ?: return null
+            use(network)
+        } finally {
+            runCatching { cm.unregisterNetworkCallback(callback) }
         }
     }
 
@@ -217,6 +290,7 @@ object Whitelists {
         state.value = false
         checkedFor = null
         checkedAt = 0L
+        lastLogged = null
     }
 
     /** Tests: as if [network] had just been checked with this result. */
@@ -247,15 +321,25 @@ fun rememberServerPing(host: String?, active: Boolean, periodMs: Long = 15_000L)
     return host?.let { results[it] }
 }
 
-/** Whitelists on the mobile network, checked while [active] and on every change of network. */
+/**
+ * Whitelists on the mobile network, checked while [active] and on every change of network;
+ * on Wi‑Fi over the mobile network, when there is one.
+ */
 @Composable
 fun rememberWhitelists(active: Boolean): Boolean {
+    val context = LocalContext.current
     val detected by Whitelists.detected.collectAsState()
     val network by rememberDefaultNetwork(active)
     LaunchedEffect(active, network) {
-        if (active) Whitelists.check(network)
+        if (!active) return@LaunchedEffect
+        // On Wi‑Fi the check is repeated while the screen stays in view.
+        while (true) {
+            Whitelists.check(context, network)
+            if (network.cellular || network.network == null) break
+            delay(Whitelists.KEEP_WIFI_MS)
+        }
     }
-    return active && detected && network.cellular
+    return active && detected && network.network != null
 }
 
 @Composable

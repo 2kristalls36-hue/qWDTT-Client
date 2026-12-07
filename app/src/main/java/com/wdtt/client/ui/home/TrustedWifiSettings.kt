@@ -73,6 +73,24 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(enabled, ssids) { refresh() }
+    // Wi‑Fi coming, going or changing while the screen stays open (the settings are made at
+    // the start, often before Wi‑Fi is back after sleep): read again.
+    DisposableEffect(Unit) {
+        val cm = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
+        val main = androidx.core.content.ContextCompat.getMainExecutor(context)
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = main.execute { refresh() }
+            override fun onLost(network: android.net.Network) = main.execute { refresh() }
+            // Changes with the signal too: only while the name is not known yet.
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) =
+                main.execute { if (!wifi.ssidKnown) refresh() }
+        }
+        val request = android.net.NetworkRequest.Builder()
+            .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val registered = cm != null && runCatching { cm.registerNetworkCallback(request, callback) }.isSuccess
+        onDispose { if (registered) runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
 
     var addAfterPermission by remember { mutableStateOf(false) }
     var backgroundAfterPermission by remember { mutableStateOf(false) }

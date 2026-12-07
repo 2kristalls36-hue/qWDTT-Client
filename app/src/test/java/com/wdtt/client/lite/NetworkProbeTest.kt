@@ -12,10 +12,32 @@ import java.net.ServerSocket
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class NetworkProbeTest {
+    private val overCellular = Whitelists.overCellular
+
     @After fun clean() {
         ServerPing.forget()
         Whitelists.forget()
+        Whitelists.overCellular = overCellular
         DefaultNetwork.override = null
+    }
+
+    /** On Wi‑Fi the mobile network is checked over itself, and not again for a while. */
+    @Test fun onWifiTheMobileNetworkIsChecked() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val wifi = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(7), cellular = false)
+        DefaultNetwork.override = wifi
+        var asked = 0
+        Whitelists.overCellular = { _, _ -> asked++; Whitelists.Verdict.Detected }
+        Whitelists.check(context, wifi)
+        assertEquals(true, Whitelists.detected.value)
+        Whitelists.check(context, wifi)
+        assertEquals(1, asked)
+        // No mobile network (mobile data off): nothing said.
+        Whitelists.forget()
+        Whitelists.overCellular = { _, _ -> asked++; null }
+        Whitelists.check(context, wifi)
+        assertEquals(false, Whitelists.detected.value)
+        assertEquals(2, asked)
     }
 
     /** Allowed services answer, the outside ones do not: whitelists. */
@@ -29,7 +51,7 @@ class NetworkProbeTest {
 
     /** Wi‑Fi has no whitelists: nothing is checked and nothing reported. */
     @Test fun notOnWifi() {
-        kotlinx.coroutines.runBlocking { Whitelists.check(DefaultNetwork.Info(network = null, cellular = false)) }
+        kotlinx.coroutines.runBlocking { Whitelists.check(androidx.test.core.app.ApplicationProvider.getApplicationContext(), DefaultNetwork.Info(network = null, cellular = false)) }
         assertEquals(false, Whitelists.detected.value)
     }
 

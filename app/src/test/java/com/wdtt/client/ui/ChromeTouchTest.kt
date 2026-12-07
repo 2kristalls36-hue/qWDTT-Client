@@ -245,8 +245,13 @@ class WhitelistNoticeTest {
         same(button, at("Подключиться"))
         same(card, at("МОЩНОСТЬ"))
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$shot.png")
-        // On Wi‑Fi: gone.
+        // On Wi‑Fi the mobile network keeps its whitelists (checked a moment ago): still said.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(102), cellular = false)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        at(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
+        // No network at all: gone.
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(null, cellular = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)

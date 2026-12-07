@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.wdtt.client.lite.RawLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -17,7 +18,8 @@ import java.io.File
  * Downloaded from the address users.get gives (photo_200) into the app's own files and
  * nowhere else; the address of the saved photo is kept with the name, so the same photo
  * is not downloaded twice. When VK does not answer, the last saved photo stays. Forgotten
- * on sign-out with the name and ID ([forget]). Never written to the journal.
+ * on sign-out with the name and ID ([forget]). The journal says only whether it was saved,
+ * never the address.
  */
 object VkAvatar {
     private const val FILE = "vk_avatar"
@@ -37,18 +39,36 @@ object VkAvatar {
     suspend fun sync(context: Context, wanted: String, saved: String): String = withContext(Dispatchers.IO) {
         val file = file(context)
         when {
-            wanted.isBlank() -> { file.delete(); "" }
+            wanted.isBlank() -> {
+                if (file.delete() || saved.isNotBlank()) RawLog.add("[VK] фото профиля: нет у аккаунта")
+                ""
+            }
             wanted == saved && file.exists() -> saved
             else -> {
-                val bytes = runCatching { downloader(wanted) }.getOrNull()
+                val got = runCatching { downloader(wanted) }
                 // Signed out while it was downloading: nothing is written after [forget].
                 currentCoroutineContext().ensureActive()
+                val bytes = got.getOrNull()
                 if (bytes != null && isImage(bytes)) {
                     val part = File(file.parentFile, "$FILE.part")
                     part.writeBytes(bytes)
-                    if (part.renameTo(file)) wanted else { part.delete(); saved.takeIf { file.exists() }.orEmpty() }
+                    if (part.renameTo(file)) {
+                        RawLog.add("[VK] фото профиля: сохранено")
+                        wanted
+                    } else {
+                        part.delete()
+                        saved.takeIf { file.exists() }.orEmpty()
+                    }
                 } else {
                     // Not downloaded: the last saved photo stays, and is asked for again next time.
+                    val why = when {
+                        got.isFailure -> got.exceptionOrNull().let { e ->
+                            e?.message?.takeIf { it.startsWith("HTTP ") } ?: "нет ответа (${e?.javaClass?.simpleName})"
+                        }
+                        bytes == null -> "сервер не отдал файл"
+                        else -> "файл не является изображением"
+                    }
+                    RawLog.add("[VK] фото профиля не загружено: $why")
                     saved.takeIf { file.exists() }.orEmpty()
                 }
             }
@@ -77,7 +97,7 @@ object VkAvatar {
     private fun download(url: String): ByteArray? {
         val request = Request.Builder().url(url).get().build()
         return VkAccountProfile.client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
             val body = response.body ?: return null
             if (body.contentLength() > MAX_BYTES) return null
             val out = ByteArrayOutputStream()

@@ -132,14 +132,17 @@ fun SettingsScreen() {
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.padding(top = 4.dp),
                         )
-                        // Which account: asked each time the screen opens signed in, forgotten
-                        // with the session.
+                        // Which account: asked each time the settings come into view signed in
+                        // (the screen is made once, at the start, often before the network is
+                        // back), forgotten with the session.
                         val vkProfile by lite.vkProfile.collectAsStateWithLifecycle(null)
                         var vkProfileAsking by remember { mutableStateOf(false) }
                         var vkProfileFailed by remember { mutableStateOf(false) }
-                        LaunchedEffect(vkSignedIn) {
+                        val settingsShown = com.wdtt.client.ui.motion.LocalScreenShown.current
+                        LaunchedEffect(vkSignedIn, settingsShown) {
+                            if (!vkSignedIn) { vkProfileFailed = false; lite.saveVkProfile(null); return@LaunchedEffect }
+                            if (!settingsShown) return@LaunchedEffect
                             vkProfileFailed = false
-                            if (!vkSignedIn) { lite.saveVkProfile(null); return@LaunchedEffect }
                             vkProfileAsking = true
                             val asked = com.wdtt.client.VkAccountProfile.fetch(context)
                             if (asked != null) {

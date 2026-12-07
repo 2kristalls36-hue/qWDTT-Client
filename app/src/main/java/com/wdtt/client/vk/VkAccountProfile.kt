@@ -55,7 +55,13 @@ object VkAccountProfile {
             client.newCall(Request.Builder().url(url).get().build()).execute().use { it.body?.string().orEmpty() }
         }.getOrNull() ?: return@withContext null
         val profile = parse(body)
-        RawLog.add("[VK] аккаунт: ${if (profile != null) "определён" else "не определён"}")
+        RawLog.add(
+            "[VK] аккаунт: " + when {
+                profile == null -> "не определён"
+                profile.photo.isBlank() -> "определён, фото нет"
+                else -> "определён, фото есть"
+            },
+        )
         profile
     }
 

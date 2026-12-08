@@ -234,6 +234,14 @@ object Whitelists {
         }
     }
 
+    /**
+     * The finding as the notification shows it: only while the device is on the network it
+     * was asked for; after a change of network nothing until the next check.
+     */
+    fun shownFor(network: Network?): Boolean = synchronized(this) {
+        state.value && network != null && seen == network
+    }
+
     /** Checks the mobile network now, unless it was checked a moment ago. */
     suspend fun check(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value) {
         if (info.network == null) {

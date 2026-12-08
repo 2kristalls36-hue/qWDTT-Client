@@ -40,17 +40,88 @@ import org.robolectric.annotation.GraphicsMode
 class TunnelNotificationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    @Test fun shownHasTheStateAndTheStopButton() {
+    private fun connected(whitelists: Boolean = false) = NotificationFaces.of(
+        NotificationFacts(
+            NotificationPhase.Connected, profile = "Дом", level = com.wdtt.client.lite.PowerLevel.Maximum,
+            whitelists = whitelists, sinceMs = 1_000_000L, downMb = 1200.0, upMb = 131.0, pingMs = 48,
+        ),
+    )
+
+    @Test fun shownHasTheStateFiguresAndTheStopButton() {
         NotificationHelper.ensureTunnelChannel(context)
-        val n = TunnelNotification.build(context, "Подключено", shown = true)
+        val n = TunnelNotification.build(context, connected(), shown = true)
         assertEquals(NotificationHelper.TUNNEL_CHANNEL_ID, n.channelId)
-        assertEquals("Подключено", n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals("Подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals("Трафик 1,3 ГБ · Пинг 48 мс", n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals("Дом", n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
         assertEquals("Отключить", n.actions.single().title.toString())
-        assertEquals(Notification.VISIBILITY_PUBLIC, n.visibility)
+        assertEquals(NotificationFaces.MAXIMUM, n.color)
+        // The system runs the session time from its start.
+        assertEquals(1_000_000L, n.`when`)
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        // Asked to be a Live Update (Android 16).
+        assertTrue(n.extras.getBoolean("android.requestPromotedOngoing"))
+        // The lock screen: only the state.
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        val pub = n.publicVersion
+        assertEquals("qWDTT Client", pub.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals("Подключено", pub.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertNull(pub.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+    }
+
+    @Test fun whitelistsTakeTheProfilesPlaceInOrange() {
+        val n = TunnelNotification.build(context, connected(whitelists = true), shown = true)
+        assertEquals(NotificationFaces.WHITELISTS, n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+        assertEquals(NotificationFaces.WARN, n.color)
+    }
+
+    @Test fun connectingHasARunningBarAndCancel() {
+        val face = NotificationFaces.of(NotificationFacts(NotificationPhase.Connecting("Получение доступа к звонку")))
+        val n = TunnelNotification.build(context, face, shown = true)
+        assertEquals("Подключение", n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals("Получение доступа к звонку", n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        assertEquals("Отменить", n.actions.single().title.toString())
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+    }
+
+    @Test fun pausedIsQuietAndNotPromoted() {
+        val face = NotificationFaces.of(NotificationFacts(NotificationPhase.Paused("Home"), profile = "Дом", whitelists = true))
+        val n = TunnelNotification.build(context, face, shown = true)
+        assertEquals("Пауза", n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals("Доверенная сеть «Home».", n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals(NotificationFaces.QUIET, n.color)
+        assertEquals("Дом", n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+        assertFalse(n.extras.getBoolean("android.requestPromotedOngoing"))
+    }
+
+    /** Interface text rules: no protocols, addresses or internal terms in any state. */
+    @Test fun plainWordsOnly() {
+        val phases = listOf(
+            NotificationPhase.Connecting(), NotificationPhase.Connecting("Запуск туннеля…"),
+            NotificationPhase.Connected, NotificationPhase.Restoring, NotificationPhase.WaitingNetwork,
+            NotificationPhase.Paused("Home"),
+        )
+        phases.map { NotificationFaces.of(NotificationFacts(it, sinceMs = 1L, downMb = 3.0, pingMs = 40)) }.forEach { f ->
+            listOf(f.title, f.text.orEmpty(), f.action).forEach { t ->
+                listOf("RAW", "SOCKS", "VPN", "WG", "...", "TURN", "DTLS").forEach { bad -> assertFalse("$t has $bad", t.contains(bad)) }
+                assertFalse(t, t.endsWith("…"))
+            }
+        }
+    }
+
+    @Test fun figuresAloneArePostedLessOften() {
+        val a = connected()
+        val b = a.copy(text = "Трафик 1,4 ГБ · Пинг 48 мс")
+        assertTrue(NotificationFaces.onlyFiguresChanged(a, b))
+        assertFalse(NotificationFaces.onlyFiguresChanged(a, a))
+        assertFalse(NotificationFaces.onlyFiguresChanged(a, connected(whitelists = true)))
+        assertEquals("Трафик —", NotificationFaces.statsLine(null, null, 0))
+        assertEquals("Трафик 3,5 МБ", NotificationFaces.statsLine(3.0, 0.5, 0))
     }
 
     @Test fun hiddenIsOnlyASilentEntry() {
-        val n = TunnelNotification.build(context, "Подключено", shown = false)
+        val n = TunnelNotification.build(context, connected(), shown = false)
         assertEquals(TunnelNotification.HIDDEN_CHANNEL_ID, n.channelId)
         assertEquals("qWDTT Client", n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         // No state, no button, nothing on the lock screen.

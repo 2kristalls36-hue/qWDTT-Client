@@ -120,4 +120,16 @@ class NetworkProbeTest {
         val r = ServerPing.probe("127.0.0.1", port, network = null)
         assertEquals(ServerPing.Result.Unreachable, r)
     }
+
+    /** The notification shows the finding only for the network it was found on. */
+    @org.junit.Test fun notificationShowsTheFindingOnlyOnItsNetwork() {
+        val here = org.robolectric.shadows.ShadowNetwork.newInstance(31)
+        val other = org.robolectric.shadows.ShadowNetwork.newInstance(32)
+        Whitelists.pretend(here, detected = true)
+        org.junit.Assert.assertTrue(Whitelists.shownFor(here))
+        org.junit.Assert.assertFalse(Whitelists.shownFor(other))
+        org.junit.Assert.assertFalse(Whitelists.shownFor(null))
+        Whitelists.pretend(here, detected = false)
+        org.junit.Assert.assertFalse(Whitelists.shownFor(here))
+    }
 }

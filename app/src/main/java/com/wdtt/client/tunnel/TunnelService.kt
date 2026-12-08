@@ -30,6 +30,8 @@ private const val TUNNEL_NOTIFICATION_ID = 1
 
 class TunnelService : Service() {
     companion object {
+        /** The Live Update line is written to the journal once per process. */
+        private var promotionLogged = false
         /** From a switch of the default network to the restart, screen on / off. */
         const val DEFAULT_SWITCH_DELAY_MS = 1_500L
         const val DEFAULT_SWITCH_DELAY_ASLEEP_MS = 5_000L
@@ -49,12 +51,17 @@ class TunnelService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var updateJob: Job? = null
-    private var lastNotificationText: String? = null
+    // What the notification is about now; the face is made from it and the live facts.
+    private var phase: NotificationPhase = NotificationPhase.Connecting()
+    private var profileName = ""
+    private var level = com.wdtt.client.lite.PowerLevel.Balanced
+    private var factsJob: Job? = null
+    private var postedFace: NotificationFace? = null
+    private var postedAt = 0L
     // «Уведомление о подключении» in the settings; read once at the start, then followed.
     @Volatile private var notificationShown = true
     private var notificationSettingJob: Job? = null
-    // What the foreground notification holds now: its text and whether it was the shown kind.
-    private var postedText: String? = null
+    // Whether the posted notification was the shown kind (null: nothing posted).
     private var postedShown: Boolean? = null
     
     // Network Monitoring
@@ -97,6 +104,8 @@ class TunnelService : Service() {
         NotificationHelper.ensureTunnelChannel(this)
         createNotificationChannel()
         followNotificationSetting()
+        followNotificationFacts()
+        logPromotion()
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
@@ -112,7 +121,7 @@ class TunnelService : Service() {
 
         when (intent.action) {
             "START", "START_FORCED", "START_SAVED" -> {
-                postNotification("Запуск...")
+                updateNotification(NotificationPhase.Connecting())
 
                 val appContext = applicationContext
                 TunnelManager.scope.launch {
@@ -215,7 +224,7 @@ class TunnelService : Service() {
     }
 
     private fun restoreTunnel() {
-        postNotification("Восстановление соединения...")
+        updateNotification(NotificationPhase.Restoring)
         
         val appContext = applicationContext
         TunnelManager.scope.launch {
@@ -314,7 +323,7 @@ class TunnelService : Service() {
         pauseApplied = false
         TunnelManager.trustedPause.value = null
         TunnelManager.beginConnecting()
-        updateNotification("Подключение...")
+        updateNotification(NotificationPhase.Connecting())
         val appContext = applicationContext
         prepareJob = TunnelManager.scope.launch {
             val problem = com.wdtt.client.lite.TunnelActions.prepareActive(appContext)
@@ -335,7 +344,7 @@ class TunnelService : Service() {
         // Учитываем и невалидированный Wi‑Fi: иначе через секунду VALIDATED
         // выглядит как «переход на Wi‑Fi» и стоп по опции убивает ручной старт.
         wasOnWifi = isUnderlyingWifiActive() || isUnderlyingWifiPresent()
-        updateNotification("Подключение...")
+        updateNotification(NotificationPhase.Connecting())
         acquireWakeLock()
         acquireWifiLock()
 
@@ -368,7 +377,7 @@ class TunnelService : Service() {
                 updateJob?.cancel()
                 TunnelManager.stop(force = true)
                 TunnelManager.beginConnecting("Переключаемся на $title…")
-                updateNotification("Переключаемся на $title…")
+                updateNotification(NotificationPhase.Connecting())
                 onStartCommand(Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }, 0, 0)
             }
         }
@@ -387,7 +396,7 @@ class TunnelService : Service() {
         releaseWakeLock()
         releaseWifiLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        postedText = null
+        postedFace = null
         postedShown = null
         getSystemService(NotificationManager::class.java).cancel(TUNNEL_NOTIFICATION_ID)
         TunnelWidgetProvider.updateWidgetState(applicationContext, false, "Нажмите для подключения")
@@ -517,7 +526,7 @@ class TunnelService : Service() {
         TunnelManager.trustedPause.value = ssid
         releaseWakeLock()
         releaseWifiLock()
-        updateNotification(pausedText(ssid))
+        updateNotification(NotificationPhase.Paused(ssid))
     }
 
     private fun resumeFromTrustedPause() {
@@ -532,8 +541,6 @@ class TunnelService : Service() {
         // The account's calls may have ended during the pause, or were never asked for.
         prepareThenStart()
     }
-
-    private fun pausedText(ssid: String) = "Пауза: доверенная сеть «$ssid»."
 
     /**
      * Порты сервера для диагностики (go_client -diag-ports). Порт WG берём из
@@ -561,7 +568,7 @@ class TunnelService : Service() {
                         isTunnelPaused = false
                         Log.d("TunnelService", "Сеть появилась, возобновляем туннель")
                         recoveringFromNetworkLoss = true
-                        updateNotification("Ожидание сети...")
+                        updateNotification(NotificationPhase.WaitingNetwork)
                         scheduleNetworkReturnRecovery()
                     } else {
                         noteUnderlyingNetworkChange()
@@ -583,7 +590,7 @@ class TunnelService : Service() {
                     lastUnderlyingFingerprint = ""
                     Log.d("TunnelService", "Сеть потеряна, приостанавливаем туннель")
                     TunnelManager.pause()
-                    updateNotification("Ожидание сети...")
+                    updateNotification(NotificationPhase.WaitingNetwork)
                 } else if (FAST_NETWORK_SWITCH && carriedTransport && TunnelManager.running.value && !isTunnelPaused) {
                     // The network the streams went out through is gone, another one is up:
                     // start again on it at once, not after 15 s of silence in every stream.
@@ -860,7 +867,7 @@ class TunnelService : Service() {
         if (!TunnelManager.running.value || isTunnelPaused || !hasValidatedUnderlyingNetwork()) return
         lastNetworkRecoveryAttemptMs = System.currentTimeMillis()
         transportNetwork = defaultWatch.current() ?: transportNetwork
-        updateNotification("Переподключение...")
+        updateNotification(NotificationPhase.Restoring)
         // VPN-интерфейс не пересоздаётся: он не привязан к сети (следует за
         // системной), а адрес устройства на сервере тот же. Приложения не видят
         // пропажи VPN, трафик не уходит мимо туннеля, пока поднимается транспорт.
@@ -933,7 +940,7 @@ class TunnelService : Service() {
             val now = System.currentTimeMillis()
             if (now - lastNetworkRecoveryAttemptMs < 120_000L) return@launch
             lastNetworkRecoveryAttemptMs = now
-            updateNotification("Восстановление после сна...")
+            updateNotification(NotificationPhase.Restoring)
             TunnelManager.addNetworkLog("[СОН] Туннель не ожил после пробуждения. Перезапускаем транспорт.")
             TunnelManager.restartTransport("пробуждение после сна", force = true)
         }
@@ -1005,7 +1012,7 @@ class TunnelService : Service() {
             val reconnectObserver = launch {
                 TunnelManager.isReconnecting.collectLatest { reconnecting ->
                     if (reconnecting && TunnelManager.running.value && !isTunnelPaused) {
-                        updateNotification("Переподключение...")
+                        updateNotification(NotificationPhase.Restoring)
                     }
                 }
             }
@@ -1020,8 +1027,9 @@ class TunnelService : Service() {
                         // Старт ещё идёт (вход по аккаунту VK, DNS, капча…) — FGS нельзя убивать,
                         // иначе Android снимает уведомление и усыпляет приложение.
                         if (TunnelManager.isConnecting.value) {
-                            val connectingText = TunnelManager.stats.value.trim().ifEmpty { "Подключение..." }
-                            updateNotification(connectingText)
+                            val stage = com.wdtt.client.lite.ConnectionStages.view(TunnelManager.connectionPipeline.value)
+                                ?.takeIf { !it.failed }?.title
+                            updateNotification(NotificationPhase.Connecting(stage))
                             delay(2000)
                             continue
                         }
@@ -1043,7 +1051,7 @@ class TunnelService : Service() {
                                             "TunnelService",
                                             "VPN-интерфейс пропал — пробуем переподключение"
                                         )
-                                        updateNotification("Переподключение VPN...")
+                                        updateNotification(NotificationPhase.Restoring)
                                         TunnelManager.reconnectAll("пропал VPN-интерфейс")
                                         wasEverUp = false
                                     }
@@ -1052,7 +1060,7 @@ class TunnelService : Service() {
                         }
                     }
                     if (!isTunnelPaused && !TunnelManager.isReconnecting.value) {
-                        updateNotification(buildTunnelNotificationText())
+                        updateNotification(NotificationPhase.Connected)
                     }
                     delay(2000)
                 }
@@ -1062,37 +1070,82 @@ class TunnelService : Service() {
         }
     }
 
-    private fun buildTunnelNotificationText(): String {
-        val socks = TunnelManager.activeSocksListenAddress()
-        if (socks != null) {
-            val statsText = TunnelManager.stats.value.trim()
-            return when {
-                statsText.isEmpty() || statsText == "Ожидание данных..." || statsText.startsWith("SOCKS") ->
-                    "SOCKS $socks"
-                else -> "$statsText · $socks"
-            }
-        }
-        val statsText = TunnelManager.stats.value.trim()
-        return when {
-            statsText.isEmpty() -> "Туннель активен"
-            statsText == "Ожидание данных..." -> "Туннель активен"
-            else -> statsText
-        }
-    }
-
     private fun createNotificationChannel() {
         NotificationHelper.ensureTunnelChannel(this)
     }
 
-    private fun createNotification(text: String, actionName: String = "STOP", actionTitle: String = "Отключить"): Notification =
-        TunnelNotification.build(this, text, notificationShown, actionName, actionTitle)
+    /** Whether Android 16 raises the notification to a Live Update: once per process. */
+    private fun logPromotion() {
+        if (promotionLogged) return
+        promotionLogged = true
+        val line = when (TunnelNotification.promotionAllowed(this)) {
+            true -> "разрешено"
+            false -> "выключено в настройках системы"
+            null -> "недоступно на этой версии Android"
+        }
+        com.wdtt.client.lite.RawLog.add("[Уведомление] живое обновление: $line")
+    }
 
-    /** Puts [text] into the foreground notification (or the silent entry, when it is hidden). */
-    private fun postNotification(text: String) {
+    /** The facts the notification shows besides the phase: profile, level, whitelists. */
+    private fun followNotificationFacts() {
+        val app = applicationContext
+        com.wdtt.client.lite.DefaultNetwork.watch(app)
+        factsJob?.cancel()
+        factsJob = TunnelManager.scope.launch {
+            kotlinx.coroutines.flow.combine(
+                SettingsStore(app).currentProfileName,
+                com.wdtt.client.lite.LiteSettings(app).powerLevel,
+                com.wdtt.client.lite.Whitelists.detected,
+                com.wdtt.client.lite.DefaultNetwork.info,
+            ) { name, lvl, _, _ -> name to lvl }.collect { (name, lvl) ->
+                launch(Dispatchers.Main) {
+                    profileName = name
+                    level = lvl
+                    if (postedShown != null) render(force = true)
+                }
+            }
+        }
+    }
+
+    private fun facts() = NotificationFacts(
+        phase = phase,
+        profile = profileName,
+        level = level,
+        // Only the finding for the network the device is on now: after a change of network
+        // it waits for the next check (the app on the screen), not shown from the old one.
+        whitelists = com.wdtt.client.lite.Whitelists.shownFor(com.wdtt.client.lite.DefaultNetwork.info.value.network),
+        sinceMs = TunnelManager.connectedSinceMs.value,
+        downMb = TunnelManager.trafficDownMb.value,
+        upMb = TunnelManager.trafficUpMb.value,
+        pingMs = TunnelManager.pingMs.value,
+    )
+
+    /**
+     * Posts the notification for the current phase and facts. The same face is not posted
+     * again; a change of only the figures waits [NotificationFaces.STATS_MIN_GAP_MS].
+     */
+    private fun render(force: Boolean = false) {
+        val face = NotificationFaces.of(facts())
         val shown = notificationShown
-        startPersistentForeground(createNotification(text))
-        postedText = text
+        val prev = postedFace
+        if (!force && face == prev && shown == postedShown) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && shown == postedShown && NotificationFaces.onlyFiguresChanged(prev, face) &&
+            now - postedAt < NotificationFaces.STATS_MIN_GAP_MS
+        ) return
+        if (face == prev && shown == postedShown) return
+        // The silent entry has no text: it is not posted again for a new one.
+        val hiddenAgain = !shown && postedShown == false
+        postedFace = face
+        if (hiddenAgain) return
+        postedAt = now
+        startPersistentForeground(TunnelNotification.build(this, face, shown))
         postedShown = shown
+        if (prev?.title != face.title) {
+            TunnelWidgetProvider.updateWidgetState(applicationContext, TunnelManager.running.value, face.title)
+            QuickToggleTileService.requestTileUpdate(applicationContext)
+            AppShortcuts.refreshAsync(applicationContext)
+        }
     }
 
     /**
@@ -1111,7 +1164,7 @@ class TunnelService : Service() {
                 notificationShown = shown
                 launch(Dispatchers.Main) {
                     // Only while the service is in the foreground (connecting, connected, paused).
-                    postedText?.let { postNotification(it) }
+                    if (postedShown != null) render(force = true)
                 }
             }
         }
@@ -1125,20 +1178,17 @@ class TunnelService : Service() {
         }
     }
 
-    private fun updateNotification(text: String) {
-        if (lastNotificationText == text) return
-        lastNotificationText = text
-        // Обновляем через startForeground — так надёжнее на Android 13+ и китайских прошивках.
-        // The silent entry has no text: it is not posted again for a new one, only remembered.
-        if (notificationShown || postedShown != false) postNotification(text) else postedText = text
-        TunnelWidgetProvider.updateWidgetState(applicationContext, TunnelManager.running.value, text)
-        QuickToggleTileService.requestTileUpdate(applicationContext)
-        AppShortcuts.refreshAsync(applicationContext)
+    private fun updateNotification(next: NotificationPhase) {
+        val changed = next != phase
+        phase = next
+        render(force = changed)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         notificationSettingJob?.cancel()
+        factsJob?.cancel()
+        com.wdtt.client.lite.DefaultNetwork.unwatch(applicationContext)
         unwatchTrustedWifi()
         networkRecoveryJob?.cancel()
         wakeRecoveryJob?.cancel()

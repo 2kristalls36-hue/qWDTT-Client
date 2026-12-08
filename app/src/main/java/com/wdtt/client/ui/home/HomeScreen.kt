@@ -676,11 +676,8 @@ internal object WhitelistsFromMark : androidx.compose.ui.window.PopupPositionPro
     }
 }
 
-private fun formatMb(mb: Double): String = when {
-    mb >= 1024 -> "%.1f ГБ".format(mb / 1024).replace('.', ',')
-    mb >= 10 -> "${mb.toInt()} МБ"
-    else -> "%.1f МБ".format(mb).replace('.', ',')
-}
+/** As in the notification: one way of writing traffic. */
+private fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.formatMb(mb)
 
 /**
  * Total session traffic with two arrows. An arrow lights up and keeps drifting in its

@@ -38,6 +38,12 @@ class IconRender {
         ContextCompat.getDrawable(ctx, R.drawable.ic_launcher_background)!!.apply { setBounds(0, 0, 512, 512); draw(c) }
         ContextCompat.getDrawable(ctx, R.drawable.ic_launcher_foreground)!!.apply { setBounds(0, 0, 512, 512); draw(c) }
         save(store, "playstore.png")
+        // The New Year icon of 1.4.3: the winter night under the same logo, smaller.
+        val festive = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val f = Canvas(festive)
+        ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher_festive_background)!!.apply { setBounds(0, 0, 512, 512); draw(f) }
+        ContextCompat.getDrawable(ctx, R.drawable.ic_launcher_festive_foreground)!!.apply { setBounds(0, 0, 512, 512); draw(f) }
+        save(festive, "playstore_newyear.png")
         save(draw(R.drawable.ic_launcher_monochrome, 256, Color.WHITE), "monochrome.png")
         save(draw(R.drawable.ic_tile_lite, 192, Color.DKGRAY), "tile.png")
     }

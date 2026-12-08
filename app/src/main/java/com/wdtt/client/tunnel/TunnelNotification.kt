@@ -37,13 +37,12 @@ internal object TunnelNotification {
         )
     }
 
-    fun build(
-        context: Context,
-        text: String,
-        shown: Boolean,
-        actionName: String = "STOP",
-        actionTitle: String = "Отключить",
-    ): Notification {
+    /** Android 16: asks the system to raise the notification to a Live Update. */
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+    /** Android 16: the status bar chip's text (Notification.EXTRA_SHORT_CRITICAL_TEXT). */
+    private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+
+    fun build(context: Context, face: NotificationFace, shown: Boolean): Notification {
         val open = PendingIntent.getActivity(
             context, 0,
             Intent(context, MainActivity::class.java),
@@ -68,28 +67,64 @@ internal object TunnelNotification {
                 .build()
         }
         val stop = PendingIntent.getService(
-            context, if (actionName == "STOP") 1 else 2,
-            Intent(context, TunnelService::class.java).apply { action = actionName },
+            context, 1,
+            Intent(context, TunnelService::class.java).apply { action = "STOP" },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(context, NotificationHelper.TUNNEL_CHANNEL_ID)
-            .setContentTitle("qWDTT")
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_stat_connected)
+        val icon = iconOf(face.icon)
+        // The lock screen shows only the state: no figures, no profile, no network name.
+        val public = NotificationCompat.Builder(context, NotificationHelper.TUNNEL_CHANNEL_ID)
+            .setContentTitle("qWDTT Client")
+            .setContentText(face.title)
+            .setSmallIcon(icon)
+            .setColor(face.color)
+            .build()
+        val b = NotificationCompat.Builder(context, NotificationHelper.TUNNEL_CHANNEL_ID)
+            .setContentTitle(face.title)
+            .setSmallIcon(icon)
+            .setColor(face.color)
             .setOngoing(true)
             .setLocalOnly(true)
             .setContentIntent(open)
-            .addAction(R.drawable.ic_stop, actionTitle, stop)
+            .addAction(R.drawable.ic_stop, face.action, stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
-            // Public: seen on the lock screen too.
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setShowWhen(true)
-            .setUsesChronometer(false)
-            .setWhen(System.currentTimeMillis())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+        face.text?.let { b.setContentText(it) }
+        face.sub?.let { b.setSubText(it) }
+        if (face.since != null) {
+            // The system runs the time itself: nothing is posted each second for it.
+            b.setWhen(face.since).setShowWhen(true).setUsesChronometer(true)
+        } else {
+            b.setShowWhen(false).setUsesChronometer(false)
+        }
+        if (face.progress) b.setProgress(0, 0, true)
+        if (face.promoted) {
+            val extras = android.os.Bundle()
+            extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            face.chip?.let { extras.putString(EXTRA_SHORT_CRITICAL_TEXT, it) }
+            b.addExtras(extras)
+        }
+        return b.build()
+    }
+
+    fun iconOf(icon: NotificationFace.Icon): Int = when (icon) {
+        NotificationFace.Icon.On -> R.drawable.ic_stat_on
+        NotificationFace.Icon.Connecting -> R.drawable.ic_stat_connected
+        NotificationFace.Icon.Paused -> R.drawable.ic_stat_paused
+    }
+
+    /**
+     * Whether the system lets this app's notifications be raised to Live Updates (Android 16;
+     * the user can turn it off per app). Null below Android 16 or when it cannot be asked.
+     */
+    fun promotionAllowed(context: Context): Boolean? {
+        if (Build.VERSION.SDK_INT < 36) return null
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return null
+        return runCatching { nm.javaClass.getMethod("canPostPromotedNotifications").invoke(nm) as Boolean }.getOrNull()
     }
 }

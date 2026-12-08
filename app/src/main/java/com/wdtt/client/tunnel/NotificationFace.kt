@@ -53,7 +53,16 @@ data class NotificationFacts(
 )
 
 object NotificationFaces {
-    const val WHITELISTS = "Белые списки в мобильной сети"
+    /**
+     * In the header the system ellipsizes the app's name before the text after it: the
+     * text is kept short, so «qWDTT Client» stays whole. The orange says the rest.
+     */
+    const val WHITELISTS = "Белые списки"
+    /** The longest header text; a longer profile name is cut with «…». */
+    const val SUB_MAX = 12
+
+    fun shortSub(name: String): String =
+        if (name.length <= SUB_MAX) name else name.take(SUB_MAX - 1).trimEnd() + "…"
 
     /** Header and icon colours: the level's, orange for whitelists, grey while waiting. */
     const val STABLE = 0xFF1565C0.toInt()
@@ -69,7 +78,7 @@ object NotificationFaces {
     }
 
     fun of(f: NotificationFacts): NotificationFace {
-        val profile = f.profile.trim().takeIf { it.isNotEmpty() }
+        val profile = f.profile.trim().takeIf { it.isNotEmpty() }?.let(::shortSub)
         // The finding matters more than the profile's name: it takes its place, in orange.
         val sub = if (f.whitelists) WHITELISTS else profile
         val color = if (f.whitelists) WARN else levelColor(f.level)

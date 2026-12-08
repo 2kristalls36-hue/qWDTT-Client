@@ -69,6 +69,15 @@ class TunnelNotificationTest {
         assertNull(pub.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
+    /** A long profile name is cut, not the app's name before it. */
+    @Test fun longProfileNameIsCut() {
+        val f = NotificationFaces.of(NotificationFacts(NotificationPhase.Connected, profile = "Очень длинное имя профиля"))
+        assertEquals("Очень длинн…", f.sub)
+        assertTrue(f.sub!!.length <= NotificationFaces.SUB_MAX)
+        assertEquals("Дом", NotificationFaces.of(NotificationFacts(NotificationPhase.Connected, profile = " Дом ")).sub)
+        assertTrue(NotificationFaces.WHITELISTS.length <= NotificationFaces.SUB_MAX)
+    }
+
     @Test fun whitelistsTakeTheProfilesPlaceInOrange() {
         val n = TunnelNotification.build(context, connected(whitelists = true), shown = true)
         assertEquals(NotificationFaces.WHITELISTS, n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())

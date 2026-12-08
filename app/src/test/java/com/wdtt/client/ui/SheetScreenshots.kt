@@ -49,8 +49,11 @@ class SheetScreenshots {
         captureScreenRoboImage("build/outputs/roborazzi/sheet_profile.png")
     }
 
-    /** The subscription block in each state, light and dark, at the sheet's width, for review. */
-    @Test @Config(sdk = [35], qualifiers = "w800dp-h1500dp-xxhdpi")
+    /**
+     * The subscription block in each state, light and dark, at the sheet's width, for review.
+     * At hdpi: at xxhdpi the picture (2400 × 4500 px) ran the CI runner out of memory.
+     */
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h1500dp-hdpi")
     fun subscriptionFaces() {
         val zone = java.time.ZoneId.of("Europe/Moscow")
         val now = java.time.LocalDateTime.of(2026, 12, 8, 10, 0).atZone(zone).toInstant().toEpochMilli()

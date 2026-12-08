@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -394,11 +395,12 @@ private fun PowerSlider(
     // cut off when the level switches under the finger; they read the latest values here.
     val currentLevel by rememberUpdatedState(level)
     val currentOnChange by rememberUpdatedState(onLevelChange)
+    var lastNotch by remember { mutableIntStateOf(-1) }
     fun fracAt(x: Float) = ((x - pad) / (widthPx - 2 * pad)).coerceIn(0f, 1f)
     fun select(frac: Float) {
         val next = PowerLevel.fromIndex((frac * 2).roundToInt())
         if (next != currentLevel) {
-            haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(next.ordinal))
+            feelStop(haptics, next.ordinal)
             currentOnChange(next)
         }
     }
@@ -406,7 +408,7 @@ private fun PowerSlider(
         dragging = false
         val stop = (pos.value * 2).roundToInt() / 2f
         select(stop)
-        scope.launch { pos.magnetTo(stop, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength((stop * 2).roundToInt())) }) }
+        scope.launch { pos.magnetTo(stop, enabled = magnetOn, onContact = { feelStop(haptics, (stop * 2).roundToInt()) }) }
     }
 
     BoxWithConstraints(
@@ -446,13 +448,13 @@ private fun PowerSlider(
                             val f = fracAt(o.x)
                             select(f)
                             scope.launch {
-                                pos.magnetTo((f * 2).roundToInt() / 2f, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength((f * 2).roundToInt())) })
+                                pos.magnetTo((f * 2).roundToInt() / 2f, enabled = magnetOn, onContact = { feelStop(haptics, (f * 2).roundToInt()) })
                             }
                         }
                     }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragging = true },
+                            onDragStart = { dragging = true; lastNotch = -1 },
                             onDragEnd = { settle() },
                             onDragCancel = { settle() },
                         ) { change, _ ->
@@ -462,9 +464,17 @@ private fun PowerSlider(
                             val stop = (f * 2).roundToInt()
                             if (magnetOn && abs(f - stop / 2f) <= MAGNET_CAPTURE && caught != stop) {
                                 caught = stop
-                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(stop))
+                                feelStop(haptics, stop)
                             } else if (abs(f - stop / 2f) > MAGNET_RADIUS) {
                                 caught = -1
+                            }
+                            // Between the stops, fine notches: denser and firmer towards the top.
+                            val notch = (f * NOTCHES).roundToInt()
+                            if (notch != lastNotch) {
+                                if (lastNotch >= 0 && notch % (NOTCHES / 2) != 0) {
+                                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, 0.35f + 0.65f * f)
+                                }
+                                lastNotch = notch
                             }
                             scope.launch { pos.snapTo(shown) }
                             select(f)
@@ -604,4 +614,13 @@ internal fun levelStrength(stop: Int): Float = when (stop.coerceIn(0, 2)) {
     0 -> 0.45f
     1 -> 0.7f
     else -> 1f
+}
+
+/** Notches along the whole slider track; every sixth is a level. */
+private const val NOTCHES = 12
+
+/** A level reached: a tick the stronger the higher, a full knock at the highest. */
+internal fun feelStop(haptics: com.wdtt.client.ui.motion.AppHaptics, stop: Int) {
+    if (stop >= 2) haptics.perform(com.wdtt.client.ui.motion.Haptic.Heavy)
+    else haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(stop))
 }

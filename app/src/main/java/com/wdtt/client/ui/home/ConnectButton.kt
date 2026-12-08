@@ -193,8 +193,9 @@ fun ConnectButton(
         if (state != tappedIn) tappedIn = null
         when {
             was == TunnelUiState.Connecting && state == TunnelUiState.On -> runBurst(strong = true)
-            was == TunnelUiState.Connecting && state == TunnelUiState.Off && !cancelled && !reduced -> {
+            was == TunnelUiState.Connecting && state == TunnelUiState.Off && !cancelled -> {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                if (reduced) return@LaunchedEffect
                 shake.snapTo(0f)
                 for (x in listOf(10f, -8f, 6f, -4f, 2f, 0f)) shake.animateTo(x, tween(55))
             }

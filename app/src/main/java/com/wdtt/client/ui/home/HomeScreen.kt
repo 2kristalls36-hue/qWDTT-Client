@@ -9,7 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -177,11 +179,24 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     var prevState by remember { mutableStateOf(state) }
     LaunchedEffect(state) {
+        // A failed attempt is felt from the button, with its shake (ConnectButton).
         when {
-            state == TunnelUiState.On && prevState != TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-            state == TunnelUiState.Off && prevState == TunnelUiState.Connecting -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+            state == TunnelUiState.On && prevState != TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Connected)
+            state == TunnelUiState.Off && prevState == TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Disconnected)
         }
         prevState = state
+    }
+    // While connecting with the screen in front of the user: a soft heartbeat, ten at most.
+    val lifecycleNow = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumedNow by lifecycleNow.currentStateFlow.collectAsStateWithLifecycle()
+    val beating = state == TunnelUiState.Connecting && com.wdtt.client.ui.motion.LocalScreenShown.current &&
+        resumedNow.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    LaunchedEffect(beating) {
+        if (!beating) return@LaunchedEffect
+        repeat(10) {
+            delay(1000)
+            haptics.perform(com.wdtt.client.ui.motion.Haptic.Pulse)
+        }
     }
 
     // Refresh the subscription once the tunnel is up: the server is surely reachable then.
@@ -204,7 +219,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     .weight(1f)
                     // A little air between the logo and the screen edge.
                     .padding(start = 6.dp, end = 8.dp)
-                    .pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); aboutOpen = true }) },
+                    .pointerInput(Unit) { logoHold(haptics) { aboutOpen = true } },
             )
             ProfileChip(
                 name = profile?.name ?: "Нет профиля",
@@ -815,3 +830,40 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
 
 /** Under the button while the engine waits out a VK limit and retries by itself. */
 internal const val VK_WAIT_NOTICE = "VK временно ограничил запросы.\nПриложение повторит подключение автоматически."
+
+/**
+ * A long press on the logo opens «О приложении». While it is held a charge grows under the
+ * finger (ticks coming quicker and stronger); when the window opens, a swell, a knock and
+ * «WDTT» tapped out in Morse code. A short tap feels nothing.
+ */
+internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHold(
+    haptics: com.wdtt.client.ui.motion.AppHaptics,
+    onOpen: () -> Unit,
+) = kotlinx.coroutines.coroutineScope {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        val timeout = viewConfiguration.longPressTimeoutMillis
+        val charge = launch {
+            // A tap is over before the charge begins.
+            val start = 120L
+            delay(start)
+            val steps = 7
+            val step = ((timeout - start) / steps).coerceAtLeast(20L)
+            repeat(steps) { i ->
+                haptics.perform(com.wdtt.client.ui.motion.Haptic.Charge, 0.2f + 0.7f * i / (steps - 1))
+                // Each step a little sooner than the last.
+                delay((step * (1.25f - 0.5f * i / (steps - 1))).toLong())
+            }
+        }
+        var ended = false
+        withTimeoutOrNull(timeout) {
+            waitForUpOrCancellation()
+            ended = true
+        }
+        charge.cancel()
+        if (!ended) {
+            haptics.perform(com.wdtt.client.ui.motion.Haptic.Secret)
+            onOpen()
+        }
+    }
+}

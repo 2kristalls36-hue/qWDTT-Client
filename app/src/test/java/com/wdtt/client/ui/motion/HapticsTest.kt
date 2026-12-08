@@ -78,6 +78,29 @@ class HapticsTest {
         )
     }
 
+    /** The hidden window answers with «WDTT» in Morse code: ·−− −·· − −. */
+    @Test fun secretSpellsWdtt() {
+        val morse = beats(Haptic.Secret).drop(2)
+        val signs = morse.map { if (it.primitive == P_THUD) '-' else '.' }
+        // Letters are parted by the longer pause.
+        val letters = mutableListOf(StringBuilder())
+        morse.forEachIndexed { i, b ->
+            if (i > 0 && b.delayMs > 200) letters += StringBuilder()
+            letters.last().append(signs[i])
+        }
+        assertEquals(listOf(".--", "-..", "-", "-"), letters.map { it.toString() })
+    }
+
+    /** A motor whose strength can be set, without the fine effects: the steps as pulses. */
+    @Test fun amplitudeMotorPlaysPulses() {
+        val shadow = shadowOf(vibrator)
+        shadow.setHasAmplitudeControl(true)
+        assertEquals(Motor.Amplitude, motorOf(app))
+        AppHaptics(View(app), null) { true }.perform(Haptic.Confirm)
+        ShadowLooper.idleMainLooper()
+        assertTrue(shadow.isVibrating || shadow.pattern != null)
+    }
+
     private companion object {
         val PRIMITIVE_LIST = listOf(
             VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_TICK,

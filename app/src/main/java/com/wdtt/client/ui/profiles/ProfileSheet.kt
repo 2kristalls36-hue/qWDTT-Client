@@ -32,6 +32,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,18 +106,7 @@ fun ProfileSheet(
             }
         }
 
-        Block("Подписка") {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    view.short.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                )
-                if (view.untilText.isNotEmpty()) {
-                    Text(view.untilText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Text(view.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Block("Подписка") { SubscriptionFace(view) }
 
         // The profile's own call link matters only when connecting with a call link and no
         // VK account (off by default since VK closed anonymous joining).
@@ -265,6 +256,100 @@ private fun Block(title: String?, content: @Composable ColumnScope.() -> Unit) {
             )
         }
         content()
+    }
+}
+
+/** The colour of the subscription's state: green while active, amber near the end, red at it. */
+@Composable
+private fun toneColor(tone: SubscriptionTone): Color = when (tone) {
+    SubscriptionTone.Normal -> ActiveGreen
+    SubscriptionTone.Warn -> ToneColors.Warn
+    SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
+    SubscriptionTone.Unknown -> MaterialTheme.colorScheme.outline
+}
+
+private val ActiveGreen = Color(0xFF22C55E)
+
+/**
+ * Days left as a large figure with the word beside it, the same span in months below, and
+ * the last day as a calendar leaf on the right; the state sentence under a coloured dot.
+ */
+@Composable
+internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView) {
+    val tone = toneColor(view.tone)
+    val figure = if (view.tone == SubscriptionTone.Normal) MaterialTheme.colorScheme.onSurface else tone
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val left = view.daysLeft
+            if (left != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        left.toString(),
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = figure,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                    Text(
+                        SubscriptionText.dayWord(left),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
+            } else {
+                Text(
+                    view.short.replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = figure,
+                )
+            }
+            if (view.period.isNotEmpty()) {
+                Text(view.period, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        view.endDate?.let { CalendarLeaf(it, view.untilText, tone) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).background(tone, CircleShape))
+        Text(view.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val MONTHS = listOf("ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК")
+
+/** A leaf of a tear-off calendar: the month on a coloured band, the day, the year. */
+@Composable
+private fun CalendarLeaf(date: java.time.LocalDate, said: String, band: Color) {
+    Column(
+        Modifier
+            .size(width = 72.dp, height = 84.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clearAndSetSemantics { contentDescription = said },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(24.dp).background(band), contentAlignment = Alignment.Center) {
+            Text(
+                MONTHS[date.monthValue - 1],
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                color = Color.White,
+            )
+        }
+        Text(
+            date.dayOfMonth.toString(),
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            date.year.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

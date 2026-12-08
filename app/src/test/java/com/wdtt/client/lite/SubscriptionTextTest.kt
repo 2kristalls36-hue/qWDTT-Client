@@ -23,6 +23,20 @@ class SubscriptionTextTest {
         assertEquals("23 дня", SubscriptionText.days(23))
     }
 
+    @Test fun periodInMonths() {
+        val today = java.time.LocalDate.of(2026, 12, 8)
+        assertEquals("11 месяцев 14 дней", SubscriptionText.period(today, java.time.LocalDate.of(2027, 11, 22)))
+        assertEquals("1 год 2 месяца", SubscriptionText.period(today, java.time.LocalDate.of(2028, 2, 8)))
+        assertEquals("1 месяц 1 день", SubscriptionText.period(today, java.time.LocalDate.of(2027, 1, 9)))
+        assertEquals("5 лет", SubscriptionText.period(today, java.time.LocalDate.of(2031, 12, 8)))
+        // Under a month the days alone say it.
+        assertEquals("", SubscriptionText.period(today, java.time.LocalDate.of(2026, 12, 30)))
+        val v = SubscriptionText.view(info(endIn(349)), 3, now, zone)
+        assertEquals(349L, v.daysLeft)
+        assertEquals(java.time.LocalDate.of(2027, 11, 4), v.endDate)
+        assertEquals("11 месяцев 15 дней", v.period)
+    }
+
     @Test fun farAwayIsNormal() {
         val v = SubscriptionText.view(info(endIn(23)), 3, now, zone)
         assertEquals(SubscriptionTone.Normal, v.tone)

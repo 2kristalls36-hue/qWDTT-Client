@@ -18,21 +18,42 @@ data class SubscriptionView(
     val untilText: String,
     /** One formal sentence under the days left. */
     val hint: String,
+    /** Whole days left when there is an end ahead; null otherwise. */
+    val daysLeft: Long? = null,
+    /** The last day of the subscription; null when there is none. */
+    val endDate: LocalDate? = null,
+    /** The days left in years, months and days («11 месяцев 14 дней»); empty under a month. */
+    val period: String = "",
 )
 
 object SubscriptionText {
     private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru"))
 
-    fun days(n: Long): String {
+    fun days(n: Long): String = "$n ${dayWord(n)}"
+
+    /** «день», «дня», «дней» for [n]. */
+    fun dayWord(n: Long): String = plural(n, "день", "дня", "дней")
+
+    private fun plural(n: Long, one: String, few: String, many: String): String {
         val mod100 = n % 100
         val mod10 = n % 10
-        val word = when {
-            mod100 in 11..14 -> "дней"
-            mod10 == 1L -> "день"
-            mod10 in 2..4 -> "дня"
-            else -> "дней"
+        return when {
+            mod100 in 11..14 -> many
+            mod10 == 1L -> one
+            mod10 in 2..4 -> few
+            else -> many
         }
-        return "$n $word"
+    }
+
+    /** «1 год 2 месяца», «11 месяцев 14 дней»; empty for less than a month. */
+    fun period(today: LocalDate, end: LocalDate): String {
+        val p = java.time.Period.between(today, end)
+        if (p.isNegative || (p.years == 0 && p.months == 0)) return ""
+        return listOfNotNull(
+            p.years.takeIf { it > 0 }?.let { "$it ${plural(it.toLong(), "год", "года", "лет")}" },
+            p.months.takeIf { it > 0 }?.let { "$it ${plural(it.toLong(), "месяц", "месяца", "месяцев")}" },
+            p.days.takeIf { it > 0 }?.let { days(it.toLong()) },
+        ).joinToString(" ")
     }
 
     fun warnSentence(enabled: Boolean, days: Int): String =
@@ -60,17 +81,19 @@ object SubscriptionText {
         if (info.expiresAt <= 0L) {
             return SubscriptionView(SubscriptionTone.Normal, "бессрочно", "", "Подписка бессрочная.")
         }
-        val until = "до " + Instant.ofEpochSecond(info.expiresAt).atZone(zone).toLocalDate().format(dateFormat)
+        val end = Instant.ofEpochSecond(info.expiresAt).atZone(zone).toLocalDate()
+        val until = "до " + end.format(dateFormat)
         if (info.expiresAt * 1000 <= nowMs) {
             return SubscriptionView(SubscriptionTone.Expired, "истекла", "", "Срок подписки истёк.")
         }
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val left = daysLeft(info.expiresAt, today, zone)
+        val period = period(today, end)
         return when {
-            left <= 0 -> SubscriptionView(SubscriptionTone.Critical, "сегодня", until, "Срок подписки истекает сегодня.")
-            left == 1L -> SubscriptionView(SubscriptionTone.Critical, days(1), until, "Срок подписки истекает завтра.")
-            left <= warnDays -> SubscriptionView(SubscriptionTone.Warn, days(left), until, "Срок подписки истекает через ${days(left)}.")
-            else -> SubscriptionView(SubscriptionTone.Normal, days(left), until, "Подписка активна.")
+            left <= 0 -> SubscriptionView(SubscriptionTone.Critical, "сегодня", until, "Срок подписки истекает сегодня.", endDate = end)
+            left == 1L -> SubscriptionView(SubscriptionTone.Critical, days(1), until, "Срок подписки истекает завтра.", 1L, end)
+            left <= warnDays -> SubscriptionView(SubscriptionTone.Warn, days(left), until, "Срок подписки истекает через ${days(left)}.", left, end, period)
+            else -> SubscriptionView(SubscriptionTone.Normal, days(left), until, "Подписка активна.", left, end, period)
         }
     }
 }

@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -44,6 +47,42 @@ class SheetScreenshots {
         }
         compose.mainClock.advanceTimeBy(2000)
         captureScreenRoboImage("build/outputs/roborazzi/sheet_profile.png")
+    }
+
+    /** The subscription block in each state, light and dark, at the sheet's width, for review. */
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h1500dp-xxhdpi")
+    fun subscriptionFaces() {
+        val zone = java.time.ZoneId.of("Europe/Moscow")
+        val now = java.time.LocalDateTime.of(2026, 12, 8, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        fun end(days: Long) = java.time.LocalDateTime.of(2026, 12, 8, 12, 0).plusDays(days).atZone(zone).toEpochSecond()
+        fun view(expires: Long?) = com.wdtt.client.lite.SubscriptionText.view(
+            expires?.let { com.wdtt.client.lite.SubscriptionInfo(it, 2, 2, now) }, 3, now, zone,
+        )
+        val views = listOf(view(end(349)), view(end(3)), view(end(1)), view(1L), view(0L), view(null))
+        compose.setContent {
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+                listOf("light", "dark").forEach { theme ->
+                    ArdttTheme(theme) {
+                        androidx.compose.foundation.layout.Column(
+                            Modifier.weight(1f).fillMaxSize().background(MaterialTheme.colorScheme.background).padding(10.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        ) {
+                            views.forEach { v ->
+                                androidx.compose.foundation.layout.Column(
+                                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                                ) { com.wdtt.client.ui.profiles.SubscriptionFace(v) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // The date is read out whole by a screen reader.
+        org.junit.Assert.assertEquals(2, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("до 22 ноября 2027")).fetchSemanticsNodes().size)
+        captureScreenRoboImage("build/outputs/roborazzi/subscription_faces.png")
     }
 
     @Test fun logsSheetDark() {

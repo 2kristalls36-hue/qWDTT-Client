@@ -78,17 +78,34 @@ class HapticsTest {
         )
     }
 
-    /** The hidden window answers with «WDTT» in Morse code: ·−− −·· − −. */
-    @Test fun secretSpellsWdtt() {
-        val morse = beats(Haptic.Secret).drop(2)
-        val signs = morse.map { if (it.primitive == P_THUD) '-' else '.' }
-        // Letters are parted by the longer pause.
-        val letters = mutableListOf(StringBuilder())
-        morse.forEachIndexed { i, b ->
-            if (i > 0 && b.delayMs > 200) letters += StringBuilder()
-            letters.last().append(signs[i])
+    /** A power level is felt once; another level right after it is felt too. */
+    @Test fun eachLevelFeltOnce() {
+        val felt = mutableListOf<Float>()
+        val haptics = AppHaptics(null, { if (it == Haptic.Level) felt += 0f }) { true }
+        haptics.perform(Haptic.Level, 0.45f)
+        haptics.perform(Haptic.Level, 0.45f)
+        haptics.perform(Haptic.Level, 0.7f)
+        haptics.perform(Haptic.Level, 1f)
+        assertEquals(3, felt.size)
+    }
+
+    /** Slider notches grow along the track and stay soft at the top; none while it stands. */
+    @Test fun notchesGrowButStaySoft() {
+        val s = (0..20).map { com.wdtt.client.ui.home.notchStrength(it / 20f) }
+        assertTrue(s.zipWithNext().all { (a, b) -> b > a })
+        assertTrue(s.last() <= 0.6f)
+    }
+
+    /** Scrolling a list: a light patter, never faster than its gap. */
+    @Test fun scrollPatterIsSparse() {
+        val felt = mutableListOf<Haptic>()
+        val haptics = AppHaptics(null, { felt += it }) { true }
+        repeat(10) {
+            haptics.perform(Haptic.Scroll)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(20))
         }
-        assertEquals(listOf(".--", "-..", "-", "-"), letters.map { it.toString() })
+        assertTrue("$felt", felt.size in 2..4)
+        assertTrue(beats(Haptic.Scroll).single().scale < beats(Haptic.Tick).single().scale)
     }
 
     /** A motor whose strength can be set, without the fine effects: the steps as pulses. */

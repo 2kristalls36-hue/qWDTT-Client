@@ -35,16 +35,14 @@ enum class Haptic {
     Disconnected,
     /** A soft heartbeat while connecting. */
     Pulse,
-    /** A fine notch of the power slider between its stops. */
+    /** A notch of the power slider while it is dragged; firmer towards the top. */
     Detent,
-    /** The highest power level reached: a low, full knock. */
-    Heavy,
-    /** The tab bar droplet passes over a tab. */
-    TabPass,
+    /** A power level reached: a swell into a click, scaled by the level. */
+    Level,
     /** A step of the charge while the logo is held; stronger as it grows. */
     Charge,
-    /** The hidden window opened: a spin and «WDTT» in Morse code. */
-    Secret,
+    /** A row of a list scrolled past: the lightest touch. */
+    Scroll,
 }
 
 /** What the phone's vibration motor can play. */
@@ -74,7 +72,9 @@ class AppHaptics(
     private val enabled: () -> Boolean,
 ) {
     private var lastTickAt = Long.MIN_VALUE / 2
-    private var lastHeavyAt = Long.MIN_VALUE / 2
+    private var lastLevelAt = Long.MIN_VALUE / 2
+    private var lastScrollAt = Long.MIN_VALUE / 2
+    private var lastLevel = -1f
 
     private val vibrator: android.os.Vibrator? by lazy { view?.context?.let(::vibratorOf) }
 
@@ -93,20 +93,27 @@ class AppHaptics(
     fun perform(kind: Haptic, strength: Float = 1f) {
         if (!enabled()) return
         var scale = strength.coerceIn(0.1f, 1f)
-        if (kind == Haptic.Tick || kind == Haptic.Detent || kind == Haptic.TabPass) {
+        if (kind == Haptic.Scroll) {
+            // Rows passing in a fling: no faster than a light patter.
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastScrollAt < SCROLL_MIN_GAP_MS) return
+            lastScrollAt = now
+        }
+        if (kind == Haptic.Tick || kind == Haptic.Detent) {
             val now = android.os.SystemClock.uptimeMillis()
             val gap = now - lastTickAt
             // Closer than a frame or two: felt as one, not played again.
             if (gap < TICK_MIN_GAP_MS) return
             lastTickAt = now
-            // A run of ticks is lighter than a single one.
-            if (gap < TICK_RUN_MS) scale *= 0.7f
+            // A run of ticks is lighter than a single one (the notches keep their rise).
+            if (gap < TICK_RUN_MS && kind == Haptic.Tick) scale *= 0.7f
         }
-        if (kind == Haptic.Heavy) {
-            // The top level is reached once, however many ways tell of it.
+        if (kind == Haptic.Level) {
+            // A level is reached once, however many ways tell of it (the drag, the magnet).
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastHeavyAt < HEAVY_MIN_GAP_MS) return
-            lastHeavyAt = now
+            if (scale == lastLevel && now - lastLevelAt < LEVEL_MIN_GAP_MS) return
+            lastLevelAt = now
+            lastLevel = scale
         }
         record?.invoke(kind)
         val v = view ?: return
@@ -128,7 +135,8 @@ class AppHaptics(
         val Off = AppHaptics(null, null) { false }
         internal const val TICK_MIN_GAP_MS = 35L
         internal const val TICK_RUN_MS = 120L
-        internal const val HEAVY_MIN_GAP_MS = 300L
+        internal const val LEVEL_MIN_GAP_MS = 250L
+        internal const val SCROLL_MIN_GAP_MS = 70L
     }
 }
 
@@ -142,13 +150,14 @@ private fun systemConstant(kind: Haptic): Int? {
         Haptic.ToggleOff -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
         Haptic.Confirm, Haptic.Connected -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
         Haptic.Reject -> if (sdk >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-        Haptic.LongPress, Haptic.Secret, Haptic.Heavy -> HapticFeedbackConstants.LONG_PRESS
+        Haptic.LongPress -> HapticFeedbackConstants.LONG_PRESS
+        Haptic.Level -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
         // The system key press / release pair: supported everywhere, unlike the
         // gesture start / end signals that some firmware leaves silent.
         Haptic.Grab -> HapticFeedbackConstants.VIRTUAL_KEY
         Haptic.Drop, Haptic.Disconnected -> HapticFeedbackConstants.CONTEXT_CLICK
         // Too fine for a plain motor: it would only buzz.
-        Haptic.Pulse, Haptic.Detent, Haptic.TabPass, Haptic.Charge -> null
+        Haptic.Pulse, Haptic.Charge, Haptic.Scroll, Haptic.Detent -> null
     }
 }
 
@@ -194,19 +203,6 @@ internal fun richVibrator(context: android.content.Context): android.os.Vibrator
 /** A step of a composition: the primitive, its strength, the pause before it (ms). */
 internal data class Beat(val primitive: Int, val scale: Float, val delayMs: Int = 0)
 
-/** Morse code of «WDTT», the engine the app is built on: dot, dash, the pauses between. */
-private fun morseWdtt(): List<Beat> {
-    val dot = { delay: Int -> Beat(P_CLICK, 0.75f, delay) }
-    val dash = { delay: Int -> Beat(P_THUD, 0.9f, delay) }
-    // Within a letter 110 ms, between letters 330 ms.
-    return listOf(
-        dot(260), dash(110), dash(110), // W  ·−−
-        dash(330), dot(110), dot(110), // D  −··
-        dash(330), // T  −
-        dash(330), // T  −
-    )
-}
-
 /** What each kind is made of on a motor with the fine effects, at full strength. */
 internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     // A crisp, light stop.
@@ -229,13 +225,15 @@ internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     Haptic.Disconnected -> listOf(Beat(P_FALL, 0.7f), Beat(P_LOW_TICK, 0.8f, delayMs = 60), Beat(P_LOW_TICK, 0.5f, delayMs = 90), Beat(P_LOW_TICK, 0.3f, delayMs = 110))
     // A heartbeat: two soft beats close together.
     Haptic.Pulse -> listOf(Beat(P_LOW_TICK, 0.45f), Beat(P_LOW_TICK, 0.3f, delayMs = 130))
-    // The finest notch.
-    Haptic.Detent -> listOf(Beat(P_TICK, 0.35f))
-    Haptic.Heavy -> listOf(Beat(P_THUD, 1f), Beat(P_CLICK, 0.6f, delayMs = 40))
-    Haptic.TabPass -> listOf(Beat(P_TICK, 0.45f))
-    Haptic.Charge -> listOf(Beat(P_LOW_TICK, 0.7f))
-    // A swell like a spin, a knock, and «WDTT» tapped out in Morse.
-    Haptic.Secret -> listOf(Beat(P_SLOW_RISE, 0.8f), Beat(P_THUD, 1f)) + morseWdtt()
+    // A short swell settling into a click; the strength of the level scales both, so the
+    // highest level is felt as the fullest. Short enough not to tire on every change.
+    Haptic.Level -> listOf(Beat(P_RISE, 0.5f), Beat(P_CLICK, 0.7f))
+    // A notch: a plain tick, its strength set by where the thumb is.
+    Haptic.Detent -> listOf(Beat(P_TICK, 1f))
+    // A step of the charge: a click, its strength the whole of the rise.
+    Haptic.Charge -> listOf(Beat(P_CLICK, 1f))
+    // The lightest touch there is.
+    Haptic.Scroll -> listOf(Beat(P_TICK, 0.18f))
 }
 
 @androidx.annotation.RequiresApi(31)

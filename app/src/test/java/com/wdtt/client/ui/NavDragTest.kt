@@ -24,7 +24,6 @@ import com.wdtt.client.ui.components.layout.tabMagnet
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,7 +141,7 @@ class NavDragTest {
 
     @Test fun glassDropletVibratesOnTouchAndOnRelease() {
         // Liquid glass: one vibration when the droplet swells under the finger and one when
-        // it is let go, a light tick on the tab it passes; no click when it lands.
+        // it is let go; none on the tabs it passes, no click when it lands.
         val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
         var route = "a"
         glassBar(felt) { route = it }
@@ -156,9 +155,7 @@ class NavDragTest {
         }
         compose.mainClock.advanceTimeBy(2000)
         assertEquals("c", route)
-        assertEquals(Haptic.Grab, felt.first())
-        assertEquals(Haptic.Drop, felt.last())
-        assertTrue("$felt", felt.drop(1).dropLast(1).let { it.isNotEmpty() && it.all { k -> k == Haptic.TabPass } })
+        assertEquals(listOf(Haptic.Grab, Haptic.Drop), felt)
     }
 
     @Test fun glassTapVibratesOnTouchAndOnRelease() {

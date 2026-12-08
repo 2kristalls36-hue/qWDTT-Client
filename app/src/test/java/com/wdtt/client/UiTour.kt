@@ -155,7 +155,7 @@ class UiTour {
 
 
         // A long press on the logo: about the app.
-        compose.onAllNodesWithContentDescription("qWDTT Client")[0].performTouchInput { longClick() }
+        compose.onAllNodesWithContentDescription("qWDTT Client")[0].performTouchInput { longClick(durationMillis = com.wdtt.client.ui.home.LOGO_HOLD_MS + 300) }
         settle(8)
         shot(dir, "06_about")
         // No button: it goes with a tap beside it or «Назад».

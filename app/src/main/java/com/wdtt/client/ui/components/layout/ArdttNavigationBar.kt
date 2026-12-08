@@ -495,9 +495,8 @@ fun ArdttNavigationBar(
             val slot = (size.width - pad * 2) / count
             return ((x - pad) / slot - 0.5f + grab.anchor).coerceIn(0f, (count - 1).toFloat())
         }
-        // Vibration: once when the droplet is taken and once when it is let go; the glass
-        // droplet also ticks on each tab it passes. Liquid glass vibrates on touch and
-        // release (see grabWatch).
+        // Vibration: once when the droplet is taken and once when it is let go, none on
+        // the tabs it passes. Liquid glass vibrates on touch and release (see grabWatch).
         fun follow(x: Float) {
             if (!glassNow) {
                 // Plain bar: the tab under the finger opens at once, nothing slides.
@@ -513,10 +512,7 @@ fun ArdttNavigationBar(
                 return
             }
             val raw = positionAt(x)
-            val over = raw.roundToInt()
-            // The glass droplet: a light tick on each tab it passes over.
-            if (hover >= 0 && over != hover) haptics.perform(com.wdtt.client.ui.motion.Haptic.TabPass)
-            hover = over
+            hover = raw.roundToInt()
             val shown = if (magnetOn) tabMagnet(raw) else raw
             scope.launch { selPos.snapTo(shown) }
         }

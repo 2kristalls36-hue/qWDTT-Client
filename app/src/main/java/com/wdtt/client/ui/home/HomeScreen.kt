@@ -832,9 +832,9 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
 internal const val VK_WAIT_NOTICE = "VK временно ограничил запросы.\nПриложение повторит подключение автоматически."
 
 /**
- * A long press on the logo opens «О приложении». While it is held a charge grows under the
- * finger (ticks coming quicker and stronger); when the window opens, a swell, a knock and
- * «WDTT» tapped out in Morse code. A short tap feels nothing.
+ * Holding the logo opens «О приложении». While it is held the vibration grows under the
+ * finger, coming quicker and stronger, and at its peak the window opens. A short tap feels
+ * nothing; letting go early stops it.
  */
 internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHold(
     haptics: com.wdtt.client.ui.motion.AppHaptics,
@@ -842,28 +842,40 @@ internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHol
 ) = kotlinx.coroutines.coroutineScope {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
-        val timeout = viewConfiguration.longPressTimeoutMillis
+        // Longer than a plain long press: the rise has time to be felt.
+        val hold = maxOf(viewConfiguration.longPressTimeoutMillis, LOGO_HOLD_MS)
         val charge = launch {
-            // A tap is over before the charge begins.
-            val start = 120L
-            delay(start)
-            val steps = 7
-            val step = ((timeout - start) / steps).coerceAtLeast(20L)
-            repeat(steps) { i ->
-                haptics.perform(com.wdtt.client.ui.motion.Haptic.Charge, 0.2f + 0.7f * i / (steps - 1))
-                // Each step a little sooner than the last.
-                delay((step * (1.25f - 0.5f * i / (steps - 1))).toLong())
+            // A tap is over before the rise begins.
+            delay(LOGO_QUIET_MS)
+            for ((at, strength) in logoCharge(hold - LOGO_QUIET_MS)) {
+                delay(at)
+                haptics.perform(com.wdtt.client.ui.motion.Haptic.Charge, strength)
             }
         }
         var ended = false
-        withTimeoutOrNull(timeout) {
+        withTimeoutOrNull(hold) {
             waitForUpOrCancellation()
             ended = true
         }
         charge.cancel()
-        if (!ended) {
-            haptics.perform(com.wdtt.client.ui.motion.Haptic.Secret)
-            onOpen()
-        }
+        if (!ended) onOpen()
+    }
+}
+
+internal const val LOGO_HOLD_MS = 900L
+private const val LOGO_QUIET_MS = 120L
+
+/**
+ * The rise while the logo is held, spread over [spanMs]: pauses before each step (shorter
+ * and shorter) and the strength of each (growing to full at the last).
+ */
+internal fun logoCharge(spanMs: Long, steps: Int = 12): List<Pair<Long, Float>> {
+    // Pauses shrink in a steady ratio; scaled so that they fill the span.
+    val ratio = 0.85
+    val weights = List(steps) { Math.pow(ratio, it.toDouble()) }
+    val unit = spanMs / weights.sum()
+    return List(steps) { i ->
+        val t = i / (steps - 1f)
+        (weights[i] * unit).toLong().coerceAtLeast(16L) to (0.12f + 0.88f * t * t)
     }
 }

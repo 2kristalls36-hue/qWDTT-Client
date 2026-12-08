@@ -468,11 +468,12 @@ private fun PowerSlider(
                             } else if (abs(f - stop / 2f) > MAGNET_RADIUS) {
                                 caught = -1
                             }
-                            // Between the stops, fine notches: denser and firmer towards the top.
+                            // Notches all along the track, felt only while the thumb moves:
+                            // each a little firmer than the one before towards the top.
                             val notch = (f * NOTCHES).roundToInt()
                             if (notch != lastNotch) {
                                 if (lastNotch >= 0 && notch % (NOTCHES / 2) != 0) {
-                                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, 0.35f + 0.65f * f)
+                                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, notchStrength(f))
                                 }
                                 lastNotch = notch
                             }
@@ -616,11 +617,13 @@ internal fun levelStrength(stop: Int): Float = when (stop.coerceIn(0, 2)) {
     else -> 1f
 }
 
-/** Notches along the whole slider track; every sixth is a level. */
-private const val NOTCHES = 12
+/** Notches along the whole track (ten between two levels). */
+private const val NOTCHES = 20
 
-/** A level reached: a tick the stronger the higher, a full knock at the highest. */
+/** A notch at [f] along the track: light at the bottom, a little firmer up, never strong. */
+internal fun notchStrength(f: Float): Float = 0.15f + 0.4f * f.coerceIn(0f, 1f)
+
+/** A level reached: a swell that ends in a click, longer and firmer the higher the level. */
 internal fun feelStop(haptics: com.wdtt.client.ui.motion.AppHaptics, stop: Int) {
-    if (stop >= 2) haptics.perform(com.wdtt.client.ui.motion.Haptic.Heavy)
-    else haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(stop))
+    haptics.perform(com.wdtt.client.ui.motion.Haptic.Level, levelStrength(stop))
 }

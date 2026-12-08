@@ -206,6 +206,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     val screenGlass = com.wdtt.client.ui.components.surface.rememberScreenGlass()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.wdtt.client.ui.motion.MagnetSnapTick(listState)
+    com.wdtt.client.ui.motion.ScrollTicks(listState)
     com.wdtt.client.ui.motion.FrameMeter(listState, "Обход")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Обход",

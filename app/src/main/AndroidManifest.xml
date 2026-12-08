@@ -12,6 +12,8 @@
     <!-- On Wi‑Fi the mobile network is asked for a moment to look for whitelists (Whitelists). -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Touch feedback composed of the motor's fine effects where it has them (AppHaptics). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Trusted Wi‑Fi: the network name is only readable with access to location. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

@@ -398,7 +398,7 @@ private fun PowerSlider(
     fun select(frac: Float) {
         val next = PowerLevel.fromIndex((frac * 2).roundToInt())
         if (next != currentLevel) {
-            haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
+            haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(next.ordinal))
             currentOnChange(next)
         }
     }
@@ -406,7 +406,7 @@ private fun PowerSlider(
         dragging = false
         val stop = (pos.value * 2).roundToInt() / 2f
         select(stop)
-        scope.launch { pos.magnetTo(stop, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick) }) }
+        scope.launch { pos.magnetTo(stop, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength((stop * 2).roundToInt())) }) }
     }
 
     BoxWithConstraints(
@@ -446,7 +446,7 @@ private fun PowerSlider(
                             val f = fracAt(o.x)
                             select(f)
                             scope.launch {
-                                pos.magnetTo((f * 2).roundToInt() / 2f, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick) })
+                                pos.magnetTo((f * 2).roundToInt() / 2f, enabled = magnetOn, onContact = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength((f * 2).roundToInt())) })
                             }
                         }
                     }
@@ -462,7 +462,7 @@ private fun PowerSlider(
                             val stop = (f * 2).roundToInt()
                             if (magnetOn && abs(f - stop / 2f) <= MAGNET_CAPTURE && caught != stop) {
                                 caught = stop
-                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
+                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick, levelStrength(stop))
                             } else if (abs(f - stop / 2f) > MAGNET_RADIUS) {
                                 caught = -1
                             }
@@ -598,3 +598,10 @@ private fun PowerSlider(
 
 /** Share of the thumb lens bend across its top and bottom edges (see LiquidGlassPanel). */
 internal const val PowerThumbVerticalBend = 0.45f
+
+/** A stop of the power slider is felt the stronger, the higher the level: light, medium, full. */
+internal fun levelStrength(stop: Int): Float = when (stop.coerceIn(0, 2)) {
+    0 -> 0.45f
+    1 -> 0.7f
+    else -> 1f
+}

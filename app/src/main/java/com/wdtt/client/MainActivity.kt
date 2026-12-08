@@ -6,8 +6,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,11 +24,8 @@ import com.wdtt.client.ui.theme.ArdttTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val batteryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
-
-    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        checkAndRequestBattery()
-    }
+    // The battery exemption is asked once, after the first connection (BatteryExemption).
+    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     /** VPN consent lives on the Activity so it survives tab switches. */
     @Volatile
@@ -146,23 +141,6 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            checkAndRequestBattery()
-        }
-    }
-
-    private fun checkAndRequestBattery() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            try {
-                batteryLauncher.launch(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                )
-            } catch (_: Exception) {
-                // The system dialog is not available on this device.
-            }
         }
     }
 }

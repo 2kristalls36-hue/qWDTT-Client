@@ -189,6 +189,15 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     // While connecting with the screen in front of the user: a soft heartbeat, ten at most.
     val lifecycleNow = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val resumedNow by lifecycleNow.currentStateFlow.collectAsStateWithLifecycle()
+    // The first connection that worked, with the app in front: the battery exemption is
+    // asked, once in the app's life (BatteryExemption), after the connected feel settles.
+    LaunchedEffect(state) {
+        if (state != TunnelUiState.On) return@LaunchedEffect
+        delay(BATTERY_ASK_DELAY_MS)
+        if (lifecycleNow.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            com.wdtt.client.lite.BatteryExemption.askOnce(context)
+        }
+    }
     val beating = state == TunnelUiState.Connecting && com.wdtt.client.ui.motion.LocalScreenShown.current &&
         resumedNow.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
     LaunchedEffect(beating) {
@@ -865,6 +874,9 @@ internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHol
 }
 
 internal const val LOGO_HOLD_MS = 900L
+
+/** The battery exemption is asked this long after the first connection, not over its feel. */
+internal const val BATTERY_ASK_DELAY_MS = 1500L
 private const val LOGO_QUIET_MS = 120L
 
 /**

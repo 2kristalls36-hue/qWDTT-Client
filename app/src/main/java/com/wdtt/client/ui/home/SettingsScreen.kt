@@ -300,6 +300,7 @@ fun SettingsScreen() {
                         else "Приложение не будет подключаться автоматически."
                     )
                     TunnelNotificationSetting(lite)
+                    BackgroundWorkSetting()
                     TrustedWifiSettings(lite)
                 }
                 }
@@ -481,6 +482,30 @@ private fun TunnelNotificationSetting(lite: LiteSettings) {
         }
     }
     Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
+}
+
+/** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */
+internal object BackgroundWorkText {
+    const val TITLE = "Работа в фоне"
+    const val ON = "Система не ограничивает работу приложения в фоне."
+    const val OFF = "Система может останавливать подключение в фоне для экономии заряда."
+}
+
+@Composable
+private fun BackgroundWorkSetting() {
+    val context = LocalContext.current
+    var exempt by remember { mutableStateOf(com.wdtt.client.lite.BatteryExemption.exempt(context)) }
+    // The answer is given in a system window: read again whenever the app comes back.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        exempt = com.wdtt.client.lite.BatteryExemption.exempt(context)
+        onPauseOrDispose { }
+    }
+    SwitchLine(BackgroundWorkText.TITLE, exempt) { on ->
+        // Only the system changes it: the dialog to allow, its list to take it back.
+        if (on) com.wdtt.client.lite.BatteryExemption.ask(context)
+        else com.wdtt.client.lite.BatteryExemption.openList(context)
+    }
+    Hint(if (exempt) BackgroundWorkText.ON else BackgroundWorkText.OFF)
 }
 
 internal object UpdateNoticeText {

@@ -99,8 +99,22 @@ class HapticsTest {
         val s = (0..20).map { com.wdtt.client.ui.home.notchStrength(it / 20f) }
         assertTrue(s.zipWithNext().all { (a, b) -> b > a })
         assertTrue(s.last() <= 0.85f)
-        // Half as strong again as the first tuning.
-        assertEquals(0.55f * 1.5f, s.last(), 0.03f)
+        // Clear already at the bottom, about 0.8 of full at the top.
+        assertTrue(s.first() >= 0.3f)
+        assertEquals(0.82f, s.last(), 0.02f)
+        // Dense enough to be felt as a roll all along the track.
+        assertTrue(com.wdtt.client.ui.home.NOTCHES >= 40)
+    }
+
+    /** The droplet's swell is about twice its first tuning, its rise and fall kept. */
+    @Test fun dropletSwellTwiceAsStrong() {
+        val s = dropletSwell().map { it.scale }
+        val first = listOf(0.30f, 0.45f, 0.60f, 0.68f, 0.62f, 0.50f, 0.38f, 0.26f, 0.16f)
+        assertTrue(s.sum() >= first.sum() * 1.6f)
+        assertEquals(1f, s.max(), 0f)
+        val peak = s.indexOf(s.max())
+        assertTrue(s.take(peak + 1).zipWithNext().all { (a, b) -> b > a })
+        assertTrue(s.drop(peak).zipWithNext().all { (a, b) -> b < a })
     }
 
     /** A level is felt where the thumb passes its point, not at the halfway between. */

@@ -203,9 +203,12 @@ internal fun richVibrator(context: android.content.Context): android.os.Vibrator
 /** A step of a composition: the primitive, its strength, the pause before it (ms). */
 internal data class Beat(val primitive: Int, val scale: Float, val delayMs: Int = 0)
 
-/** The droplet's swell: light ticks 35 ms apart rising and settling over about 300 ms, like its spring. */
+/**
+ * The droplet's swell: ticks 35 ms apart rising and settling over about 300 ms, like its spring.
+ * Twice as strong as at first, the peak at the tick's full strength; the shape is kept.
+ */
 internal fun dropletSwell(): List<Beat> =
-    listOf(0.30f, 0.45f, 0.60f, 0.68f, 0.62f, 0.50f, 0.38f, 0.26f, 0.16f)
+    listOf(0.60f, 0.85f, 0.97f, 1f, 0.97f, 0.88f, 0.72f, 0.52f, 0.32f)
         .mapIndexed { i, s -> Beat(P_TICK, s, delayMs = if (i == 0) 0 else DROPLET_STEP_MS) }
 
 internal const val DROPLET_STEP_MS = 35

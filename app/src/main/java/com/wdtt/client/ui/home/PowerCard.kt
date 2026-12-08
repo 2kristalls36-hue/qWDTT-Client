@@ -620,11 +620,14 @@ internal fun levelStrength(stop: Int): Float = when (stop.coerceIn(0, 2)) {
     else -> 1f
 }
 
-/** Notches along the whole track (ten between two levels). */
-private const val NOTCHES = 20
+/** Notches along the whole track (twenty between two levels): felt as a steady roll, not as steps. */
+internal const val NOTCHES = 40
 
-/** A notch at [f] along the track: light at the bottom, firmer up, short of full at the top. */
-internal fun notchStrength(f: Float): Float = 0.22f + 0.6f * f.coerceIn(0f, 1f)
+/**
+ * A notch at [f] along the track: already clear at the bottom, firmer the higher the power,
+ * short of full at the top.
+ */
+internal fun notchStrength(f: Float): Float = 0.32f + 0.5f * f.coerceIn(0f, 1f)
 
 /** The thumb went from [from] to [to] across (or onto) the point [at]; the ends count when reached. */
 internal fun passes(from: Float, to: Float, at: Float): Boolean {

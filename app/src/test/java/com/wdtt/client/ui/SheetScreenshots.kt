@@ -58,7 +58,7 @@ class SheetScreenshots {
         fun view(expires: Long?) = com.wdtt.client.lite.SubscriptionText.view(
             expires?.let { com.wdtt.client.lite.SubscriptionInfo(it, 2, 2, now) }, 3, now, zone,
         )
-        val views = listOf(view(end(349)), view(end(3)), view(end(1)), view(1L), view(0L), view(null))
+        val views = listOf(view(end(349)), view(end(3)), view(end(1)), view(end(268)), view(1L), view(0L), view(null))
         compose.setContent {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
                 listOf("light", "dark").forEach { theme ->

@@ -319,7 +319,8 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView) {
     }
 }
 
-private val MONTHS = listOf("ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК")
+/** Months shortened by the rules of Russian: «март» and «май» are not shortened. */
+internal val MONTHS = listOf("ЯНВ.", "ФЕВР.", "МАРТ", "АПР.", "МАЙ", "ИЮН.", "ИЮЛ.", "АВГ.", "СЕНТ.", "ОКТ.", "НОЯБ.", "ДЕК.")
 
 /** A leaf of a tear-off calendar: the month on a coloured band, the day, the year. */
 @Composable

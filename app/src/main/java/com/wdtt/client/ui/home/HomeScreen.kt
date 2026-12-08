@@ -292,7 +292,20 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.92f),
             exit = androidx.compose.animation.fadeOut(tween(160)),
         ) {
-            WhitelistsPill()
+            var open by remember { mutableStateOf(false) }
+            val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+            WhitelistsPill(
+                Modifier
+                    .semantics { role = androidx.compose.ui.semantics.Role.Button }
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                        open = true
+                    },
+            )
+            if (open) WhitelistsSheet(onDismiss = { open = false })
         }
         StatsRow(
             visible = state == TunnelUiState.On,
@@ -431,11 +444,11 @@ private enum class HomeSlot { Notice }
 
 /** Whitelists found on the mobile network: a quiet amber pill, a fact rather than an error. */
 @Composable
-private fun WhitelistsPill() {
+private fun WhitelistsPill(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
     Row(
-        Modifier
+        modifier
             .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
             .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape)
             .padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
@@ -587,36 +600,31 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("Время", uptime, null, Modifier.weight(1f))
-            TrafficTile(traffic, arrowColor, Modifier.weight(1f))
+            // On the corner of the traffic tile: nothing moves when it comes or goes.
+            Box(Modifier.weight(1f)) {
+                TrafficTile(traffic, arrowColor, Modifier.fillMaxWidth())
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = visible && whitelists,
+                    modifier = Modifier.align(Alignment.TopStart).offset(x = (-18).dp, y = (-18).dp),
+                    enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
+                    exit = androidx.compose.animation.fadeOut(tween(160)),
+                ) {
+                    WhitelistsMark()
+                }
+            }
             StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
-        }
-        // On the corner of the first tile: nothing moves when it comes or goes.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = visible && whitelists,
-            modifier = Modifier.align(Alignment.TopStart).offset(x = (-18).dp, y = (-18).dp),
-            enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
-            exit = androidx.compose.animation.fadeOut(tween(160)),
-        ) {
-            WhitelistsMark()
         }
     }
 }
 
 /**
  * While connected, whitelists of the mobile network: a small mark on the corner of the
- * statistics. A tap opens it into the words for a few seconds, over the tiles (the status
- * line stays in view).
+ * traffic tile. A tap brings up the card with the details from below.
  */
 @Composable
 private fun WhitelistsMark() {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
-    var told by remember { mutableStateOf(false) }
-    LaunchedEffect(told) {
-        if (told) {
-            delay(3000)
-            told = false
-        }
-    }
+    var open by remember { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.CircleShape
     // A finger-sized place to tap, the mark drawn small in its middle.
     Box(
@@ -631,7 +639,7 @@ private fun WhitelistsMark() {
                 indication = null,
             ) {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                told = !told
+                open = true
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -647,33 +655,8 @@ private fun WhitelistsMark() {
                 tint = ToneColors.Warn, modifier = Modifier.size(13.dp),
             )
         }
-        if (told) {
-            androidx.compose.ui.window.Popup(
-                popupPositionProvider = WhitelistsFromMark,
-                onDismissRequest = { told = false },
-            ) {
-                WhitelistsPill()
-            }
-        }
     }
-}
-
-/**
- * The pill where the mark is: the round end of the pill on the mark, at its height, as if
- * the mark opened into it; kept inside the window.
- */
-internal object WhitelistsFromMark : androidx.compose.ui.window.PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: androidx.compose.ui.unit.IntRect,
-        windowSize: androidx.compose.ui.unit.IntSize,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        popupContentSize: androidx.compose.ui.unit.IntSize,
-    ): androidx.compose.ui.unit.IntOffset {
-        val centre = anchorBounds.center
-        val x = (centre.x - popupContentSize.height / 2).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val y = (centre.y - popupContentSize.height / 2).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
-        return androidx.compose.ui.unit.IntOffset(x, y)
-    }
+    if (open) WhitelistsSheet(onDismiss = { open = false })
 }
 
 /** As in the notification: one way of writing traffic. */

@@ -184,6 +184,27 @@ object Whitelists {
     private var lastLogged: String? = null
     /** The network the last request was for: the remembered finding is shown once per network. */
     private var seen: Network? = null
+    /** When the finding shown was made (wall clock), and whether over Wi‑Fi: for [details]. */
+    @Volatile private var foundAt = 0L
+    @Volatile private var foundOverWifi = false
+
+    /** What the home screen's card on whitelists says besides the finding itself. */
+    data class Details(
+        /** The operator's name as the system has it; null when unknown. */
+        val operator: String?,
+        /** When the finding was made (wall clock); 0 when not known. */
+        val checkedAt: Long,
+        /** Checked by bringing the mobile network up while on Wi‑Fi. */
+        val overWifi: Boolean,
+    )
+
+    fun details(context: Context): Details = Details(
+        operator = runCatching {
+            context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperatorName
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() },
+        checkedAt = foundAt,
+        overWifi = foundOverWifi,
+    )
 
     /** Checks outlive the screen that asked for them. */
     private val scope = CoroutineScope(
@@ -226,7 +247,11 @@ object Whitelists {
             }
             if (seen != info.network) {
                 seen = info.network
-                remembered(context, info)?.let { state.value = it }
+                remembered(context, info)?.let { (found, at) ->
+                    state.value = found
+                    foundAt = at
+                    foundOverWifi = !info.cellular
+                }
             }
             if (running?.isActive == true && runningFor == info) return
             runningFor = info
@@ -261,6 +286,8 @@ object Whitelists {
                 state.value = v == Verdict.Detected
                 checkedFor = info.network
                 checkedAt = android.os.SystemClock.elapsedRealtime()
+                foundAt = System.currentTimeMillis()
+                foundOverWifi = false
                 remember(context, v)
                 log("[СЕТЬ] мобильная сеть: ${said(v)}", now)
             }
@@ -287,6 +314,10 @@ object Whitelists {
         if (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null) {
             state.value = v == Verdict.Detected
             checkedFor = over
+            if (v != null) {
+                foundAt = System.currentTimeMillis()
+                foundOverWifi = true
+            }
             v?.let { remember(context, it) }
             log("[СЕТЬ] мобильная сеть (проверка при Wi‑Fi): ${v?.let(::said) ?: "недоступна"}", now)
         }
@@ -330,14 +361,14 @@ object Whitelists {
      * The last finding for the operator, if recent; on Wi‑Fi only with mobile data on (the
      * mobile network is not checked otherwise).
      */
-    private fun remembered(context: Context, info: DefaultNetwork.Info): Boolean? {
+    private fun remembered(context: Context, info: DefaultNetwork.Info): Pair<Boolean, Long>? {
         if (!info.cellular && !mobileDataOn(context)) return null
         val op = operator(context).ifBlank { return null }
         val p = runCatching { prefs(context) }.getOrNull() ?: return null
         val at = p.getLong("$op.at", 0L)
         val age = System.currentTimeMillis() - at
         if (at == 0L || age < 0 || age > REMEMBER_MS) return null
-        return p.getBoolean("$op.detected", false)
+        return p.getBoolean("$op.detected", false) to at
     }
 
     private fun mobileDataOn(context: Context): Boolean = runCatching {
@@ -412,15 +443,19 @@ object Whitelists {
         state.value = false
         checkedFor = null
         checkedAt = 0L
+        foundAt = 0L
+        foundOverWifi = false
         lastLogged = null
     }
 
     /** Tests: as if [network] had just been checked with this result. */
     @androidx.annotation.VisibleForTesting
-    internal fun pretend(network: Network, detected: Boolean) {
+    internal fun pretend(network: Network, detected: Boolean, at: Long = System.currentTimeMillis(), overWifi: Boolean = false) {
         state.value = detected
         checkedFor = network
         checkedAt = android.os.SystemClock.elapsedRealtime()
+        foundAt = at
+        foundOverWifi = overWifi
         seen = network
     }
 }

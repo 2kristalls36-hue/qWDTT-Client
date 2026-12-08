@@ -204,14 +204,13 @@ internal fun richVibrator(context: android.content.Context): android.os.Vibrator
 internal data class Beat(val primitive: Int, val scale: Float, val delayMs: Int = 0)
 
 /**
- * The droplet's swell: ticks 35 ms apart rising and settling over about 300 ms, like its spring.
- * Twice as strong as at first, the peak at the tick's full strength; the shape is kept.
+ * The droplet: one firm click when it is taken and one when it is let go, the same; a quick
+ * tap is felt once (the bar leaves out the second, see [DROPLET_TAP_MS]).
  */
-internal fun dropletSwell(): List<Beat> =
-    listOf(0.60f, 0.85f, 0.97f, 1f, 0.97f, 0.88f, 0.72f, 0.52f, 0.32f)
-        .mapIndexed { i, s -> Beat(P_TICK, s, delayMs = if (i == 0) 0 else DROPLET_STEP_MS) }
+internal val DROPLET_CLICK = Beat(P_CLICK, 0.85f)
 
-internal const val DROPLET_STEP_MS = 35
+/** A press of the droplet shorter than this is a tap: felt once, on the touch. */
+const val DROPLET_TAP_MS = 250L
 
 /** What each kind is made of on a motor with the fine effects, at full strength. */
 internal fun beats(kind: Haptic): List<Beat> = when (kind) {
@@ -228,7 +227,7 @@ internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     Haptic.LongPress -> listOf(Beat(P_RISE, 0.6f), Beat(P_CLICK, 1f))
     // Picked up and let go: the same soft swell, as long as the droplet takes to grow or
     // shrink back (its spring settles in about 300 ms).
-    Haptic.Grab, Haptic.Drop -> dropletSwell()
+    Haptic.Grab, Haptic.Drop -> listOf(DROPLET_CLICK)
     // Connected: a slow swell that locks in — click, then a firmer click.
     Haptic.Connected -> listOf(Beat(P_SLOW_RISE, 0.5f), Beat(P_CLICK, 0.7f), Beat(P_CLICK, 1f, delayMs = 90))
     // Disconnected: three steps down, each softer.

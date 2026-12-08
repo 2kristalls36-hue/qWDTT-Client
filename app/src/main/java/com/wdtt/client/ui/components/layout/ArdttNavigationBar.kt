@@ -470,14 +470,19 @@ fun ArdttNavigationBar(
             touching = true
             haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
             if (!onDroplet && !dragging) scope.launch { travelTo(at) }
+            var upAt = down.uptimeMillis
             try {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    upAt = event.changes.maxOfOrNull { it.uptimeMillis } ?: upAt
                     if (event.changes.none { it.pressed }) break
                 }
             } finally {
                 touching = false
-                haptics.perform(com.wdtt.client.ui.motion.Haptic.Drop)
+                // Held: felt again when let go. A quick tap is felt once, on the touch.
+                if (upAt - down.uptimeMillis >= com.wdtt.client.ui.motion.DROPLET_TAP_MS) {
+                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Drop)
+                }
                 // A tap selects the tab on release. A press that ends without selecting
                 // (the finger slid off the bar) puts the droplet back on the current tab.
                 scope.launch {
@@ -496,7 +501,8 @@ fun ArdttNavigationBar(
             return ((x - pad) / slot - 0.5f + grab.anchor).coerceIn(0f, (count - 1).toFloat())
         }
         // Vibration: once when the droplet is taken and once when it is let go, none on
-        // the tabs it passes. Liquid glass vibrates on touch and release (see grabWatch).
+        // the tabs it passes. Liquid glass vibrates on touch and on release after a hold;
+        // a quick tap only once (see grabWatch).
         fun follow(x: Float) {
             if (!glassNow) {
                 // Plain bar: the tab under the finger opens at once, nothing slides.

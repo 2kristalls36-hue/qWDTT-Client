@@ -56,9 +56,8 @@ class HapticsTest {
         assertEquals(beats(Haptic.Grab), beats(Haptic.Drop))
         val all = Haptic.values().filter { it != Haptic.Drop }.map { beats(it) }
         assertEquals(all.size, all.toSet().size)
-        // The swell lasts about as long as the droplet's spring.
-        val span = beats(Haptic.Grab).sumOf { it.delayMs }
-        assertTrue("swell $span ms", span in 250..330)
+        // The droplet: a single click, not a swell.
+        assertEquals(1, beats(Haptic.Grab).size)
         assertTrue(beats(Haptic.Confirm).last().scale > beats(Haptic.Confirm).first().scale)
         assertTrue(beats(Haptic.Tick).single().scale < beats(Haptic.Click).single().scale)
         assertTrue(com.wdtt.client.ui.home.levelStrength(0) < com.wdtt.client.ui.home.levelStrength(1))
@@ -104,17 +103,6 @@ class HapticsTest {
         assertEquals(0.82f, s.last(), 0.02f)
         // Dense enough to be felt as a roll all along the track.
         assertTrue(com.wdtt.client.ui.home.NOTCHES >= 40)
-    }
-
-    /** The droplet's swell is about twice its first tuning, its rise and fall kept. */
-    @Test fun dropletSwellTwiceAsStrong() {
-        val s = dropletSwell().map { it.scale }
-        val first = listOf(0.30f, 0.45f, 0.60f, 0.68f, 0.62f, 0.50f, 0.38f, 0.26f, 0.16f)
-        assertTrue(s.sum() >= first.sum() * 1.6f)
-        assertEquals(1f, s.max(), 0f)
-        val peak = s.indexOf(s.max())
-        assertTrue(s.take(peak + 1).zipWithNext().all { (a, b) -> b > a })
-        assertTrue(s.drop(peak).zipWithNext().all { (a, b) -> b < a })
     }
 
     /** A level is felt where the thumb passes its point, not at the halfway between. */

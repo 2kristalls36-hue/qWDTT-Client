@@ -158,11 +158,27 @@ class NavDragTest {
         assertEquals(listOf(Haptic.Grab, Haptic.Drop), felt)
     }
 
-    @Test fun glassTapVibratesOnTouchAndOnRelease() {
+    @Test fun glassTapVibratesOnce() {
         val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
         var route = "a"
         glassBar(felt) { route = it }
         compose.onNodeWithText("Tab c").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals("c", route)
+        // A quick tap: one vibration, on the touch.
+        assertEquals(listOf(Haptic.Grab), felt)
+    }
+
+    @Test fun glassHoldVibratesOnTouchAndOnRelease() {
+        val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
+        var route = "a"
+        glassBar(felt) { route = it }
+        val c = compose.onNodeWithText("Tab c").fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput {
+            down(c)
+            advanceEventTime(com.wdtt.client.ui.motion.DROPLET_TAP_MS + 200)
+            up()
+        }
         compose.mainClock.advanceTimeBy(2000)
         assertEquals("c", route)
         assertEquals(listOf(Haptic.Grab, Haptic.Drop), felt)

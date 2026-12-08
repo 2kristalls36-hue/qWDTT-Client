@@ -76,19 +76,16 @@ class WallpaperShots {
         shot("dark_bright", 1f)
     }
 
-    @Test fun lightsDrift() {
-        // The lights under the wallpaper some seconds apart: they have moved.
+    /** Nothing moves on the wallpaper: the same picture some seconds apart, calm and bright. */
+    @Test fun still() {
         screen("dark")
-        shot("dark_lights_0", 0f)
-        compose.mainClock.advanceTimeBy(8000)
-        shot("dark_lights_8s", 0f)
-    }
-
-    @Test fun neonFlows() {
-        // Максимальный: the neon through the dots the two lights open, some seconds apart.
-        screen("dark")
-        shot("dark_neon_0", 1f)
-        compose.mainClock.advanceTimeBy(6000)
-        shot("dark_neon_8s", 1f)
+        for (k in listOf(0f, 1f)) {
+            shot("dark_still_a", k)
+            compose.mainClock.advanceTimeBy(8000)
+            shot("dark_still_b", k)
+            val a = java.io.File("build/outputs/roborazzi/wallpaper_dark_still_a.png").readBytes()
+            val b = java.io.File("build/outputs/roborazzi/wallpaper_dark_still_b.png").readBytes()
+            org.junit.Assert.assertArrayEquals("level $k", a, b)
+        }
     }
 }

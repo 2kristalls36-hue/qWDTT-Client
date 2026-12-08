@@ -216,7 +216,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         )
         // The dots lean a little with the phone (not with the animations off or in battery saver).
         val wallpaperTilt = com.wdtt.client.ui.motion.rememberDeviceTilt(motionAllowed)
-        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed, tilt = wallpaperTilt.takeIf { motionAllowed })
+        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, tilt = wallpaperTilt.takeIf { motionAllowed })
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).

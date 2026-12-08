@@ -396,11 +396,12 @@ private fun PowerSlider(
     val currentLevel by rememberUpdatedState(level)
     val currentOnChange by rememberUpdatedState(onLevelChange)
     var lastNotch by remember { mutableIntStateOf(-1) }
+    var lastFrac by remember { mutableFloatStateOf(-1f) }
     fun fracAt(x: Float) = ((x - pad) / (widthPx - 2 * pad)).coerceIn(0f, 1f)
     fun select(frac: Float) {
         val next = PowerLevel.fromIndex((frac * 2).roundToInt())
         if (next != currentLevel) {
-            feelStop(haptics, next.ordinal)
+            // Felt where the thumb passes the level's point, not here at the halfway.
             currentOnChange(next)
         }
     }
@@ -454,29 +455,31 @@ private fun PowerSlider(
                     }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragging = true; lastNotch = -1 },
+                            onDragStart = { o -> dragging = true; lastNotch = -1; lastFrac = fracAt(o.x) },
                             onDragEnd = { settle() },
                             onDragCancel = { settle() },
                         ) { change, _ ->
                             val f = fracAt(change.position.x)
                             val shown = if (magnetOn) magnet(f) else f
-                            // A light tick when the thumb catches a stop.
                             val stop = (f * 2).roundToInt()
-                            if (magnetOn && abs(f - stop / 2f) <= MAGNET_CAPTURE && caught != stop) {
-                                caught = stop
-                                feelStop(haptics, stop)
-                            } else if (abs(f - stop / 2f) > MAGNET_RADIUS) {
-                                caught = -1
-                            }
-                            // Notches all along the track, felt only while the thumb moves:
-                            // each a little firmer than the one before towards the top.
-                            val notch = (f * NOTCHES).roundToInt()
-                            if (notch != lastNotch) {
-                                if (lastNotch >= 0 && notch % (NOTCHES / 2) != 0) {
-                                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, notchStrength(f))
+                            if (abs(f - stop / 2f) > MAGNET_RADIUS) caught = -1
+                            // A level is felt where the thumb passes its point.
+                            val passed = (0..2).firstOrNull { i -> passes(lastFrac, f, i / 2f) }
+                            if (passed != null && caught != passed) {
+                                caught = passed
+                                feelStop(haptics, passed)
+                            } else {
+                                // Notches all along the track, felt only while the thumb moves:
+                                // each a little firmer than the one before towards the top.
+                                val notch = (f * NOTCHES).roundToInt()
+                                if (notch != lastNotch) {
+                                    if (lastNotch >= 0 && notch % (NOTCHES / 2) != 0) {
+                                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, notchStrength(f))
+                                    }
+                                    lastNotch = notch
                                 }
-                                lastNotch = notch
                             }
+                            lastFrac = f
                             scope.launch { pos.snapTo(shown) }
                             select(f)
                         }
@@ -620,8 +623,15 @@ internal fun levelStrength(stop: Int): Float = when (stop.coerceIn(0, 2)) {
 /** Notches along the whole track (ten between two levels). */
 private const val NOTCHES = 20
 
-/** A notch at [f] along the track: light at the bottom, a little firmer up, never strong. */
-internal fun notchStrength(f: Float): Float = 0.15f + 0.4f * f.coerceIn(0f, 1f)
+/** A notch at [f] along the track: light at the bottom, firmer up, short of full at the top. */
+internal fun notchStrength(f: Float): Float = 0.22f + 0.6f * f.coerceIn(0f, 1f)
+
+/** The thumb went from [from] to [to] across (or onto) the point [at]; the ends count when reached. */
+internal fun passes(from: Float, to: Float, at: Float): Boolean {
+    if (from < 0f || from == to) return false
+    if (to == at) return from != at
+    return (from - at) * (to - at) < 0f
+}
 
 /** A level reached: a swell that ends in a click, longer and firmer the higher the level. */
 internal fun feelStop(haptics: com.wdtt.client.ui.motion.AppHaptics, stop: Int) {

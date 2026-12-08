@@ -27,7 +27,7 @@ enum class Haptic {
     LongPress,
     /** Something was picked up under the finger (the tab bar droplet swells). */
     Grab,
-    /** It was let go (the droplet shrinks back); lighter than [Grab]. */
+    /** It was let go (the droplet shrinks back); felt the same as [Grab]. */
     Drop,
     /** The tunnel is up: a swell that locks in with a firm double click. */
     Connected,
@@ -154,8 +154,8 @@ private fun systemConstant(kind: Haptic): Int? {
         Haptic.Level -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
         // The system key press / release pair: supported everywhere, unlike the
         // gesture start / end signals that some firmware leaves silent.
-        Haptic.Grab -> HapticFeedbackConstants.VIRTUAL_KEY
-        Haptic.Drop, Haptic.Disconnected -> HapticFeedbackConstants.CONTEXT_CLICK
+        Haptic.Grab, Haptic.Drop -> HapticFeedbackConstants.VIRTUAL_KEY
+        Haptic.Disconnected -> HapticFeedbackConstants.CONTEXT_CLICK
         // Too fine for a plain motor: it would only buzz.
         Haptic.Pulse, Haptic.Charge, Haptic.Scroll, Haptic.Detent -> null
     }
@@ -203,6 +203,13 @@ internal fun richVibrator(context: android.content.Context): android.os.Vibrator
 /** A step of a composition: the primitive, its strength, the pause before it (ms). */
 internal data class Beat(val primitive: Int, val scale: Float, val delayMs: Int = 0)
 
+/** The droplet's swell: light ticks 35 ms apart rising and settling over about 300 ms, like its spring. */
+internal fun dropletSwell(): List<Beat> =
+    listOf(0.30f, 0.45f, 0.60f, 0.68f, 0.62f, 0.50f, 0.38f, 0.26f, 0.16f)
+        .mapIndexed { i, s -> Beat(P_TICK, s, delayMs = if (i == 0) 0 else DROPLET_STEP_MS) }
+
+internal const val DROPLET_STEP_MS = 35
+
 /** What each kind is made of on a motor with the fine effects, at full strength. */
 internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     // A crisp, light stop.
@@ -216,9 +223,9 @@ internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     // Refused: two low knocks, plain to tell from success.
     Haptic.Reject -> listOf(Beat(P_THUD, 1f), Beat(P_THUD, 0.7f, delayMs = 110))
     Haptic.LongPress -> listOf(Beat(P_RISE, 0.6f), Beat(P_CLICK, 1f))
-    // Picked up and let go: the drop lighter than the grab.
-    Haptic.Grab -> listOf(Beat(P_RISE, 0.35f), Beat(P_CLICK, 0.55f))
-    Haptic.Drop -> listOf(Beat(P_LOW_TICK, 0.6f))
+    // Picked up and let go: the same soft swell, as long as the droplet takes to grow or
+    // shrink back (its spring settles in about 300 ms).
+    Haptic.Grab, Haptic.Drop -> dropletSwell()
     // Connected: a slow swell that locks in — click, then a firmer click.
     Haptic.Connected -> listOf(Beat(P_SLOW_RISE, 0.5f), Beat(P_CLICK, 0.7f), Beat(P_CLICK, 1f, delayMs = 90))
     // Disconnected: three steps down, each softer.

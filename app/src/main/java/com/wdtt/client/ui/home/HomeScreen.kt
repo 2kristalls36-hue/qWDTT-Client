@@ -833,8 +833,8 @@ internal const val VK_WAIT_NOTICE = "VK временно ограничил за
 
 /**
  * Holding the logo opens «О приложении». While it is held the vibration grows under the
- * finger, coming quicker and stronger, and at its peak the window opens. A short tap feels
- * nothing; letting go early stops it.
+ * finger, coming quicker and stronger, and at its peak the window opens. The touch itself
+ * is felt at once with a light click; letting go early stops the rise.
  */
 internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHold(
     haptics: com.wdtt.client.ui.motion.AppHaptics,
@@ -842,6 +842,8 @@ internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.logoHol
 ) = kotlinx.coroutines.coroutineScope {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
+        // Felt at once under the finger; the rise follows if it stays.
+        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click, 0.6f)
         // Longer than a plain long press: the rise has time to be felt.
         val hold = maxOf(viewConfiguration.longPressTimeoutMillis, LOGO_HOLD_MS)
         val charge = launch {

@@ -38,7 +38,9 @@ class LogoHoldTest {
         compose.onNodeWithTag("logo").performTouchInput { click() }
         compose.waitForIdle()
         assertEquals(0, opened)
-        assertTrue("a tap felt $felt", felt.isEmpty())
+        // The touch is felt at once, the rise not yet.
+        assertEquals(listOf(Haptic.Click), felt)
+        felt.clear()
 
         // Let go before the peak: the window does not open.
         compose.onNodeWithTag("logo").performTouchInput { longClick(durationMillis = 500) }
@@ -49,7 +51,8 @@ class LogoHoldTest {
         compose.onNodeWithTag("logo").performTouchInput { longClick(durationMillis = LOGO_HOLD_MS + 300) }
         compose.waitForIdle()
         assertEquals(1, opened)
-        assertTrue("charge felt: $felt", felt.size >= 6 && felt.all { it == Haptic.Charge })
+        assertEquals(Haptic.Click, felt.first())
+        assertTrue("charge felt: $felt", felt.size >= 7 && felt.drop(1).all { it == Haptic.Charge })
     }
 
     /** The rise: pauses shorter and shorter, each step stronger, full at the peak, within the hold. */

@@ -52,8 +52,13 @@ class HapticsTest {
 
     /** Every kind has its own composition; the stronger moments are firmer. */
     @Test fun compositionsDiffer() {
-        val all = Haptic.values().map { beats(it) }
+        // Each its own, but the droplet: taken and let go feel the same.
+        assertEquals(beats(Haptic.Grab), beats(Haptic.Drop))
+        val all = Haptic.values().filter { it != Haptic.Drop }.map { beats(it) }
         assertEquals(all.size, all.toSet().size)
+        // The swell lasts about as long as the droplet's spring.
+        val span = beats(Haptic.Grab).sumOf { it.delayMs }
+        assertTrue("swell $span ms", span in 250..330)
         assertTrue(beats(Haptic.Confirm).last().scale > beats(Haptic.Confirm).first().scale)
         assertTrue(beats(Haptic.Tick).single().scale < beats(Haptic.Click).single().scale)
         assertTrue(com.wdtt.client.ui.home.levelStrength(0) < com.wdtt.client.ui.home.levelStrength(1))
@@ -93,7 +98,21 @@ class HapticsTest {
     @Test fun notchesGrowButStaySoft() {
         val s = (0..20).map { com.wdtt.client.ui.home.notchStrength(it / 20f) }
         assertTrue(s.zipWithNext().all { (a, b) -> b > a })
-        assertTrue(s.last() <= 0.6f)
+        assertTrue(s.last() <= 0.85f)
+        // Half as strong again as the first tuning.
+        assertEquals(0.55f * 1.5f, s.last(), 0.03f)
+    }
+
+    /** A level is felt where the thumb passes its point, not at the halfway between. */
+    @Test fun levelFeltAtItsPoint() {
+        val p = { a: Float, b: Float, at: Float -> com.wdtt.client.ui.home.passes(a, b, at) }
+        assertTrue(p(0.45f, 0.55f, 0.5f))
+        assertTrue(!p(0.2f, 0.3f, 0.5f))
+        // The halfway between Stable and Balanced is not a point.
+        assertTrue(!p(0.24f, 0.26f, 0.5f) && !p(0.24f, 0.26f, 0f))
+        // The ends are reached, not crossed.
+        assertTrue(p(0.1f, 0f, 0f) && p(0.9f, 1f, 1f))
+        assertTrue(!p(0f, 0.05f, 0f))
     }
 
     /** Scrolling a list: a light patter, never faster than its gap. */

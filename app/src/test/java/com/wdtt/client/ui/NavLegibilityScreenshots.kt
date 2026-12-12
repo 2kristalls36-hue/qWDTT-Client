@@ -43,7 +43,7 @@ class NavLegibilityScreenshots {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         runBlocking {
             FakeAndroidKeyStore.install()
-            LiteSettings(ctx).saveLiquidGlass(true)
+            LiteSettings(ctx).saveSimpleMode(false)
             LiteSettings(ctx).saveGlassTransparency(clear)
         }
         compose.mainClock.autoAdvance = false

@@ -75,7 +75,7 @@ class SheetScreenshots {
                                     Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
-                                ) { com.wdtt.client.ui.profiles.SubscriptionFace(v) }
+                                ) { com.wdtt.client.ui.profiles.SubscriptionFace(v, animate = false) }
                             }
                         }
                     }

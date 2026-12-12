@@ -57,7 +57,7 @@ import androidx.compose.material.icons.Icons
 import com.wdtt.client.ui.components.surface.glassBackdropSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
-import com.wdtt.client.ui.motion.magnetTo
+import com.wdtt.client.ui.motion.settleTo
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -372,7 +372,8 @@ fun ArdttNavigationBar(
     val barShape = androidx.compose.foundation.shape.RoundedCornerShape(barRadius)
     // The droplet keeps the same distance to the bar edge all round its corners (docked:
     // as in the usual floating bar).
-    val dropletRadius = ((if (docked) NavBarDefaults.GlassCorner else barRadius) - NavBarDefaults.DropletInset)
+    val dropletBase = if (docked) NavBarDefaults.GlassCorner else barRadius
+    val dropletRadius = (dropletBase - NavBarDefaults.DropletInset)
         .coerceAtLeast(NavBarDefaults.MinDropletCorner)
     val outer = if (docked) {
         modifier.fillMaxWidth().dockedHairline(DockedEdge.Top)
@@ -391,7 +392,7 @@ fun ArdttNavigationBar(
             )
     }
     // Selection droplet: follows the finger when dragged across the bar, then is pulled
-    // into the nearest tab by the magnet and that tab opens. A plain tap works as before.
+    // into the nearest tab and that tab opens. A plain tap works as before.
     val count = items.size
     val committedIndex = items.indexOfFirst { it.route == (pendingRoute ?: selectedRoute) }.coerceAtLeast(0)
     val selPos = remember { Animatable(committedIndex.toFloat()) }
@@ -399,8 +400,6 @@ fun ArdttNavigationBar(
     LaunchedEffect(selPos) {
         androidx.compose.runtime.snapshotFlow { selPos.value }.collect { positionSink.value?.invoke(it) }
     }
-    // Read through state: gesture handlers outlive recompositions.
-    val magnetOn by androidx.compose.runtime.rememberUpdatedState(com.wdtt.client.ui.motion.LocalMagnetEnabled.current)
     var dragging by remember { mutableStateOf(false) }
     var hover by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
@@ -426,7 +425,7 @@ fun ArdttNavigationBar(
         jumpTarget[0] = if (far) target else -1
         jumpSink.value?.invoke(if (far) target else null)
         try {
-            selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
+            selPos.settleTo(target.toFloat())
         } finally {
             if (travelId[0] == id) {
                 jumpTarget[0] = -1
@@ -524,8 +523,7 @@ fun ArdttNavigationBar(
             }
             val raw = positionAt(x)
             hover = raw.roundToInt()
-            val shown = if (magnetOn) tabMagnet(raw) else raw
-            scope.launch { selPos.snapTo(shown) }
+            scope.launch { selPos.snapTo(raw) }
         }
         fun release() {
             val target = selPos.value.roundToInt().coerceIn(0, count - 1)
@@ -537,7 +535,7 @@ fun ArdttNavigationBar(
                 selectTab.value(route)
             }
             scope.launch {
-                if (glassNow) selPos.magnetTo(target.toFloat(), fullRange = range, enabled = magnetOn)
+                if (glassNow) selPos.settleTo(target.toFloat())
                 else selPos.snapTo(target.toFloat())
                 dragging = false
             }
@@ -571,9 +569,16 @@ fun ArdttNavigationBar(
     val densityNow = androidx.compose.ui.platform.LocalDensity.current
     val tintIndex = if (shownIndex >= 0) shownIndex
         else items.indexOfFirst { it.route == (pendingRoute ?: selectedRoute) }
+    // The swollen droplet's corners stay concentric with the bar's (see dropletCorner).
+    val dropletCornerNow: () -> androidx.compose.ui.unit.Dp = {
+        dropletCorner(
+            base = dropletBase.value, track = ArdttSize.NavTrack.value, margin = DropletMargin.value,
+            restInset = NavBarDefaults.DropletInset.value, minCorner = NavBarDefaults.MinDropletCorner.value, lens = lens,
+        ).dp
+    }
     val dropletSpan: () -> DropletSpan = {
         if (glassBar) {
-            val lh = with(densityNow) { (ArdttSize.NavTrack - 8.dp).toPx() } * (0.86f + 0.14f * lens)
+            val lh = with(densityNow) { (ArdttSize.NavTrack - DropletMargin).toPx() } * (0.86f + 0.14f * lens)
             val trackPx = with(densityNow) { ArdttSize.NavTrack.toPx() }
             val inset = (trackPx - lh) / 2f
             DropletSpan(
@@ -581,7 +586,7 @@ fun ArdttNavigationBar(
                 // The droplet's outline in tab coordinates (the tabs start below the track top).
                 top = inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
                 bottom = trackPx - inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
-                radius = with(densityNow) { dropletRadius.toPx() }.coerceAtMost(lh / 2f),
+                radius = with(densityNow) { dropletCornerNow().toPx() }.coerceAtMost(lh / 2f),
             )
         } else {
             // Without glass the colour does not travel with the droplet: the chosen tab
@@ -704,7 +709,7 @@ fun ArdttNavigationBar(
                         .layout { measurable, constraints ->
                             val pad = NavBarDefaults.TrackPadding.toPx()
                             val slot = (constraints.maxWidth - pad * 2) / count
-                            val lh = (trackH.toPx() - 8.dp.toPx()) * (0.86f + 0.14f * lens)
+                            val lh = (trackH.toPx() - DropletMargin.toPx()) * (0.86f + 0.14f * lens)
                             // Nearly the slot width: the longest label must fit inside the flat middle.
                             val lw = slot * (NavDropletWidth + 0.2f * lens)
                             val placeable = measurable.measure(
@@ -717,11 +722,11 @@ fun ArdttNavigationBar(
                                 placeable.place((cx - lw / 2f).roundToInt(), ((constraints.maxHeight - lh) / 2f).roundToInt())
                             }
                         }
-                        .shadow((2f + 4f * lens).dp, androidx.compose.foundation.shape.RoundedCornerShape(dropletRadius), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+                        .shadow((2f + 4f * lens).dp, androidx.compose.foundation.shape.RoundedCornerShape(dropletCornerNow()), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
                 ) {
                     LiquidGlassPanel(
                         backdrop = panelGlass,
-                        cornerRadius = dropletRadius,
+                        cornerRadius = dropletCornerNow(),
                         // The frost is in the picture it bends (background only); a light haze.
                         tint = Color.White.copy(alpha = if (dark) 0.08f else 0.20f),
                         dark = dark,
@@ -970,18 +975,25 @@ internal fun dropletCenter(barWidth: Float, pad: Float, slot: Float, pos: Float,
     return if (hi < lo) barWidth / 2f else cx.coerceIn(lo, hi)
 }
 
+/** Track height minus this is the resting droplet's full height (before the 0.86 scale). */
+private val DropletMargin = 8.dp
+
 /**
- * Magnet between tabs while dragging: near a tab the droplet is drawn in faster the
- * closer it gets and is caught on it; between tabs it follows the finger.
+ * Corner of the glass droplet. At rest it is the bar's corner less [restInset] (as it
+ * always was); held, the droplet swells to height (track - margin) * (0.86 + 0.14 * lens)
+ * and its distance to the bar edge shrinks to (track - height) / 2, so the corner goes to
+ * base - that distance: the droplet's corners stay concentric with the bar's. Never
+ * sharper than [minCorner] or rounder than half the height. All values in one unit (dp).
  */
-internal fun tabMagnet(v: Float, reach: Float = 0.34f, capture: Float = 0.08f): Float {
-    val stop = v.roundToInt().toFloat()
-    val d = v - stop
-    val x = kotlin.math.abs(d)
-    if (x >= reach) return v
-    if (x <= capture) return stop
-    val u = (x - capture) / (reach - capture)
-    return stop + kotlin.math.sign(d) * reach * kotlin.math.sqrt(u)
+internal fun dropletCorner(
+    base: Float, track: Float, margin: Float, restInset: Float, minCorner: Float, lens: Float,
+): Float {
+    val height = (track - margin) * (0.86f + 0.14f * lens)
+    val inset = (track - height) / 2f
+    val rest = (base - restInset).coerceAtLeast(minCorner)
+    val concentric = (base - inset).coerceAtLeast(minCorner)
+    val t = lens.coerceIn(0f, 1f)
+    return (rest + (concentric - rest) * t).coerceAtMost(height / 2f)
 }
 
 /**

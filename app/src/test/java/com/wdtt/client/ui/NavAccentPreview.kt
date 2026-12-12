@@ -28,7 +28,7 @@ class NavAccentPreview {
         runBlocking {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(level)
-            LiteSettings(ctx).saveLiquidGlass(true)
+            LiteSettings(ctx).saveSimpleMode(false)
             LiteSettings(ctx).saveGlassTransparency(1f)
         }
         compose.mainClock.autoAdvance = false

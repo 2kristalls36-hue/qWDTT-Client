@@ -205,7 +205,6 @@ fun AppsScreen(settingsStore: SettingsStore) {
     if (transferOpen) BypassTransferSheet(onDismiss = { transferOpen = false })
     val screenGlass = com.wdtt.client.ui.components.surface.rememberScreenGlass()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    com.wdtt.client.ui.motion.MagnetSnapTick(listState)
     com.wdtt.client.ui.motion.ScrollTicks(listState)
     com.wdtt.client.ui.motion.FrameMeter(listState, "Обход")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
@@ -284,8 +283,6 @@ fun AppsScreen(settingsStore: SettingsStore) {
         val shimmer = Brush.horizontalGradient(listOf(stubBase, stubLight, stubBase), startX = shift, endX = shift + 420f)
         LazyColumn(
             state = listState,
-            // Magnet: after a fling the nearest row settles flush with the top.
-            flingBehavior = com.wdtt.client.ui.motion.rememberMagnetSnapFling(listState),
             // The last rows can pass under the floating search bar.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = ArdttBottomChrome.scrollContentPadding(extra = 12.dp)),
             verticalArrangement = Arrangement.spacedBy(6.dp),

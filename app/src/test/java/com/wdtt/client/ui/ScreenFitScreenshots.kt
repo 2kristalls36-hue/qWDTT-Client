@@ -57,7 +57,7 @@ class ScreenFitScreenshots {
         runBlocking {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(level)
-            LiteSettings(ctx).saveLiquidGlass(glass)
+            LiteSettings(ctx).saveSimpleMode(!glass)
             // The floating bar fits itself to the screen; off, the bar lies on the bottom edge.
             LiteSettings(ctx).saveFloatingBar(!docked)
             LiteSettings(ctx).saveGlassTransparency(clear)

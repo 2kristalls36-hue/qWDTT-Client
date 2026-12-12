@@ -34,7 +34,7 @@ class NavMotionPreview {
         runBlocking {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(level)
-            LiteSettings(ctx).saveLiquidGlass(true)
+            LiteSettings(ctx).saveSimpleMode(false)
             LiteSettings(ctx).saveGlassTransparency(clear)
         }
         compose.mainClock.autoAdvance = false

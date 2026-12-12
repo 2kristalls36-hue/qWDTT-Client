@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -42,10 +43,11 @@ class UpdateNoticeWorker(context: Context, params: WorkerParameters) : Coroutine
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<UpdateNoticeWorker>(24, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
                 .build()
             try {
                 WorkManager.getInstance(context)
-                    .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                    .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
             } catch (_: IllegalStateException) {
                 // WorkManager is not initialized (no startup provider, e.g. in JVM tests).
             }
@@ -54,6 +56,23 @@ class UpdateNoticeWorker(context: Context, params: WorkerParameters) : Coroutine
         /** Whether to tell about [available]: on, newer than installed, not told yet. */
         internal fun due(enabled: Boolean, available: String?, toldFor: String?): Boolean =
             enabled && available != null && available != toldFor
+
+        /**
+         * Checks for a newer release and tells about it once per version, when the notices are on.
+         * Returns the check result, or null when the notices are off or the check is not due yet.
+         * Only a notification: nothing is downloaded or installed here.
+         */
+        suspend fun checkAndNotify(ctx: Context, onlyIfDue: Boolean): AppUpdate.Check? {
+            val lite = LiteSettings(ctx)
+            val enabled = lite.updateNotices.first()
+            if (!enabled) return null
+            val result = if (onlyIfDue) AppUpdate.checkIfDue(ctx) ?: return null else AppUpdate.check(ctx)
+            val release = (result as? AppUpdate.Check.Available)?.release
+            if (due(enabled, release?.version, lite.updateToldFor()) && notify(ctx, release!!)) {
+                lite.saveUpdateToldFor(release.version)
+            }
+            return result
+        }
 
         /** The version is installed (or the notices are off): its notice goes away. */
         fun clear(context: Context) {
@@ -101,13 +120,7 @@ class UpdateNoticeWorker(context: Context, params: WorkerParameters) : Coroutine
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val lite = LiteSettings(ctx)
-        val enabled = lite.updateNotices.first()
-        if (!enabled) return Result.success()
-        val release = (AppUpdate.check(ctx) as? AppUpdate.Check.Available)?.release
-        if (due(enabled, release?.version, lite.updateToldFor()) && notify(ctx, release!!)) {
-            lite.saveUpdateToldFor(release.version)
-        }
-        return Result.success()
+        val result = checkAndNotify(ctx, onlyIfDue = false) ?: return Result.success()
+        return if (result is AppUpdate.Check.Failed) Result.retry() else Result.success()
     }
 }

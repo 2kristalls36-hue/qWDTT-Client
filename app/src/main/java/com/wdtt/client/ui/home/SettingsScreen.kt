@@ -77,10 +77,7 @@ fun SettingsScreen() {
     val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
     val onBoot by lite.connectOnBoot.collectAsStateWithLifecycle(false)
 
-    // Blocks settle with their top under the header after a fling (magnet snapping).
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    com.wdtt.client.ui.motion.MagnetSnapTick(listState)
-    val snap = com.wdtt.client.ui.motion.rememberMagnetSnapFling(listState)
     // From the update notification: down to «Обновления», near the end of the list.
     val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
     LaunchedEffect(openUpdates) {
@@ -98,7 +95,6 @@ fun SettingsScreen() {
     ) { top ->
         androidx.compose.foundation.lazy.LazyColumn(
             state = listState,
-            flingBehavior = snap,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = top + 4.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp,
             ),
@@ -347,6 +343,45 @@ fun SettingsScreen() {
                             if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
                             else "Приложение не использует вибрацию."
                         )
+                        val simple by lite.simpleMode.collectAsStateWithLifecycle(false)
+                        val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
+                        val glassOn = !simple && glassSupported
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(SimpleModeText.TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                            com.wdtt.client.ui.components.control.LiteSwitch(
+                                checked = simple || !glassSupported,
+                                enabled = glassSupported,
+                                onCheckedChange = { on ->
+                                    haptics.toggle(on)
+                                    scope.launch { lite.saveSimpleMode(on) }
+                                },
+                            )
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = glassOn,
+                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                        ) {
+                            val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+                            var value by remember { mutableStateOf<Float?>(null) }
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${((value ?: saved) * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                // Applies live while dragging: the tab bar below changes at once.
+                                androidx.compose.material3.Slider(
+                                    value = value ?: saved,
+                                    onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
+                                    onValueChangeFinished = { value = null },
+                                )
+                            }
+                        }
+                        Hint(SimpleModeText.hint(simple, glassSupported, com.wdtt.client.ui.components.surface.LiquidGlass.refracts))
                     }
                 }
             }
@@ -354,68 +389,6 @@ fun SettingsScreen() {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Бета-функции") {
                     Hint("Функции в разработке. Их вид и поведение могут измениться.")
-                    val glass by lite.liquidGlass.collectAsStateWithLifecycle(false)
-                    val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Жидкое стекло", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                        com.wdtt.client.ui.components.control.LiteSwitch(
-                            checked = glass && glassSupported,
-                            enabled = glassSupported,
-                            onCheckedChange = { on ->
-                                haptics.toggle(on)
-                                scope.launch {
-                                    // Turning the glass on starts from the default transparency.
-                                    if (on) lite.saveGlassTransparency(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
-                                    lite.saveLiquidGlass(on)
-                                }
-                            },
-                        )
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = glass && glassSupported,
-                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
-                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-                    ) {
-                        val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
-                        var value by remember { mutableStateOf<Float?>(null) }
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                Text(
-                                    "${((value ?: saved) * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            // Applies live while dragging: the tab bar below changes at once.
-                            androidx.compose.material3.Slider(
-                                value = value ?: saved,
-                                onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
-                                onValueChangeFinished = { value = null },
-                            )
-                        }
-                    }
-                    Hint(
-                        when {
-                            !glassSupported -> "Эффект доступен на Android 13 и новее."
-                            glass && !com.wdtt.client.ui.components.surface.LiquidGlass.refracts ->
-                                "Панель вкладок отображается в виде стекла.\nНа этом устройстве стекло отображается в упрощённом виде."
-                            glass -> "Панель вкладок отображается в виде стекла."
-                            else -> "Панель вкладок отображается в стандартном виде."
-                        }
-                    )
-                    val magnet by lite.magnet.collectAsStateWithLifecycle(false)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                        com.wdtt.client.ui.components.control.LiteSwitch(
-                            checked = magnet,
-                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveMagnet(it) } },
-                        )
-                    }
-                    Hint(
-                        if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
-                        else "Ползунки, вкладки и списки останавливаются без притягивания."
-                    )
                     val floating by lite.floatingBar.collectAsStateWithLifecycle(true)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Парящая панель", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -487,6 +460,21 @@ private fun TunnelNotificationSetting(lite: LiteSettings) {
 }
 
 /** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */
+internal object SimpleModeText {
+    const val TITLE = "Упрощённый режим"
+    const val GLASS = "Панель вкладок отображается в виде стекла."
+    const val GLASS_SIMPLIFIED = "Панель вкладок отображается в виде стекла.\nНа этом устройстве стекло отображается в упрощённом виде."
+    const val SIMPLE = "Панель вкладок отображается без эффекта стекла, вкладки переключаются без анимации."
+    const val UNSUPPORTED = "Эффект стекла доступен на Android 13 и новее."
+
+    fun hint(simple: Boolean, supported: Boolean, refracts: Boolean): String = when {
+        !supported -> UNSUPPORTED
+        simple -> SIMPLE
+        !refracts -> GLASS_SIMPLIFIED
+        else -> GLASS
+    }
+}
+
 internal object BackgroundWorkText {
     const val TITLE = "Работа в фоне"
     const val ON = "Система не ограничивает работу приложения в фоне."

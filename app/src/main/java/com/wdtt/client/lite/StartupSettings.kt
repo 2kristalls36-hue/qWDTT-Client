@@ -8,7 +8,7 @@ import com.wdtt.client.SettingsStore
 import kotlinx.coroutines.flow.first
 
 /**
- * The settings the look of the first frame depends on (theme, power level, glass, screen
+ * The settings the look of the first frame depends on (theme, power level, simple mode, screen
  * fit), read once when the app starts. The first frame is held back until they are here
  * (see MainActivity), and the screens fall back on them until their own reading of the
  * settings arrives: so the app opens as it was left instead of opening with the defaults
@@ -25,7 +25,7 @@ object StartupSettings {
         private set
     var powerLevel: PowerLevel? by mutableStateOf(null)
         private set
-    var liquidGlass: Boolean? by mutableStateOf(null)
+    var simpleMode: Boolean? by mutableStateOf(null)
         private set
     var glassTransparency: Float? by mutableStateOf(null)
         private set
@@ -36,13 +36,13 @@ object StartupSettings {
     fun keep(
         themeMode: String? = null,
         powerLevel: PowerLevel? = null,
-        liquidGlass: Boolean? = null,
+        simpleMode: Boolean? = null,
         glassTransparency: Float? = null,
         floatingBar: Boolean? = null,
     ) {
         themeMode?.let { if (it != this.themeMode) this.themeMode = it }
         powerLevel?.let { if (it != this.powerLevel) this.powerLevel = it }
-        liquidGlass?.let { if (it != this.liquidGlass) this.liquidGlass = it }
+        simpleMode?.let { if (it != this.simpleMode) this.simpleMode = it }
         glassTransparency?.let { if (it != this.glassTransparency) this.glassTransparency = it }
         floatingBar?.let { if (it != this.floatingBar) this.floatingBar = it }
     }
@@ -55,11 +55,11 @@ object StartupSettings {
         if (ready) return
         try {
             val lite = LiteSettings(context)
-            // Before anything is read: beta functions off on a fresh install (see there).
-            runCatching { lite.settleBetaDefaults(WhatsNew.wasUpdated(context)) }
+            // Before anything is read: the glass choice of an older version is carried over (see there).
+            runCatching { lite.settleSimpleMode() }
             themeMode = SettingsStore(context).themeMode.first()
             powerLevel = lite.powerLevel.first()
-            liquidGlass = lite.liquidGlass.first()
+            simpleMode = lite.simpleMode.first()
             glassTransparency = lite.glassTransparency.first()
             floatingBar = lite.floatingBar.first()
         } finally {

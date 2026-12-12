@@ -53,7 +53,7 @@ class UiTour {
         store.applyProfile(ctx, home.id)
         val lite = LiteSettings(ctx)
         lite.savePowerLevel(level)
-        lite.saveLiquidGlass(glass)
+        lite.saveSimpleMode(!glass)
         SettingsStore(ctx).saveGlobalVkHashes("DefaultCallHash0123456789")
         SettingsStore(ctx).saveBypassRoutes("example.com\n*.example.org\n203.0.113.0/24")
         SettingsStore(ctx).saveExcludedApps("org.example.one,org.example.two,org.example.three")

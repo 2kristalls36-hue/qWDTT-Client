@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.wdtt.client.ui.components.surface.GlassBackdrop
 import com.wdtt.client.ui.components.surface.LiquidGlassPanel
 import com.wdtt.client.ui.components.surface.LocalGlassBackdrop
-import com.wdtt.client.ui.motion.magnetTo
+import com.wdtt.client.ui.motion.settleTo
 import com.wdtt.client.ui.theme.isDarkSurface
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
  * Switch of the app. With liquid glass off it is the standard Material switch. With glass
  * on the track is a recessed groove and the thumb a round white glass disc lying in it:
  * it slides along and bends the groove under its rim, lifting a little while held or
- * moving. The disc can be dragged; on release the magnet pulls it to the nearest side. Vibration is left to
+ * moving. The disc can be dragged; on release it settles to the nearest side. Vibration is left to
  * the caller, as with the Material switch.
  *
  * [onCheckedChange] null: display only (the row around it handles the tap); the lens
@@ -88,11 +88,10 @@ private fun GlassSwitch(
     val scope = rememberCoroutineScope()
     val pos = remember { Animatable(if (checked) 1f else 0f) }
     // Read through state: gesture handlers outlive recompositions.
-    val magnetOn by androidx.compose.runtime.rememberUpdatedState(com.wdtt.client.ui.motion.LocalMagnetEnabled.current)
     var dragging by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
     LaunchedEffect(checked, dragging) {
-        if (!dragging) pos.magnetTo(if (checked) 1f else 0f, enabled = magnetOn)
+        if (!dragging) pos.settleTo(if (checked) 1f else 0f)
     }
     val moving = pos.isRunning && !(pos.value == 0f || pos.value == 1f)
     // The disc lifts a little while held or travelling.
@@ -143,7 +142,7 @@ private fun GlassSwitch(
                             onDragEnd = {
                                 val on = pos.value >= 0.5f
                                 scope.launch {
-                                    pos.magnetTo(if (on) 1f else 0f, enabled = magnetOn)
+                                    pos.settleTo(if (on) 1f else 0f)
                                     dragging = false
                                 }
                                 if (on != current) change?.invoke(on)

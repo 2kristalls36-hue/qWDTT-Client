@@ -20,7 +20,6 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
-import com.wdtt.client.ui.components.layout.tabMagnet
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Assert.assertEquals
@@ -246,12 +245,16 @@ class NavDragTest {
         assertEquals(pad + slot * 1.5f, com.wdtt.client.ui.components.layout.dropletCenter(bar, pad, slot, 1f, half, 6f), 0.01f)
     }
 
-    @Test fun magnetBetweenTabs() {
-        assertEquals(2f, tabMagnet(2.05f), 1e-6f)
-        assertEquals(1.5f, tabMagnet(1.5f), 1e-6f)
-        val far = tabMagnet(1.62f) - tabMagnet(1.6f)
-        val near = tabMagnet(1.88f) - tabMagnet(1.86f)
-        assert(near > far)
+    @Test fun heldDropletCornerIsConcentricWithTheBar() {
+        val base = 28f; val track = 72f; val margin = 8f; val restInset = 8.5f; val min = 10f
+        // At rest: the same as before (bar corner less the rest inset).
+        assertEquals(base - restInset, com.wdtt.client.ui.components.layout.dropletCorner(base, track, margin, restInset, min, 0f), 1e-4f)
+        // Held: the bar corner less the new (smaller) distance to the bar edge.
+        val inset = (track - (track - margin)) / 2f
+        assertEquals(base - inset, com.wdtt.client.ui.components.layout.dropletCorner(base, track, margin, restInset, min, 1f), 1e-4f)
+        // Never sharper than the minimum, never past half the height.
+        assertEquals(min, com.wdtt.client.ui.components.layout.dropletCorner(12f, track, margin, restInset, min, 0f), 1e-4f)
+        assertEquals((track - margin) / 2f, com.wdtt.client.ui.components.layout.dropletCorner(60f, track, margin, restInset, min, 1f), 1e-4f)
     }
 
     private fun lensShot(theme: String, clear: Float = 0.5f) {

@@ -41,7 +41,7 @@ class GlassOlderAndroidScreenshots {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         runBlocking {
             FakeAndroidKeyStore.install()
-            LiteSettings(ctx).saveLiquidGlass(true)
+            LiteSettings(ctx).saveSimpleMode(false)
             LiteSettings(ctx).saveGlassTransparency(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
         }
         compose.mainClock.autoAdvance = false

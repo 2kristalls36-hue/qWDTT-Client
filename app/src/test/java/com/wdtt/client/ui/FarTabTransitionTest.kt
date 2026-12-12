@@ -44,7 +44,7 @@ class FarTabTransitionTest {
         runBlocking {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(PowerLevel.Balanced)
-            LiteSettings(ctx).saveLiquidGlass(true)
+            LiteSettings(ctx).saveSimpleMode(false)
         }
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java)

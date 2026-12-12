@@ -92,7 +92,7 @@ import com.wdtt.client.lite.PowerLevel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
-import com.wdtt.client.ui.motion.magnetTo
+import com.wdtt.client.ui.motion.settleTo
 import kotlin.math.roundToInt
 
 private const val LOCK_HINT = "Изменение мощности доступно после отключения."
@@ -308,26 +308,8 @@ private fun androidx.compose.foundation.layout.BoxScope.NeonAura(neon: List<Colo
     }
 }
 
-/** Reach of each stop's pull, as a share of the track. */
-private const val MAGNET_RADIUS = 0.13f
-
-/** Inside this the thumb is caught and stays on the stop. */
-private const val MAGNET_CAPTURE = 0.035f
-
-/**
- * Magnet while dragging. Entering the reach, the thumb lags the finger a little; the
- * closer it gets, the faster it is drawn in (distance ~ sqrt), until it is caught on
- * the stop. Leaving, the same curve: it holds, then breaks free.
- */
-internal fun magnet(f: Float): Float {
-    val stop = (f * 2f).roundToInt() / 2f
-    val d = f - stop
-    val x = abs(d)
-    if (x >= MAGNET_RADIUS) return f
-    if (x <= MAGNET_CAPTURE) return stop
-    val u = (x - MAGNET_CAPTURE) / (MAGNET_RADIUS - MAGNET_CAPTURE)
-    return stop + kotlin.math.sign(d) * MAGNET_RADIUS * sqrt(u)
-}
+/** Distance from a stop beyond which the level counts as left (felt again on return). */
+private const val STOP_RADIUS = 0.13f
 
 /**
  * Three-stop slider. The thumb follows the finger exactly while dragging, the level
@@ -364,7 +346,6 @@ private fun PowerSlider(
     var dragging by remember { mutableStateOf(false) }
     var caught by remember { mutableStateOf(-1) }
     // Read through state: gesture handlers outlive recompositions.
-    val magnetOn by androidx.compose.runtime.rememberUpdatedState(com.wdtt.client.ui.motion.LocalMagnetEnabled.current)
     var pressed by remember { mutableStateOf(false) }
     // Liquid glass on: while held, the thumb swells into a lens that magnifies the track.
     val glassOn = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current != null
@@ -378,7 +359,7 @@ private fun PowerSlider(
         label = "lift",
     )
     LaunchedEffect(level, dragging) {
-        if (!dragging) pos.magnetTo(level.ordinal / 2f, enabled = magnetOn)
+        if (!dragging) pos.settleTo(level.ordinal / 2f)
     }
     val motion = rememberMotionScale()
     val flow by com.wdtt.client.ui.motion.loopWhileShown((2400 / motion).toInt(), "sliderFlow")
@@ -409,7 +390,7 @@ private fun PowerSlider(
         dragging = false
         val stop = (pos.value * 2).roundToInt() / 2f
         select(stop)
-        scope.launch { pos.magnetTo(stop, enabled = magnetOn, onContact = { feelStop(haptics, (stop * 2).roundToInt()) }) }
+        scope.launch { pos.settleTo(stop) }
     }
 
     BoxWithConstraints(
@@ -449,7 +430,7 @@ private fun PowerSlider(
                             val f = fracAt(o.x)
                             select(f)
                             scope.launch {
-                                pos.magnetTo((f * 2).roundToInt() / 2f, enabled = magnetOn, onContact = { feelStop(haptics, (f * 2).roundToInt()) })
+                                pos.settleTo((f * 2).roundToInt() / 2f)
                             }
                         }
                     }
@@ -460,9 +441,8 @@ private fun PowerSlider(
                             onDragCancel = { settle() },
                         ) { change, _ ->
                             val f = fracAt(change.position.x)
-                            val shown = if (magnetOn) magnet(f) else f
                             val stop = (f * 2).roundToInt()
-                            if (abs(f - stop / 2f) > MAGNET_RADIUS) caught = -1
+                            if (abs(f - stop / 2f) > STOP_RADIUS) caught = -1
                             // A level is felt where the thumb passes its point.
                             val passed = (0..2).firstOrNull { i -> passes(lastFrac, f, i / 2f) }
                             if (passed != null && caught != passed) {
@@ -480,7 +460,7 @@ private fun PowerSlider(
                                 }
                             }
                             lastFrac = f
-                            scope.launch { pos.snapTo(shown) }
+                            scope.launch { pos.snapTo(f) }
                             select(f)
                         }
                     }

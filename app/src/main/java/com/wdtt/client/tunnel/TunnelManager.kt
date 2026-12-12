@@ -92,6 +92,8 @@ object TunnelManager {
     @Volatile
     private var rawTunSockName: String = ""
     private var lastContext: java.lang.ref.WeakReference<Context>? = null
+    /** The update check after connecting runs once per session. */
+    private val updateCheckAfterConnect = java.util.concurrent.atomic.AtomicBoolean(false)
     private var forceRegenerateUA = false // принудительная перегенерация UA при ошибках
     private var currentCaptchaMode = "wv" // режим обхода капчи: "wv" или "rjs"
     private var currentCaptchaSolveMethod = "auto" // "manual" или "auto"
@@ -199,6 +201,7 @@ object TunnelManager {
             resetLiveStats()
             com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
             com.wdtt.client.lite.AppUpdate.tunnelReady = false
+            updateCheckAfterConnect.set(false)
         }
     }
     
@@ -979,6 +982,16 @@ object TunnelManager {
                     }
                     if (line.contains("[UPDATE] Проверка обновлений через туннель")) {
                         com.wdtt.client.lite.AppUpdate.tunnelReady = true
+                        // Once per session: look for a new version through the tunnel and tell with a notification only.
+                        if (updateCheckAfterConnect.compareAndSet(false, true)) {
+                            lastContext?.get()?.let { ctx ->
+                                scope.launch {
+                                    runCatching {
+                                        com.wdtt.client.lite.UpdateNoticeWorker.checkAndNotify(ctx, onlyIfDue = true)
+                                    }
+                                }
+                            }
+                        }
                     }
                     // Периодический сброс счетчиков ошибок (раз в 60 сек)
                     val now = System.currentTimeMillis()

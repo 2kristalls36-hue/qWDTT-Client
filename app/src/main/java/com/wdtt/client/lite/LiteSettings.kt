@@ -42,11 +42,13 @@ class LiteSettings(context: Context) {
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         private val HAPTICS = booleanPreferencesKey("haptics")
-        private val MAGNET = booleanPreferencesKey("magnet")
         /** «Парящая панель» (until 1.4 the beta «Форма под экран», key screen_fit, no longer read). */
         private val FLOATING_BAR = booleanPreferencesKey("floating_bar")
-        /** Set once the beta defaults below have been settled for this install. */
-        private val BETA_DEFAULTS_SETTLED = booleanPreferencesKey("beta_defaults_settled")
+        /** «Упрощённый режим» (1.5.0): the glass is off. */
+        private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
+        /** Set once the glass choice of an older version has been carried over. */
+        private val SIMPLE_MODE_SETTLED = booleanPreferencesKey("simple_mode_settled")
+        private val MAGNET_REMOVED = booleanPreferencesKey("magnet")
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
@@ -70,16 +72,24 @@ class LiteSettings(context: Context) {
         /** The address of the photo saved on the device (VkAvatar), blank for none. */
         private val VK_PROFILE_PHOTO = androidx.datastore.preferences.core.stringPreferencesKey("vk_profile_photo")
         private val UPDATE_TOLD_FOR = androidx.datastore.preferences.core.stringPreferencesKey("update_told_for")
-        internal fun settleBetaDefaults(p: androidx.datastore.preferences.core.MutablePreferences, updated: Boolean) {
-            if (p[BETA_DEFAULTS_SETTLED] == true) return
-            if (updated) {
-                if (p[MAGNET] == null) p[MAGNET] = true
-            }
-            p[BETA_DEFAULTS_SETTLED] = true
+        /**
+         * Once, on the first start of 1.5: the glass is on by default; a glass that was
+         * saved as off (turned off by the user) becomes the simple mode. The removed
+         * «Магнит» setting is deleted.
+         */
+        internal fun settleSimpleMode(p: androidx.datastore.preferences.core.MutablePreferences) {
+            p.remove(MAGNET_REMOVED)
+            if (p[SIMPLE_MODE_SETTLED] == true) return
+            if (p[LIQUID_GLASS] == false) p[SIMPLE_MODE] = true
+            // 0.9 was saved whenever the glass was turned on: the new default takes its place.
+            if (p[GLASS_TRANSPARENCY] == OLD_GLASS_TRANSPARENCY) p.remove(GLASS_TRANSPARENCY)
+            p[SIMPLE_MODE_SETTLED] = true
         }
 
-        /** Set whenever the glass is turned on. */
-        const val DEFAULT_GLASS_TRANSPARENCY = 0.9f
+        /** Glass transparency by default (until 1.5.0 it was 0.9, written when the glass was turned on). */
+        const val DEFAULT_GLASS_TRANSPARENCY = 0.85f
+        /** The old default; a saved value equal to it was never chosen by hand. */
+        private const val OLD_GLASS_TRANSPARENCY = 0.9f
         const val DEFAULT_WARN_DAYS = 3
         val WARN_DAY_CHOICES = listOf(1, 3, 7)
         const val DEFAULT_RECONNECT_LIMIT = 10
@@ -111,16 +121,12 @@ class LiteSettings(context: Context) {
     val scheduledReconnectHours: Flow<Int> = store.data.map { it[SCHEDULED_RECONNECT_HOURS] ?: DEFAULT_RECONNECT_HOURS }
     suspend fun saveScheduledReconnectHours(hours: Int) = store.edit { it[SCHEDULED_RECONNECT_HOURS] = hours }
 
-    /** Beta: liquid glass tab bar (Android 13+). */
-    val liquidGlass: Flow<Boolean> = store.data.map { it[LIQUID_GLASS] ?: false }
-    suspend fun saveLiquidGlass(enabled: Boolean) = store.edit { it[LIQUID_GLASS] = enabled }
+    /** «Упрощённый режим»: no glass (the liquid glass tab bar, Android 13+, is the default). */
+    val simpleMode: Flow<Boolean> = store.data.map { it[SIMPLE_MODE] ?: false }
+    suspend fun saveSimpleMode(enabled: Boolean) = store.edit { it[SIMPLE_MODE] = enabled }
     /** 0 — frosted, 1 — almost clear. */
     val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
     suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
-
-    /** Beta: magnet motion (accelerating pull to stops, snapping lists); off by default. */
-    val magnet: Flow<Boolean> = store.data.map { it[MAGNET] ?: false }
-    suspend fun saveMagnet(enabled: Boolean) = store.edit { it[MAGNET] = enabled }
 
     /**
      * «Парящая панель», on by default: the tab bar floats as a capsule and, with the cards and
@@ -130,12 +136,8 @@ class LiteSettings(context: Context) {
     val floatingBar: Flow<Boolean> = store.data.map { it[FLOATING_BAR] ?: true }
     suspend fun saveFloatingBar(enabled: Boolean) = store.edit { it[FLOATING_BAR] = enabled }
 
-    /**
-     * Every beta function is off on a fresh install. Before 1.3 the magnet was on by
-     * default: an install updated from such a version ([updated]) keeps it as it was, unless
-     * it had been turned off.
-     */
-    suspend fun settleBetaDefaults(updated: Boolean) = store.edit { settleBetaDefaults(it, updated) }
+    /** See [settleSimpleMode] above. */
+    suspend fun settleSimpleMode() = store.edit { settleSimpleMode(it) }
 
 
     /** Vibration on presses, switches and results; on by default. */

@@ -132,13 +132,12 @@ fun AppRoot(settingsStore: SettingsStore) {
     val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
     // Until the settings are read here, as they were read at the start (see StartupSettings).
     val startup = com.wdtt.client.lite.StartupSettings
-    val glassSaved by lite.liquidGlass.collectAsState(null)
-    val glassOn = glassSaved ?: startup.liquidGlass ?: false
+    val simpleSaved by lite.simpleMode.collectAsState(null)
+    val glassOn = !(simpleSaved ?: startup.simpleMode ?: false)
     val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val backdrop = androidx.compose.runtime.remember(glassLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(glassLayer) }
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)
-    val magnetOn by lite.magnet.collectAsState(false)
     // Motion in the background (the dot waves): not with the system's animations off or in
     // battery saver.
     val motionAllowed = androidx.compose.runtime.remember {
@@ -153,8 +152,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     val powerSaved by lite.powerLevel.collectAsState(null)
     val power = powerSaved ?: startup.powerLevel ?: com.wdtt.client.lite.PowerLevel.Default
     // What is read here is what a screen made again later starts from (see StartupSettings).
-    androidx.compose.runtime.LaunchedEffect(powerSaved, glassSaved, transparencySaved) {
-        startup.keep(powerLevel = powerSaved, liquidGlass = glassSaved, glassTransparency = transparencySaved)
+    androidx.compose.runtime.LaunchedEffect(powerSaved, simpleSaved, transparencySaved) {
+        startup.keep(powerLevel = powerSaved, simpleMode = simpleSaved, glassTransparency = transparencySaved)
     }
     val rimTarget = com.wdtt.client.ui.home.levelColors(
         if (power == com.wdtt.client.lite.PowerLevel.Maximum) com.wdtt.client.lite.PowerLevel.Balanced else power,
@@ -201,7 +200,6 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !floatingOn,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
-        com.wdtt.client.ui.motion.LocalMagnetEnabled provides magnetOn,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
     Box(Modifier.fillMaxSize()) {

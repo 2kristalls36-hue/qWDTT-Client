@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -81,13 +82,26 @@ object AppUpdate {
     val available = kotlinx.coroutines.flow.MutableStateFlow<Release?>(null)
 
     @Volatile private var lastAutoCheckMs = 0L
+    @Volatile private var lastAutoCheckOk = false
+    private val autoCheckLock = kotlinx.coroutines.sync.Mutex()
 
-    /** Background check for the gear dot: at most once per 6 hours per app run. */
-    suspend fun checkIfDue(context: Context) {
-        val now = System.currentTimeMillis()
-        if (now - lastAutoCheckMs < 6 * 3600_000L) return
-        lastAutoCheckMs = now
-        check(context)
+    private const val REPEAT_AFTER_OK_MS = 6 * 3600_000L
+    private const val REPEAT_AFTER_FAIL_MS = 15 * 60_000L
+
+    /** After a good check the next one is due in 6 hours, after a failed one in 15 minutes. */
+    internal fun checkDue(now: Long, lastCheckMs: Long, lastOk: Boolean): Boolean =
+        lastCheckMs == 0L || now - lastCheckMs >= (if (lastOk) REPEAT_AFTER_OK_MS else REPEAT_AFTER_FAIL_MS)
+
+    /**
+     * Background check for the gear dot. The time is kept only after the check has finished,
+     * so a failure does not block the next try for hours. Null when it is not due yet.
+     */
+    suspend fun checkIfDue(context: Context): Check? = autoCheckLock.withLock {
+        if (!checkDue(System.currentTimeMillis(), lastAutoCheckMs, lastAutoCheckOk)) return@withLock null
+        val result = check(context)
+        lastAutoCheckOk = result !is Check.Failed
+        lastAutoCheckMs = System.currentTimeMillis()
+        result
     }
 
     fun installedVersion(context: Context): String =
@@ -95,8 +109,12 @@ object AppUpdate {
 
     suspend fun check(context: Context): Check = withContext(Dispatchers.IO) {
         try {
-            val json = JSONObject(get(LATEST_URL))
-            val release = parse(json) ?: return@withContext Check.Failed
+            val release = try {
+                parse(JSONObject(get(LATEST_URL))) ?: throw IllegalStateException("no usable release")
+            } catch (e: Exception) {
+                RawLog.add("[UPDATE] api: ${e.javaClass.simpleName}: ${e.message}, через страницу релиза")
+                fromReleasePage()
+            }
             RawLog.add("[UPDATE] latest ${release.version}, installed ${installedVersion(context)}")
             if (isNewer(installedVersion(context), release.version)) {
                 available.value = release
@@ -109,6 +127,46 @@ object AppUpdate {
             RawLog.add("[UPDATE] check failed: ${e.javaClass.simpleName}: ${e.message}")
             Check.Failed
         }
+    }
+
+    /** Without the API (its limit is shared by everyone behind one operator address). */
+    private fun fromReleasePage(): Release {
+        val location = head("https://github.com/$REPO/releases/latest")
+        val tag = tagFromLocation(location) ?: throw IllegalStateException("no release tag")
+        val notes = runCatching { get("https://raw.githubusercontent.com/$REPO/$tag/docs/releases/$tag.md") }
+            .getOrDefault("")
+        return releaseFromTag(tag, notes, Build.SUPPORTED_ABIS.toList())
+            ?: throw IllegalStateException("no apk for this device")
+    }
+
+    /** `https://github.com/<repo>/releases/tag/v1.4.3` to `v1.4.3`; null for anything else. */
+    internal fun tagFromLocation(location: String?): String? {
+        val tag = location?.trim()?.substringBefore('?')?.substringAfter("/releases/tag/", "")?.trimEnd('/')
+        return tag?.takeIf { Regex("v?\\d+(\\.\\d+)+").matches(it) }
+    }
+
+    /** Version from a tag or a `Location` value: `v1.4.3` and `1.4.3` give `1.4.3`; garbage gives null. */
+    internal fun versionFromLocation(location: String?): String? {
+        val t = tagFromLocation(location) ?: location?.trim()?.takeIf { Regex("v?\\d+(\\.\\d+)+").matches(it) }
+        return t?.removePrefix("v")
+    }
+
+    private val ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "universal")
+
+    /** Release built from the tag alone; file names in a release are `qwdtt-client-<version>-<abi>.apk`. */
+    internal fun releaseFromTag(tagOrLocation: String, notes: String, deviceAbis: List<String>): Release? {
+        val version = versionFromLocation(tagOrLocation) ?: return null
+        val tag = tagFromLocation(tagOrLocation) ?: tagOrLocation.trim()
+        val name = pickApk(ABIS.map { "qwdtt-client-$version-$it.apk" }, deviceAbis) ?: return null
+        val base = "https://github.com/$REPO/releases/download/$tag"
+        return Release(
+            version = version,
+            notes = notes.trim(),
+            apkName = name,
+            apkUrl = "$base/$name",
+            sumsUrl = "$base/SHA256SUMS.txt",
+            pageUrl = "https://github.com/$REPO/releases/tag/$tag",
+        )
     }
 
     internal fun parse(json: JSONObject): Release? {
@@ -269,6 +327,27 @@ object AppUpdate {
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "qWDTT-Client")
         }
+
+    /** The `Location` of [url] without following it, by the same routes as [connect]. */
+    private fun head(url: String): String? {
+        var last: Exception? = null
+        for (route in routes()) {
+            val conn = open(url, route)
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "HEAD"
+                val code = conn.responseCode
+                val location = conn.getHeaderField("Location")
+                if (code in 300..399 && location != null) return location
+                last = IllegalStateException("HTTP $code")
+            } catch (e: Exception) {
+                last = e
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw last ?: IllegalStateException("no route")
+    }
 
     private fun get(url: String): String {
         val conn = connect(url)

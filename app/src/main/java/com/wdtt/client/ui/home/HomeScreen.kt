@@ -48,7 +48,7 @@ import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -151,7 +151,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val screenShown = com.wdtt.client.ui.motion.LocalScreenShown.current
     val probing = screenShown && state == TunnelUiState.Off
     val directPing = com.wdtt.client.lite.rememberServerPing(profile?.peer?.let { com.wdtt.client.PeerAddress.host(it) }, probing)
-    val whitelisted = com.wdtt.client.lite.rememberWhitelists(screenShown && (state == TunnelUiState.Off || state == TunnelUiState.On))
+    // Paused on a trusted Wi‑Fi network too: the mobile network is what the device falls back to.
+    val whitelisted = com.wdtt.client.lite.rememberWhitelists(screenShown && state != TunnelUiState.Connecting)
 
     var sheetOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -283,11 +284,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             notice = notice.takeIf { state == TunnelUiState.Off }
                 ?: trustedPause?.let { "Пауза: доверенная сеть «$it»." }
                 ?: VK_WAIT_NOTICE.takeIf { vkWait && state == TunnelUiState.Connecting },
+            whitelists = whitelisted && state == TunnelUiState.On,
         )
-        // Before connecting, on a mobile network: whitelists found there. It takes the place
+        // Before connecting or paused: whitelists found on the mobile network. It takes the place
         // kept for the statistics, empty until connected, so nothing moves when it comes or goes.
         androidx.compose.animation.AnimatedVisibility(
-            visible = whitelisted && state == TunnelUiState.Off,
+            visible = whitelisted && (state == TunnelUiState.Off || state == TunnelUiState.Paused),
             modifier = Modifier.layoutId(HomeSlot.Notice),
             enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.92f),
             exit = androidx.compose.animation.fadeOut(tween(160)),
@@ -317,7 +319,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
             ),
             ping = ping,
-            whitelists = whitelisted && state == TunnelUiState.On,
         )
 
         PowerCard(
@@ -456,7 +457,7 @@ private fun WhitelistsPill(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, contentDescription = null,
+            androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
             tint = ToneColors.Warn, modifier = Modifier.size(16.dp),
         )
         Text(WHITELISTS_NOTICE, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
@@ -464,7 +465,11 @@ private fun WhitelistsPill(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, notice: String? = null) {
+private fun StatusLine(
+    state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, notice: String? = null,
+    /** Whitelists while connected: the mark after the words, the twin of the LED before them. */
+    whitelists: Boolean = false,
+) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
     val led = when (state) {
@@ -485,6 +490,37 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
     val counter = stage?.takeIf { !it.failed && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
     // The LED by the first line when the text runs to more.
     val line = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+    // The mark hangs after the line without taking width: the words stay in the middle and
+    // nothing moves when it comes or goes.
+    androidx.compose.ui.layout.Layout(
+        content = {
+            StatusWords(ledColor, line, text, failed, counter)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = whitelists,
+                enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
+                exit = androidx.compose.animation.fadeOut(tween(160)),
+            ) {
+                WhitelistsMark()
+            }
+        },
+    ) { measurables, constraints ->
+        val words = measurables[0].measure(constraints.copy(minWidth = 0))
+        // Gone entirely while hidden (AnimatedVisibility leaves nothing to measure).
+        val mark = measurables.getOrNull(1)?.measure(androidx.compose.ui.unit.Constraints())
+        // The mark's touch area is wider than the mark: it starts 8 dp after the words, as the
+        // LED stands 8 dp before them.
+        val gap = (-2).dp.roundToPx()
+        val lineMid = line.roundToPx() / 2
+        layout(words.width, words.height) {
+            words.place(0, 0)
+            mark?.place(words.width + gap, lineMid - mark.height / 2)
+        }
+    }
+}
+
+@Composable
+private fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, text: String, failed: Boolean, counter: String?) {
+    val scheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.padding(top = ((line - 8.dp) / 2).coerceAtLeast(0.dp)).size(8.dp).background(ledColor, CircleShape))
         androidx.compose.animation.AnimatedContent(
@@ -576,7 +612,7 @@ private data class Traffic(val downMb: Double?, val upMb: Double?, val downActiv
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long, whitelists: Boolean = false) {
+private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(visible) {
@@ -600,26 +636,15 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("Время", uptime, null, Modifier.weight(1f))
-            // On the corner of the traffic tile: nothing moves when it comes or goes.
-            Box(Modifier.weight(1f)) {
-                TrafficTile(traffic, arrowColor, Modifier.fillMaxWidth())
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = visible && whitelists,
-                    modifier = Modifier.align(Alignment.TopStart).offset(x = (-18).dp, y = (-18).dp),
-                    enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
-                    exit = androidx.compose.animation.fadeOut(tween(160)),
-                ) {
-                    WhitelistsMark()
-                }
-            }
+            TrafficTile(traffic, arrowColor, Modifier.weight(1f))
             StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
         }
     }
 }
 
 /**
- * While connected, whitelists of the mobile network: a small mark on the corner of the
- * traffic tile. A tap brings up the card with the details from below.
+ * While connected, whitelists of the mobile network: a small mark after «Подключено». A
+ * tap brings up the card with the details from below.
  */
 @Composable
 private fun WhitelistsMark() {
@@ -645,14 +670,14 @@ private fun WhitelistsMark() {
     ) {
         Box(
             Modifier
-                .size(22.dp)
+                .size(20.dp)
                 .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
                 .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, contentDescription = null,
-                tint = ToneColors.Warn, modifier = Modifier.size(13.dp),
+                androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
+                tint = ToneColors.Warn, modifier = Modifier.size(14.dp),
             )
         }
     }

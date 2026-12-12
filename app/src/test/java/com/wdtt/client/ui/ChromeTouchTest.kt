@@ -217,11 +217,27 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = null
         com.wdtt.client.TunnelManager.running.value = false
         com.wdtt.client.TunnelManager.connectedSinceMs.value = 0L
+        com.wdtt.client.TunnelManager.trustedPause.value = null
     }
 
     @Test fun shownOnMobileWithWhitelists() = check("home_whitelists")
 
-    /** Connected: a mark on the corner of «Трафик», the card with the details on a tap; nothing moves. */
+    /** Paused on a trusted Wi‑Fi network: the mobile network's whitelists are still said. */
+    @Test fun shownWhilePaused() {
+        compose.mainClock.autoAdvance = false
+        com.wdtt.client.TunnelManager.trustedPause.value = "Home"
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(800)
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(104)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = true, overWifi = true)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = false)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasText("Пауза: доверенная сеть «Home».")).assertIsDisplayed()
+    }
+
+    /** Connected: a mark after «Подключено», the card with the details on a tap; nothing moves. */
     @Test fun markedWhileConnected() {
         compose.mainClock.autoAdvance = false
         com.wdtt.client.TunnelManager.connectedSinceMs.value = System.currentTimeMillis() - 125_000L
@@ -231,7 +247,7 @@ class WhitelistNoticeTest {
         fun at(text: String) = compose.onNode(androidx.compose.ui.test.hasText(text)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val mark = androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
         assertEquals(0, compose.onAllNodes(mark).fetchSemanticsNodes().size)
-        val time = at("Время")
+        val status = at("Подключено")
         val traffic = at("Трафик")
         val card = at("МОЩНОСТЬ")
         val network = org.robolectric.shadows.ShadowNetwork.newInstance(103)
@@ -240,11 +256,12 @@ class WhitelistNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
         val shown = compose.onNode(mark).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        // On the corner of «Трафик», past «Время»; the tiles and the card stay where they were.
-        assertTrue("mark $shown, label $traffic", shown.center.x < traffic.left && shown.center.y < traffic.top)
-        assertTrue("mark $shown, time $time", shown.center.x > time.right)
+        // After «Подключено», on its line; the words, the tiles and the card stay where they were.
+        assertTrue("mark $shown, status $status", shown.center.x > status.right && kotlin.math.abs(shown.center.y - status.center.y) < 4f)
+        assertTrue("$status moved", kotlin.math.abs(at("Подключено").left - status.left) < 1.5f && kotlin.math.abs(at("Подключено").top - status.top) < 1.5f)
         assertTrue("$traffic moved", kotlin.math.abs(at("Трафик").top - traffic.top) < 1.5f && kotlin.math.abs(at("Трафик").left - traffic.left) < 1.5f)
         assertTrue("$card moved", kotlin.math.abs(at("МОЩНОСТЬ").top - card.top) < 1.5f)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/home_whitelists_connected.png")
         // No card until tapped.
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)).fetchSemanticsNodes().size)
         compose.onNode(mark).performClick()

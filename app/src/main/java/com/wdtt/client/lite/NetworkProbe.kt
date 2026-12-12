@@ -32,7 +32,14 @@ import java.net.URL
  * which one it is and whether it is mobile. Followed while some screen watches it.
  */
 object DefaultNetwork {
-    data class Info(val network: Network? = null, val cellular: Boolean = false)
+    data class Info(
+        val network: Network? = null,
+        val cellular: Boolean = false,
+        /** The system found the internet on it (it does not under whitelists). */
+        val validated: Boolean = true,
+        /** Data stopped for a while (a phone call on a network without data during calls). */
+        val suspended: Boolean = false,
+    )
 
     private val state = MutableStateFlow(Info())
     val info: StateFlow<Info> = state
@@ -58,7 +65,12 @@ object DefaultNetwork {
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
                 val cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
                     !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                val next = Info(network, cellular)
+                val next = Info(
+                    network, cellular,
+                    validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                    suspended = android.os.Build.VERSION.SDK_INT >= 28 &&
+                        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
+                )
                 if (next != state.value) state.value = next
             }
 
@@ -166,7 +178,14 @@ object Whitelists {
     private const val TIMEOUT_MS = 3000
     /** What has not answered by then does not answer. */
     internal const val DEADLINE_MS = 3500L
-    internal const val KEEP_MS = 3 * 60_000L
+    /** While the screen is in view, the mobile network is checked again after this. */
+    internal const val KEEP_MS = 60_000L
+    /** During a phone call it is looked at again this often, and checked once it is over. */
+    internal const val BUSY_POLL_MS = 2_000L
+    /** How long a check waits for a call to end. */
+    internal const val BUSY_WAIT_MS = 30 * 60_000L
+    /** Whitelists appearing on a network already checked: checked once more after this. */
+    internal const val CONFIRM_MS = 2_000L
     /** On Wi‑Fi the mobile network is brought up for the check: less often. */
     internal const val KEEP_WIFI_MS = 10 * 60_000L
     /** How long the system is given to bring the mobile network up. */
@@ -181,6 +200,8 @@ object Whitelists {
     private val lock = Mutex()
     private var checkedFor: Network? = null
     private var checkedAt = 0L
+    /** Whether the system found the internet on the network when it was checked. */
+    private var checkedValidated = true
     private var lastLogged: String? = null
     /** The network the last request was for: the remembered finding is shown once per network. */
     private var seen: Network? = null
@@ -279,13 +300,21 @@ object Whitelists {
         }
         lock.withLock {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (checkedFor == info.network && now - checkedAt < KEEP_MS) return
-            val v = probe(info.network)
+            // A recent check is enough, unless the system's own finding on the network changed.
+            if (checkedFor == info.network && now - checkedAt < KEEP_MS && checkedValidated == info.validated) return
+            var v = probeWhenFree(context) { probe(info.network) } ?: return
+            // Whitelists coming up on a network that had none: a short drop of the network
+            // looks the same for a moment, so it is checked once more.
+            if (v == Verdict.Detected && !state.value && checkedFor == info.network) {
+                delay(CONFIRM_MS)
+                v = probeWhenFree(context) { probe(info.network) } ?: return
+            }
             // Still the network checked (it may have changed meanwhile).
             if (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null) {
                 state.value = v == Verdict.Detected
                 checkedFor = info.network
                 checkedAt = android.os.SystemClock.elapsedRealtime()
+                checkedValidated = info.validated
                 foundAt = System.currentTimeMillis()
                 foundOverWifi = false
                 remember(context, v)
@@ -298,16 +327,18 @@ object Whitelists {
         val now = android.os.SystemClock.elapsedRealtime()
         if (checkedAt != 0L && now - checkedAt < KEEP_WIFI_MS) return@withLock
         var over: Network? = null
-        val v = try {
-            overCellular(context) { network ->
-                over = network
-                probe(network)
+        val v = probeWhenFree(context) {
+            try {
+                overCellular(context) { network ->
+                    over = network
+                    probe(network)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+        } ?: if (inCall(context)) return@withLock else null
         // Done (also without a mobile network): not asked again at once.
         checkedAt = android.os.SystemClock.elapsedRealtime()
         // Still on Wi‑Fi (the device may have moved to the mobile network meanwhile).
@@ -322,6 +353,42 @@ object Whitelists {
             log("[СЕТЬ] мобильная сеть (проверка при Wi‑Fi): ${v?.let(::said) ?: "недоступна"}", now)
         }
     }
+
+    /**
+     * A phone call stops mobile data on many networks, or leaves only what is close by
+     * answering: services in the lists may answer while the rest do not, as with
+     * whitelists. So nothing is checked during a call; the check waits for it to end (up to
+     * [BUSY_WAIT_MS]), and a check a call broke into is done again. Null: the call went on.
+     */
+    private suspend fun probeWhenFree(context: Context, run: suspend () -> Verdict?): Verdict? {
+        val until = android.os.SystemClock.elapsedRealtime() + BUSY_WAIT_MS
+        var told = false
+        while (android.os.SystemClock.elapsedRealtime() < until) {
+            if (busy(context)) {
+                if (!told) {
+                    told = true
+                    RawLog.add("[СЕТЬ] проверка белых списков отложена: идёт звонок")
+                }
+                delay(BUSY_POLL_MS)
+                continue
+            }
+            val v = run()
+            if (!busy(context)) return v
+        }
+        return null
+    }
+
+    /** In a phone call, or the mobile network's data stopped. Replaced in tests. */
+    @androidx.annotation.VisibleForTesting
+    internal var busy: (Context) -> Boolean = { context -> inCall(context) || DefaultNetwork.info.value.suspended }
+
+    /** A phone call rings or goes on (not a call in an app: the data works then). */
+    private fun inCall(context: Context): Boolean = runCatching {
+        val mode = context.getSystemService(android.media.AudioManager::class.java)?.mode
+        mode == android.media.AudioManager.MODE_RINGTONE ||
+            mode == android.media.AudioManager.MODE_IN_CALL ||
+            mode == 4 /* MODE_CALL_SCREENING */ || mode == 5 /* MODE_CALL_REDIRECT */
+    }.getOrDefault(false)
 
     private fun said(v: Verdict) = when (v) {
         Verdict.Detected -> "белые списки"
@@ -443,6 +510,7 @@ object Whitelists {
         state.value = false
         checkedFor = null
         checkedAt = 0L
+        checkedValidated = true
         foundAt = 0L
         foundOverWifi = false
         lastLogged = null

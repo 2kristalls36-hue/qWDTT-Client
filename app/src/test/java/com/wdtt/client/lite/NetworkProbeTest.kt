@@ -1,6 +1,7 @@
 package com.wdtt.client.lite
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,13 +16,84 @@ import java.net.ServerSocket
 class NetworkProbeTest {
     private val overCellular = Whitelists.overCellular
     private val probe = Whitelists.probe
+    private val busy = Whitelists.busy
 
     @After fun clean() {
         ServerPing.forget()
         Whitelists.forget()
         Whitelists.overCellular = overCellular
         Whitelists.probe = probe
+        Whitelists.busy = busy
         DefaultNetwork.override = null
+    }
+
+    /**
+     * During a phone call the mobile network is not checked (data stops, only some
+     * services answer, which looks like whitelists): the check waits for the call to end.
+     */
+    @Test fun notCheckedDuringCall() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val mobile = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(21), cellular = true)
+        DefaultNetwork.override = mobile
+        var calling = true
+        Whitelists.busy = { calling }
+        var asked = 0
+        Whitelists.probe = { asked++; Whitelists.Verdict.None }
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) { Whitelists.check(context, mobile) }
+        kotlinx.coroutines.delay(500)
+        assertEquals(0, asked)
+        calling = false
+        kotlinx.coroutines.withTimeout(5_000) { job.join() }
+        assertEquals(1, asked)
+        assertEquals(false, Whitelists.detected.value)
+    }
+
+    /** A call that starts while the services are asked: that answer is dropped and asked again. */
+    @Test fun callDuringCheckIsAskedAgain() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val mobile = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(22), cellular = true)
+        DefaultNetwork.override = mobile
+        var calling = false
+        Whitelists.busy = { calling }
+        val answers = ArrayDeque(listOf(Whitelists.Verdict.Detected, Whitelists.Verdict.None))
+        Whitelists.probe = {
+            val v = answers.removeFirst()
+            // The call rings while the first answer comes; it is over by the next look.
+            calling = v == Whitelists.Verdict.Detected
+            v
+        }
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) { Whitelists.check(context, mobile) }
+        kotlinx.coroutines.delay(300)
+        calling = false
+        kotlinx.coroutines.withTimeout(8_000) { job.join() }
+        assertEquals(false, Whitelists.detected.value)
+        assertTrue(answers.isEmpty())
+    }
+
+    /** Whitelists appearing on a network checked before are confirmed by a second check. */
+    @Test fun appearingWhitelistsConfirmed() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val mobile = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(23), cellular = true)
+        DefaultNetwork.override = mobile
+        Whitelists.busy = { false }
+        Whitelists.probe = { Whitelists.Verdict.None }
+        Whitelists.check(context, mobile)
+        assertEquals(false, Whitelists.detected.value)
+        // The system no longer finds the internet: checked again at once, not after a minute.
+        val lost = mobile.copy(validated = false)
+        DefaultNetwork.override = lost
+        // A short drop: whitelists for a moment, then not.
+        val drop = ArrayDeque(listOf(Whitelists.Verdict.Detected, Whitelists.Verdict.None))
+        Whitelists.probe = { drop.removeFirst() }
+        Whitelists.check(context, lost)
+        assertEquals(false, Whitelists.detected.value)
+        assertTrue(drop.isEmpty())
+        // Real whitelists: both checks say so.
+        val back = lost.copy(validated = true)
+        DefaultNetwork.override = back
+        Whitelists.probe = { Whitelists.Verdict.Detected }
+        Whitelists.check(context, back)
+        assertEquals(true, Whitelists.detected.value)
     }
 
     /** On Wi‑Fi the mobile network is checked over itself, and not again for a while. */

@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.lite.Whitelists
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
-import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.CellTower
 
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
@@ -100,7 +100,7 @@ internal fun WhitelistsSheet(onDismiss: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, contentDescription = null,
+                    androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
                     tint = ToneColors.Warn, modifier = Modifier.size(22.dp),
                 )
             }

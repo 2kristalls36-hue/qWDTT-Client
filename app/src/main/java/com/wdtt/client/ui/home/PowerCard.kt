@@ -95,7 +95,7 @@ import kotlin.math.sqrt
 import com.wdtt.client.ui.motion.settleTo
 import kotlin.math.roundToInt
 
-private const val LOCK_HINT = "Изменение мощности доступно после отключения."
+private const val LOCK_HINT = "Изменение режима доступно после отключения."
 
 /**
  * Power card: level title, three-stop slider, description. At the maximum level the card
@@ -155,7 +155,7 @@ fun PowerCard(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "МОЩНОСТЬ",
+                "РЕЖИМ",
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
                 color = textFaint,
             )

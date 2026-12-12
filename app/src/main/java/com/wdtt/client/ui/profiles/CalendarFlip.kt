@@ -23,6 +23,16 @@ internal object CalendarFlip {
     /** A leaf showing [date], its turn beginning [startMs] after the start and lasting [flipMs]. */
     data class Step(val date: LocalDate, val startMs: Int, val flipMs: Int)
 
+    /**
+     * The days counted while a leaf turns from [before] to [shown] ([progress] 0 to 1): the count
+     * follows the calendar, so both stop on the same frame. Without a turning leaf, [shown] alone.
+     */
+    fun countAt(today: LocalDate, before: LocalDate?, shown: LocalDate, progress: Float): Int {
+        val to = ChronoUnit.DAYS.between(today, shown).toFloat()
+        val from = before?.let { ChronoUnit.DAYS.between(today, it).toFloat() } ?: to
+        return (from + (to - from) * progress.coerceIn(0f, 1f)).roundToInt()
+    }
+
     /** Empty when there is nothing to turn through (no days ahead). */
     fun schedule(today: LocalDate, end: LocalDate): List<Step> {
         val days = ChronoUnit.DAYS.between(today, end).toInt()

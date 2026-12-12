@@ -292,16 +292,9 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
     var shown by remember(end, play) { mutableStateOf(if (play && end != null && left != null) end.minusDays(left) else end) }
     var before by remember(end, play) { mutableStateOf<java.time.LocalDate?>(null) }
     val turn = remember(end, play) { androidx.compose.animation.core.Animatable(1f) }
-    val count = remember(end, play) { androidx.compose.animation.core.Animatable(0f) }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     if (play) {
         LaunchedEffect(end, true) {
-            launch {
-                count.animateTo(
-                    left!!.toFloat(),
-                    tween(CalendarFlip.TOTAL_MS, easing = androidx.compose.animation.core.CubicBezierEasing(0.1f, 0.7f, 0.2f, 1f)),
-                )
-            }
             val t0 = System.nanoTime()
             for (step in steps) {
                 val wait = step.startMs - (System.nanoTime() - t0) / 1_000_000
@@ -315,7 +308,8 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
             before = null
         }
     }
-    val countedDays = if (play) count.value.roundToInt().toLong() else left
+    // The count follows the leaf being turned, so the figure and the calendar stop together.
+    val countedDays = if (play) shown?.let { CalendarFlip.countAt(end!!.minusDays(left!!), before, it, turn.value).toLong() } else left
     val figure = if (view.tone == SubscriptionTone.Normal) MaterialTheme.colorScheme.onSurface else tone
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

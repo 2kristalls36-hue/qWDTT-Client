@@ -53,4 +53,21 @@ class CalendarFlipTest {
         assertEquals(1, steps.size)
         assertEquals(0, steps[0].startMs)
     }
+
+    @Test fun theCountFollowsTheLeafAndStopsWithIt() {
+        val today = java.time.LocalDate.of(2026, 12, 12)
+        val end = today.plusDays(30)
+        val steps = CalendarFlip.schedule(today, end)
+        // Before the first leaf turns, nothing is counted.
+        org.junit.Assert.assertEquals(0, CalendarFlip.countAt(today, null, today, 1f))
+        // Halfway through a turn the count is halfway between the two leaves.
+        val a = steps[2].date; val b = steps[3].date
+        val mid = CalendarFlip.countAt(today, a, b, 0.5f)
+        org.junit.Assert.assertTrue(mid > java.time.temporal.ChronoUnit.DAYS.between(today, a))
+        org.junit.Assert.assertTrue(mid < java.time.temporal.ChronoUnit.DAYS.between(today, b))
+        // The last leaf lands and the figure lands with it, not before.
+        val prev = steps[steps.size - 2].date
+        org.junit.Assert.assertTrue(CalendarFlip.countAt(today, prev, end, 0.5f) < 30)
+        org.junit.Assert.assertEquals(30, CalendarFlip.countAt(today, prev, end, 1f))
+    }
 }

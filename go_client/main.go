@@ -136,6 +136,7 @@ func main() {
 	}()
 
 	var pauseFlag int32
+	go recCoord.run(ctx)
 
 	// STDIN для PAUSE/RESUME/STOP и CAPTCHA_RESULT
 	go func() {
@@ -165,6 +166,9 @@ func main() {
 				log.Printf("[КАПЧА] Результат от Kotlin записан в канал")
 			case strings.HasPrefix(line, "TURN_CREDS|"):
 				handleTurnCredsStdinLine(line)
+			case strings.HasPrefix(line, "NET_CHANGED|"), strings.HasPrefix(line, "NET_MOBILE|"):
+				// Смена сети от Kotlin (recovery_coord.go): NET_CHANGED|epoch|address|caps.
+				recCoord.HandleStdin(line)
 			}
 		}
 	}()
@@ -335,6 +339,8 @@ func main() {
 	if activeVkAuthMode == "anonymous" || activeVkAuthMode == vkAuthModeTeams {
 		setupCredsStore(*credsCache, *netKey, time.Now())
 	}
+	// Брошенные аллокации прошлого процесса (файл рядом с файлом кредов).
+	recCoord.ConfigureLedger(ledgerPathFor(*credsCache))
 
 	diagHash := hashes[0]
 	diagCfg.Creds = func(ctx context.Context, fresh bool) (*Credentials, error) {

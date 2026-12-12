@@ -378,6 +378,7 @@ object TunnelManager {
             stopNotice.value = null
             resetVkWait()
             zombieRestarts = 0
+            resetEngineRecovery()
             recoveryCounter.reset()
             scheduleBaseMs = 0L
             metrics.start()
@@ -771,9 +772,14 @@ object TunnelManager {
                 env["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
 
                 com.wdtt.client.lite.RawLog.marker("запуск клиента: режим ${params.connectionMode}, потоков ${params.workersPerHash}")
-                process = pb.start()
-                processStartedAtMs = System.currentTimeMillis()
-                if (!screenOn) writeGoCommand("SCREEN_OFF")
+                val startedProcess = pb.start()
+                synchronized(goStdinLock) {
+                    process = startedProcess
+                    processStartedAtMs = System.currentTimeMillis()
+                    resetEngineRecovery()
+                    if (!screenOn) writeGoCommand("SCREEN_OFF")
+                    sendNetMobile()
+                }
                 wrapAuthTimeoutCount = 0
                 lastActiveAtMs = 0L
                 lastStatsReceivedAtMs = System.currentTimeMillis()
@@ -874,6 +880,84 @@ object TunnelManager {
             val current = connectionPipeline.value
             if (current.visible && current.failed == null) armPipelineStepTimeout(current.current)
         }
+    }
+
+    // Recovery coordinator of the engine (RECOVERY|epoch|state): the last state and since when.
+    @Volatile private var engineRecoveryState: EngineSignals.RecoveryState? = null
+    @Volatile private var engineRecoverySinceMs = 0L
+    private val netEpoch = java.util.concurrent.atomic.AtomicLong(0)
+    private val restartLimiter = NetworkRestartLimiter()
+    private val restartLimiterLock = Any()
+    @Volatile private var recoveryEpoch = 0L
+    private var engineRestartJob: Job? = null
+
+    /** Tells the engine the network changed ([kind]: address, caps); returns the new epoch. */
+    fun sendNetChanged(kind: String): Long {
+        val epoch = netEpoch.incrementAndGet()
+        recoveryEpoch = epoch
+        engineRestartJob?.cancel()
+        engineRestartJob = null
+        writeGoCommand(EngineSignals.netChangedCommand(epoch, kind))
+        return epoch
+    }
+
+    private fun resetEngineRecovery() {
+        recoveryEpoch = 0L
+        engineRecoveryState = null
+        engineRecoverySinceMs = 0L
+        engineRestartJob?.cancel()
+        engineRestartJob = null
+    }
+
+    private fun onEngineRecovery(signal: EngineSignals.RecoverySignal) {
+        val state = signal.state
+        if (signal.epoch < recoveryEpoch) return
+        if (signal.epoch != recoveryEpoch || state != EngineSignals.RecoveryState.Restart) {
+            engineRestartJob?.cancel()
+            engineRestartJob = null
+            recoveryEpoch = signal.epoch
+        }
+        if (state != engineRecoveryState) {
+            com.wdtt.client.lite.RawLog.add("[Восстановление] движок: состояние ${state.wire} (epoch ${signal.epoch})")
+        }
+        if (state == EngineSignals.RecoveryState.Restart) {
+            if (!running.value || isReconnecting.value || trustedPause.value != null || waitingNetwork) return
+            // Not a recovery attempt (takeRecoveryAttempt is not called); the network limiter is shared.
+            if (engineRestartJob?.isActive == true) return
+            engineRestartJob = scope.launch {
+                restartTransportLimited("восстановление: нет рабочих потоков") {
+                    EngineSignals.restartCurrent(signal.epoch, recoveryEpoch, engineRecoveryState) &&
+                        !isReconnecting.value && trustedPause.value == null && !waitingNetwork
+                }
+            }
+            return
+        }
+        if (state != engineRecoveryState) {
+            engineRecoverySinceMs = System.currentTimeMillis()
+        }
+        engineRecoveryState = state
+    }
+
+    /**
+     * A transport restart caused by the network: at most once in 20 s and 5 in 5 min,
+     * shared by every such restart; over the limit it is journaled and waits.
+     */
+    suspend fun restartTransportLimited(reason: String, valid: () -> Boolean = { true }) {
+        var logged = false
+        while (true) {
+            if (!running.value || !valid()) return
+            val wait = synchronized(restartLimiterLock) { restartLimiter.tryAcquire() }
+            if (wait <= 0L) break
+            if (!logged) {
+                logged = true
+                updateLog("restart_limit", "[Восстановление] перезапуск ограничен по частоте, ожидание ${(wait + 999) / 1000} с", 2, false)
+                runCatching {
+                    com.wdtt.client.lite.RawLog.add("[Восстановление] перезапуск ($reason) ограничен по частоте, ожидание ${(wait + 999) / 1000} с")
+                }
+            }
+            delay(wait)
+        }
+        if (running.value && valid()) restartTransport(reason, force = true)
     }
 
     private fun resetVkWait() {
@@ -1111,6 +1195,11 @@ object TunnelManager {
                     // 0d. VK_WAIT — движок выжидает ограничение VK и повторит сам.
                     EngineSignals.vkWaitSeconds(lineTrim)?.let { seconds ->
                         onEngineVkWait(seconds)
+                        return@forEachLine
+                    }
+                    // 0e. RECOVERY — состояние координатора восстановления движка.
+                    EngineSignals.recovery(lineTrim)?.let { signal ->
+                        onEngineRecovery(signal)
                         return@forEachLine
                     }
                     // Настоящий вход в звонок (креды из кэша или прошлого запуска так не пишутся).
@@ -1816,6 +1905,7 @@ object TunnelManager {
                         return@launch
                     } else if (
                         System.currentTimeMillis() - zeroWorkersSince > EngineSignals.zombieRestartDelayMs(zombieRestarts) &&
+                        !EngineSignals.zombieSuppressed(engineRecoveryState, engineRecoverySinceMs, System.currentTimeMillis()) &&
                         !ManlCaptchaWebViewManager.isCaptchaPending
                     ) {
                         val waitedSec = EngineSignals.zombieRestartDelayMs(zombieRestarts) / 1000
@@ -2315,6 +2405,20 @@ object TunnelManager {
     }
 
     /** Одна строка-команда в stdin Go-процесса. false — процесса нет или запись не удалась. */
+    private var netMobile = false
+
+    fun setNetMobile(mobile: Boolean) {
+        synchronized(goStdinLock) {
+            if (netMobile == mobile) return
+            netMobile = mobile
+            sendNetMobile()
+        }
+    }
+
+    private fun sendNetMobile() {
+        writeGoCommand(if (netMobile) "NET_MOBILE|1" else "NET_MOBILE|0")
+    }
+
     private fun writeGoCommand(command: String): Boolean {
         val proc = process
         if (proc == null || !proc.isAlive) return false

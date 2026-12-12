@@ -77,6 +77,9 @@ class TunnelService : Service() {
     private val activeNetworks = mutableSetOf<Network>()
     private val networkFingerprints = mutableMapOf<Network, String>()
     private var lastUnderlyingFingerprint = ""
+    // Address sets (NetworkRecovery.addressFingerprint) last evaluated per network; callbacks and the debounce job.
+    private val addressBaselines = java.util.concurrent.ConcurrentHashMap<Network, Set<String>>()
+    private var addressJob: Job? = null
     // The default network itself (DefaultNetworkWatch): a switch restarts the transport at once.
     private var defaultCallback: ConnectivityManager.NetworkCallback? = null
     private val defaultWatch = DefaultNetworkWatch<Network>()
@@ -109,7 +112,7 @@ class TunnelService : Service() {
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
-        if (FAST_NETWORK_SWITCH) setupDefaultNetworkCallback()
+        setupDefaultNetworkCallback()
         setupScreenStateReceiver()
     }
 
@@ -562,6 +565,7 @@ class TunnelService : Service() {
                 val wasEmpty = activeNetworks.isEmpty()
                 activeNetworks.add(network)
                 rememberNetworkFingerprint(network)
+                readAddresses(network)?.let { addressBaselines[network] = it }
                 checkWifiStopOnTransition()
                 if (wasEmpty) {
                     if (isTunnelPaused) {
@@ -583,6 +587,7 @@ class TunnelService : Service() {
                 val carriedTransport = network == transportNetwork
                 activeNetworks.remove(network)
                 networkFingerprints.remove(network)
+                addressBaselines.remove(network)
                 checkWifiStopOnTransition()
                 if (activeNetworks.isEmpty() && TunnelManager.running.value && !isTunnelPaused) {
                     isTunnelPaused = true
@@ -616,6 +621,7 @@ class TunnelService : Service() {
                 if (network !in activeNetworks) return
                 checkWifiStopOnTransition()
                 noteUnderlyingNetworkChange()
+                scheduleAddressCheck(network)
             }
         }
 
@@ -710,6 +716,47 @@ class TunnelService : Service() {
         return "$network:${networkCapabilityFingerprint(caps)}"
     }
 
+    private fun readAddresses(network: Network): Set<String>? {
+        val lp = connectivityManager?.getLinkProperties(network) ?: return null
+        return NetworkRecovery.addressFingerprint(lp.linkAddresses.map { it.address })
+    }
+
+    /**
+     * The addresses of the network the transport goes out through changed (after a tower
+     * change the phone gets a new address without losing the network). Link properties arrive
+     * in bursts: the address set is compared after 2 s of quiet. A lost address — the streams
+     * are dead, the engine is told (no process restart); an added one only goes to the journal.
+     * The journal gets no addresses.
+     */
+    private fun scheduleAddressCheck(network: Network) {
+        val carrier = transportNetwork ?: primaryUnderlyingNetwork()
+        if (addressBaselines[network] == null || network != carrier) {
+            // A network the transport does not run on: only keep its baseline current.
+            readAddresses(network)?.let { addressBaselines[network] = it }
+            return
+        }
+        addressJob?.cancel()
+        addressJob = TunnelManager.scope.launch {
+            delay(NetworkRecovery.ADDRESS_DEBOUNCE_MS)
+            if (network !in activeNetworks) return@launch
+            val old = addressBaselines[network] ?: return@launch
+            val next = readAddresses(network) ?: return@launch
+            addressBaselines[network] = next
+            val change = NetworkRecovery.addressChange(old, next)
+            if (change == NetworkRecovery.AddressChange.None) return@launch
+            val carrier = transportNetwork ?: primaryUnderlyingNetwork()
+            if (network != carrier || !TunnelManager.running.value || isTunnelPaused ||
+                recoveringFromNetworkLoss || TunnelManager.trustedPause.value != null) return@launch
+            if (change == NetworkRecovery.AddressChange.Lost) {
+                val epoch = TunnelManager.sendNetChanged("address")
+                TunnelManager.noteNetworkChanged()
+                TunnelManager.addNetworkLog("[СЕТЬ] адрес изменился (epoch $epoch)")
+            } else {
+                TunnelManager.addNetworkLog("[СЕТЬ] добавлен адрес")
+            }
+        }
+    }
+
     private fun noteUnderlyingNetworkChange() {
         val fingerprint = activeUnderlyingFingerprint()
         if (fingerprint.isEmpty()) return
@@ -718,8 +765,16 @@ class TunnelService : Service() {
             return
         }
         if (fingerprint == lastUnderlyingFingerprint) return
+        val capsOnly = NetworkRecovery.capsOnlyChange(lastUnderlyingFingerprint, fingerprint)
         TunnelManager.addNetworkLog("[СЕТЬ] Основная сеть: $lastUnderlyingFingerprint → $fingerprint")
         lastUnderlyingFingerprint = fingerprint
+        if (capsOnly && TunnelManager.running.value && !isTunnelPaused && !recoveringFromNetworkLoss &&
+            TunnelManager.trustedPause.value == null) {
+            // The same network, other capabilities: the engine checks the streams, no restart.
+            val epoch = TunnelManager.sendNetChanged("caps")
+            TunnelManager.addNetworkLog("[СЕТЬ] свойства сети изменились (epoch $epoch)")
+            return
+        }
         TunnelManager.noteNetworkChanged()
         handleNetworkChange()
     }
@@ -787,8 +842,25 @@ class TunnelService : Service() {
     /** Follows the default network of the app: its real network, as it is left out of its VPN. */
     private fun setupDefaultNetworkCallback() {
         val cm = connectivityManager ?: return
+        fun updateMobile(caps: NetworkCapabilities?) {
+            TunnelManager.setNetMobile(caps != null && NetworkRecovery.isMobile(
+                cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            ))
+        }
+
+        updateMobile(cm.activeNetwork?.let { cm.getNetworkCapabilities(it) })
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (network == current) updateMobile(caps)
+            }
+
             override fun onAvailable(network: Network) {
+                current = network
+                if (!FAST_NETWORK_SWITCH) return
                 when (val event = defaultWatch.available(network)) {
                     is DefaultNetworkWatch.Event.First -> if (transportNetwork == null) transportNetwork = network
                     is DefaultNetworkWatch.Event.Switched -> onDefaultNetworkSwitched(event.from, event.to)
@@ -797,7 +869,11 @@ class TunnelService : Service() {
             }
 
             override fun onLost(network: Network) {
-                defaultWatch.lost(network)
+                if (network == current) {
+                    current = null
+                    updateMobile(null)
+                }
+                if (FAST_NETWORK_SWITCH) defaultWatch.lost(network)
             }
         }
         if (runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess) defaultCallback = callback
@@ -873,7 +949,7 @@ class TunnelService : Service() {
         // системной), а адрес устройства на сервере тот же. Приложения не видят
         // пропажи VPN, трафик не уходит мимо туннеля, пока поднимается транспорт.
         TunnelManager.addNetworkLog("[СЕТЬ] Перезапускаем транспорт для новой сети, VPN сохраняется.")
-        TunnelManager.restartTransport(reason, force = true)
+        TunnelManager.restartTransportLimited(reason)
     }
 
     private fun hasValidatedUnderlyingNetwork(): Boolean {
@@ -1192,6 +1268,7 @@ class TunnelService : Service() {
         com.wdtt.client.lite.DefaultNetwork.unwatch(applicationContext)
         unwatchTrustedWifi()
         networkRecoveryJob?.cancel()
+        addressJob?.cancel()
         wakeRecoveryJob?.cancel()
         screenStateReceiver?.let { unregisterReceiver(it) }
         networkCallback?.let {

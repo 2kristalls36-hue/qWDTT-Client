@@ -326,7 +326,7 @@ func WorkerGroup(
 		log.Printf("[ГРУППА #%d] Креды из прошлого запуска, повторного входа в звонок нет", groupID)
 	}
 
-	refreshCreds := func(reason string) bool {
+	refreshCreds := func(reason string, episode bool) bool {
 		refreshMu.Lock()
 		defer refreshMu.Unlock()
 
@@ -337,24 +337,50 @@ func WorkerGroup(
 			return true
 		}
 
+		req := recCoord.beginRefresh(ctx, groupID, episode)
+		if req == nil {
+			return false
+		}
 		getStreamCache(credStreamID).invalidate(credStreamID)
 		if getVkAuthMode() == "account" {
 			invalidateInjectedTurnCreds(hash)
 		}
-		u, p, urls, refreshErr := GetCreds(ctx, hash, credStreamID)
+		u, p, urls, refreshErr := GetCreds(req, hash, credStreamID)
 		if refreshErr != nil {
 			log.Printf("[TURN] Не удалось обновить креды после %s: %v", reason, refreshErr)
-			return false
+			return recCoord.finishRefresh(groupID, req, "", nil)
 		}
 
-		credsMu.Lock()
-		creds = &Credentials{User: u, Pass: p, TurnURLs: urls, CacheStreamID: credStreamID}
-		credsMu.Unlock()
-		credsProven.Store(false)
-		lastCredRefresh.Store(time.Now().Unix())
-		log.Printf("[TURN] Креды обновлены после %s, TURN urls=%d", reason, len(urls))
-		return true
+		return recCoord.finishRefresh(groupID, req, credsGeneration(u), func() {
+			credsMu.Lock()
+			creds = &Credentials{User: u, Pass: p, TurnURLs: urls, CacheStreamID: credStreamID}
+			credsMu.Unlock()
+			credsProven.Store(false)
+
+			lastCredRefresh.Store(time.Now().Unix())
+			log.Printf("[TURN] Креды обновлены после %s, TURN urls=%d", reason, len(urls))
+		})
 	}
+
+	// Восстановление после смены сети: штатная ёмкость группы и фоновое
+	// обновление кредов эпизода (одна регистрация на группу, правила 15 с / 120 с,
+	// см. refreshDue). Вне эпизода ничего не делает.
+	recCoord.SetGroup(groupID, len(workerIDs))
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if due, why := recCoord.RefreshDue(groupID); due {
+
+					refreshCreds("восстановление: "+why, true)
+				}
+			}
+		}
+	}()
 
 	// Сигнализируем следующей группе, что мы успешно запустились (креды получены + фора)
 	if signalReady != nil {
@@ -400,6 +426,25 @@ func WorkerGroup(
 					return
 				}
 
+				// Место на квоте звонка: живые + брошенные при смене адреса +
+				// создаваемые ≤ 10. Без брошенных ограничение не срабатывает.
+				var seat *seatReservation
+				for {
+					credsMu.RLock()
+					gen := credsGeneration(creds.User)
+					credsMu.RUnlock()
+					var ok bool
+					if seat, ok = recCoord.Reserve(groupID, gen); ok {
+						break
+					}
+					select {
+					case <-time.After(time.Second):
+					case <-recCoord.WakeChan():
+					case <-ctx.Done():
+						return
+					}
+				}
+
 				getConf := false
 				if cfg != nil && !cfg.sent.Load() {
 					getConf = cfg.inFlight.CompareAndSwap(false, true)
@@ -415,8 +460,14 @@ func WorkerGroup(
 				credsMu.RUnlock()
 
 				sessStarted := time.Now()
-				configDelivered, sessErr := RunSession(ctx, tp, peer, d, localPort,
-					getConf, cc, wid, &credsSnapshot, deviceID, password, stats, allocateTicker.C)
+				attemptCtx, attemptCancel := context.WithCancel(ctx)
+				rec := recCoord.Register(groupID, wid, credsGeneration(credsSnapshot.User), attemptCancel, seat)
+				configDelivered, sessErr := RunSession(attemptCtx, tp, peer, d, localPort,
+					getConf, cc, wid, &credsSnapshot, deviceID, password, stats, allocateTicker.C, rec)
+				recCoord.Unregister(rec)
+				seat.Release()
+				attemptCancel()
+				recoveryRestart := rec.RecoveryCancelled()
 
 				quotaRetry := false
 				fastRetry := false
@@ -426,6 +477,18 @@ func WorkerGroup(
 						cfg.sent.Store(true)
 					}
 					cfg.inFlight.Store(false)
+				}
+
+				if recoveryRestart && ctx.Err() == nil {
+					// Поток отменён эпизодом восстановления: его аллокация брошена,
+					// пересоздаём сразу, без пауз на «призрака» места.
+					log.Printf("[ВОРКЕР #%d] Поток пересоздаётся: эпизод восстановления сети", wid)
+					select {
+					case <-time.After(time.Duration(rand.Intn(200)) * time.Millisecond):
+					case <-ctx.Done():
+						return
+					}
+					continue
 				}
 
 				if sessErr != nil {
@@ -472,24 +535,25 @@ func WorkerGroup(
 
 					attempt++
 					if isTurnQuota {
+						recCoord.Note486(groupID)
 						quotaStreak++
 						log.Printf("[ВОРКЕР #%d] [TURN] Квота relay исчерпана (%d-й раз подряд), повтор через %v: %s", wid, quotaStreak, quotaRetryDelay(quotaStreak).Truncate(time.Second), errStr)
 						// Повторный отказ: на этих кредах слотов нет — берём
 						// свежие (у них своя квота). В режиме аккаунта VK креды
 						// выдаёт приложение через авторизацию — его не дёргаем.
-						if quotaStreak >= 2 && getVkAuthMode() != "account" {
+						if quotaStreak >= 2 && getVkAuthMode() != "account" && !recCoord.EpisodeOpen() {
 							if credsProven.Load() {
-								refreshCreds("TURN quota")
+								refreshCreds("TURN quota", false)
 							} else {
 								log.Printf("[ВОРКЕР #%d] [TURN] Квота на свежих кредах, на которых ещё ничего не работало: relay отказывает сам, новые креды не запрашиваем", wid)
 							}
 						}
 					} else if turnAllocAttrMissing {
 						log.Printf("[ВОРКЕР #%d] [TURN] Allocate вернул неполный ответ, обновляем TURN-креды и повторяем (попытка %d): %s", wid, attempt, errStr)
-						refreshCreds("TURN Allocate attribute-not-found")
+						refreshCreds("TURN Allocate attribute-not-found", false)
 					} else if turnCredRefreshNeeded {
 						log.Printf("[ВОРКЕР #%d] [TURN] Ошибка allocation/кредов, обновляем TURN-креды и повторяем (попытка %d): %s", wid, attempt, errStr)
-						refreshCreds("TURN allocation error")
+						refreshCreds("TURN allocation error", false)
 					} else {
 						log.Printf("[ВОРКЕР #%d] Ошибка (попытка %d): %s", wid, attempt, errStr)
 					}
@@ -530,6 +594,7 @@ func WorkerGroup(
 				}
 				select {
 				case <-time.After(retryDelay):
+				case <-recCoord.WakeChan():
 				case <-ctx.Done():
 					return
 				}

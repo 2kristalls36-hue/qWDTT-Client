@@ -51,6 +51,7 @@ type obfsDirectConn struct {
 	cfg        *ObfsConfig
 	writeState *ObfsState
 	replay     replayWindow
+	rec        *streamHandle // координатор восстановления (nil — не используется)
 }
 
 func (c *obfsDirectConn) Read(b []byte) (int, error) {
@@ -70,6 +71,7 @@ func (c *obfsDirectConn) Read(b []byte) (int, error) {
 		if !c.replay.accept(c.wrapKey, wire[:n]) {
 			continue
 		}
+		c.rec.noteRx(time.Now())
 		if obfsHasExtension(wire[:n]) {
 			c.writeState.EnableExtension()
 			if c.cfg.Unified && obfsPeerAcceptsDual(wire[:n]) && c.writeState.EnableDual(c.wrapKey, c.cfg.SSRC) {
@@ -144,6 +146,7 @@ func RunSession(
 	deviceID, password string,
 	stats *Stats,
 	allocateGate <-chan time.Time,
+	rec *streamHandle,
 ) (bool, error) {
 	configDelivered := false
 	var firstWrapUp uint32
@@ -224,6 +227,7 @@ func RunSession(
 		return false, fmt.Errorf("TURN Allocate: %w", err)
 	}
 	defer relay.Close()
+	rec.Allocated(time.Now())
 
 	// Reset error count on successful allocation
 	getStreamCache(creds.CacheStreamID).errorCount.Store(0)
@@ -232,6 +236,7 @@ func RunSession(
 
 	sessCtx, sessCancel := context.WithCancel(ctx)
 	defer sessCancel()
+	go rec.watchFirstReply(sessCtx, sessCancel, sessionID)
 
 	// Keepalive goroutine (TURN binding request)
 	var sessionWg sync.WaitGroup
@@ -272,6 +277,7 @@ func RunSession(
 			wrapKey:    tp.WrapKey,
 			cfg:        obfsCfg,
 			writeState: obfsWriteState,
+			rec:        rec,
 		}
 		log.Printf("[ВОРКЕР #%d] [ПРЯМОЙ] Без DTLS, только RTP-obfs AEAD ✓", sessionID)
 	} else {
@@ -329,6 +335,7 @@ func RunSession(
 					if !replay.accept(tp.WrapKey, payload) {
 						continue
 					}
+					rec.noteRx(time.Now())
 					if obfsWriteState != nil && obfsHasExtension(payload) {
 						obfsWriteState.EnableExtension()
 						if dtlsObfsCfg.Unified && obfsPeerAcceptsDual(payload) && obfsWriteState.EnableDual(tp.WrapKey, dtlsObfsCfg.SSRC) {
@@ -549,10 +556,39 @@ func RunSession(
 		copy(didBytes, deviceID)
 		planner := newLivenessPlanner(liveness, time.Now())
 
+		sendKeepalive := func() {
+			size := keepaliveMinSize + rand.Intn(keepaliveMaxSize)
+			pkt := getPktBuf(size)
+			pkt[0] = keepaliveByte
+			copy(pkt[1:17], didBytes)
+			for i := 17; i < size; i++ {
+				pkt[i] = keepaliveByte
+			}
+			select {
+			case slot.PrioCh <- pkt:
+				liveness.noteKeepaliveSent(time.Now())
+			default:
+				putPktBuf(pkt)
+			}
+		}
+
+		// Быстрый тик — только для координатора восстановления (проверка в
+		// SUSPECT, контрольные keepalive): обычный тик раз в секунду.
+		var fastC <-chan time.Time
+		if rec != nil {
+			fast := time.NewTicker(recoveryTick)
+			defer fast.Stop()
+			fastC = fast.C
+		}
+
 		for {
 			select {
 			case <-sessCtx.Done():
 				return
+			case now := <-fastC:
+				if rec.Duties(now, lowPowerMode.Load()) {
+					sendKeepalive()
+				}
 			case now := <-t.C:
 				st := planner.step(now, lowPowerMode.Load())
 				if st.dead {
@@ -567,19 +603,7 @@ func RunSession(
 				if !st.sendKeepalive {
 					continue
 				}
-				size := keepaliveMinSize + rand.Intn(keepaliveMaxSize)
-				pkt := getPktBuf(size)
-				pkt[0] = keepaliveByte
-				copy(pkt[1:17], didBytes)
-				for i := 17; i < size; i++ {
-					pkt[i] = keepaliveByte
-				}
-				select {
-				case slot.PrioCh <- pkt:
-					liveness.noteKeepaliveSent(time.Now())
-				default:
-					putPktBuf(pkt)
-				}
+				sendKeepalive()
 			}
 		}
 	}()
@@ -636,6 +660,9 @@ func RunSession(
 				log.Printf("[ВОРКЕР #%d] [ДЕБАГ] Отправлен ПЕРВЫЙ пакет в соединение (%d байт)", sessionID, len(pkt))
 			}
 			_, writeErr := activeConn.Write(pkt)
+			if writeErr == nil {
+				rec.noteWrite(pkt, time.Now())
+			}
 			putPktBuf(pkt)
 			if writeErr != nil {
 				log.Printf("[ВОРКЕР #%d] Ошибка Writer: %v", sessionID, writeErr)
@@ -672,11 +699,12 @@ func RunSession(
 			}
 
 			// Ответ сервера на keepalive — пульс для проверки живости.
-			if n == 1 && b[0] == keepaliveByte {
+			if rec.notePacket(b[:n], time.Now()) {
 				liveness.notePong(time.Now())
 				continue
 			}
 			liveness.noteRx(time.Now())
+			rec.noteUserRx(time.Now())
 
 			if atomic.CompareAndSwapUint32(&firstWireRead, 0, 1) {
 				log.Printf("[ВОРКЕР #%d] [ДЕБАГ] Получен ПЕРВЫЙ пакет из соединения (%d байт)", sessionID, n)

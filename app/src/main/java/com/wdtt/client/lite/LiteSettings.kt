@@ -33,6 +33,9 @@ class LiteSettings(context: Context) {
         private val POWER = intPreferencesKey("power_level")
         private val WARN_ENABLED = booleanPreferencesKey("expiry_warn_enabled")
         private val WARN_DAYS = intPreferencesKey("expiry_warn_days")
+        private val RECONNECT_LIMIT = intPreferencesKey("reconnect_limit")
+        private val SCHEDULED_RECONNECT = booleanPreferencesKey("scheduled_reconnect")
+        private val SCHEDULED_RECONNECT_HOURS = intPreferencesKey("scheduled_reconnect_hours")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
@@ -79,6 +82,10 @@ class LiteSettings(context: Context) {
         const val DEFAULT_GLASS_TRANSPARENCY = 0.9f
         const val DEFAULT_WARN_DAYS = 3
         val WARN_DAY_CHOICES = listOf(1, 3, 7)
+        const val DEFAULT_RECONNECT_LIMIT = 10
+        val RECONNECT_LIMIT_CHOICES = listOf(3, 5, 10, 0)
+        const val DEFAULT_RECONNECT_HOURS = 6
+        val RECONNECT_HOUR_CHOICES = listOf(1, 3, 6, 12)
 
         private fun expiresKey(id: String) = longPreferencesKey("sub_expires_$id")
         private fun maxDevKey(id: String) = intPreferencesKey("sub_max_dev_$id")
@@ -95,6 +102,14 @@ class LiteSettings(context: Context) {
     val warnDays: Flow<Int> = store.data.map { it[WARN_DAYS] ?: DEFAULT_WARN_DAYS }
     suspend fun saveWarnEnabled(enabled: Boolean) = store.edit { it[WARN_ENABLED] = enabled }
     suspend fun saveWarnDays(days: Int) = store.edit { it[WARN_DAYS] = days }
+
+    /** Failed recoveries in a row after which the connection stops; 0 — no limit. */
+    val reconnectLimit: Flow<Int> = store.data.map { it[RECONNECT_LIMIT] ?: DEFAULT_RECONNECT_LIMIT }
+    suspend fun saveReconnectLimit(limit: Int) = store.edit { it[RECONNECT_LIMIT] = limit }
+    val scheduledReconnect: Flow<Boolean> = store.data.map { it[SCHEDULED_RECONNECT] ?: false }
+    suspend fun saveScheduledReconnect(enabled: Boolean) = store.edit { it[SCHEDULED_RECONNECT] = enabled }
+    val scheduledReconnectHours: Flow<Int> = store.data.map { it[SCHEDULED_RECONNECT_HOURS] ?: DEFAULT_RECONNECT_HOURS }
+    suspend fun saveScheduledReconnectHours(hours: Int) = store.edit { it[SCHEDULED_RECONNECT_HOURS] = hours }
 
     /** Beta: liquid glass tab bar (Android 13+). */
     val liquidGlass: Flow<Boolean> = store.data.map { it[LIQUID_GLASS] ?: false }

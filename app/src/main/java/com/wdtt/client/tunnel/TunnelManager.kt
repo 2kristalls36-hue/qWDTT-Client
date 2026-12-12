@@ -120,6 +120,12 @@ object TunnelManager {
     }
     /** Engine restarts in a row for running with no live streams (see EngineSignals). */
     private var zombieRestarts = 0
+    /** Failed automatic recoveries in a row (ReconnectPolicy); not changed by network restarts. */
+    private val recoveryCounter = ReconnectPolicy.Counter()
+    /** The network is gone and the engine is stopped until it returns (pause() .. next start). */
+    @Volatile private var waitingNetwork = false
+    /** Last time the connection came up (workers seen) for the scheduled reconnect; 0 — not yet. */
+    @Volatile private var scheduleBaseMs = 0L
     private val maxRestartBackoffSec = 30
 
     private var activeProfileId = ""
@@ -369,6 +375,8 @@ object TunnelManager {
             stopNotice.value = null
             resetVkWait()
             zombieRestarts = 0
+            recoveryCounter.reset()
+            scheduleBaseMs = 0L
             metrics.start()
             lastSummaryAtMs = System.currentTimeMillis()
             diagnostics.value = DiagnosticsState(requested = pendingManualDiag)
@@ -770,6 +778,7 @@ object TunnelManager {
                     transportRestartInProgress = false
                 }
                 isConnecting.value = false
+                waitingNetwork = false
                 markRunning(true)
                 stats.value = "Ожидание данных..."
                 startLogReader()
@@ -894,6 +903,37 @@ object TunnelManager {
         val ctx = lastContext?.get() ?: run { stop(force = true); return }
         runCatching {
             ctx.startService(Intent(ctx, TunnelService::class.java).apply { action = TunnelService.ACTION_STOP_REVOKED })
+        }.onFailure { stop(force = true) }
+    }
+
+    /** The network changed: the count of failed recoveries starts over. */
+    fun noteNetworkChanged() {
+        recoveryCounter.reset()
+    }
+
+    /**
+     * An automatic recovery is needed ([reason]). True — it is made (counted and logged);
+     * false — the limit is reached and the connection has been stopped.
+     */
+    private suspend fun takeRecoveryAttempt(context: Context, reason: String): Boolean {
+        val limit = runCatching { com.wdtt.client.lite.LiteSettings(context).reconnectLimit.first() }
+            .getOrDefault(com.wdtt.client.lite.LiteSettings.DEFAULT_RECONNECT_LIMIT)
+        val counts = ReconnectPolicy.counts(waitingNetwork, trustedPause.value != null, vkWait.value)
+        val step = recoveryCounter.attempt(limit, counts)
+        if (step.stop) {
+            stopNotice.value = ReconnectPolicy.stopNotice(ReconnectPolicy.normalizedLimit(limit))
+            com.wdtt.client.lite.RawLog.add(ReconnectPolicy.LIMIT_LINE)
+            stopLikeUser(context)
+            return false
+        }
+        if (counts) com.wdtt.client.lite.RawLog.add(ReconnectPolicy.attemptLine(step.attempt, limit, reason))
+        return true
+    }
+
+    /** The usual stop, through the service so that the notification goes too. */
+    private fun stopLikeUser(context: Context) {
+        runCatching {
+            context.startService(Intent(context, TunnelService::class.java).apply { action = TunnelService.ACTION_STOP_REVOKED })
         }.onFailure { stop(force = true) }
     }
 
@@ -1711,6 +1751,11 @@ object TunnelManager {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             var zeroWorkersSince = 0L
+            // Since when the streams are alive without a break (0 — not alive now).
+            var aliveSince = 0L
+            var baseSet = false
+            var lastBusyAtMs = System.currentTimeMillis()
+            val lite = com.wdtt.client.lite.LiteSettings(context)
             delay(10_000) // Даём 10 сек на старт
             while (isActive && running.value) {
                 val proc = process
@@ -1723,7 +1768,7 @@ object TunnelManager {
                     delay(backoffMs)
                     if (running.value) {
                         restartAttempts = (restartAttempts + 1).coerceAtMost(6)
-                        reconnectAll("процесс упал")
+                        if (takeRecoveryAttempt(context, "процесс упал")) reconnectAll("процесс упал")
                     }
                     return@launch // startWatchdog будет перезапущен из start()
                 }
@@ -1731,6 +1776,7 @@ object TunnelManager {
                 // Детекция зомби: процесс жив, но 0 воркеров
                 val workers = activeWorkers.value
                 if (workers <= 0) {
+                    aliveSince = 0L
                     // Пока движок выжидает ограничение VK, отсутствие потоков ожидаемо.
                     if (zeroWorkersSince == 0L || vkWait.value) {
                         zeroWorkersSince = System.currentTimeMillis()
@@ -1763,7 +1809,7 @@ object TunnelManager {
                         zombieRestarts = (zombieRestarts + 1).coerceAtMost(10)
                         updateLog("watchdog", "⚠ Нет активных потоков ${waitedSec} с. Перезапуск (${zombieRestarts}-й подряд)...", 50, true)
                         forceRegenerateUA = true
-                        reconnectAll("зомби-процесс")
+                        if (takeRecoveryAttempt(context, "зомби-процесс")) reconnectAll("зомби-процесс")
                         return@launch
                     }
                 } else {
@@ -1771,6 +1817,13 @@ object TunnelManager {
                     zombieRestarts = 0
                     // Успешная активность — сбрасываем счётчик попыток рестарта
                     restartAttempts = 0
+                    // A recovery counts as a success once the streams have lived a minute.
+                    if (aliveSince == 0L) aliveSince = System.currentTimeMillis()
+                    if (ReconnectPolicy.recovered(System.currentTimeMillis() - aliveSince)) recoveryCounter.reset()
+                    if (!baseSet) {
+                        baseSet = true
+                        scheduleBaseMs = System.currentTimeMillis()
+                    }
 
                     val now = System.currentTimeMillis()
                     if (
@@ -1786,8 +1839,26 @@ object TunnelManager {
                             50,
                             true
                         )
-                        reconnectAll("зависшее соединение")
+                        if (takeRecoveryAttempt(context, "зависшее соединение")) reconnectAll("зависшее соединение")
                         return@launch
+                    }
+
+                    // Переподключение по расписанию: мягкое, VPN остаётся, ждёт тихого момента.
+                    if (downActive.value || upActive.value) lastBusyAtMs = now
+                    val connected = running.value && !isReconnecting.value && !isConnecting.value &&
+                        trustedPause.value == null && !waitingNetwork && !vkWait.value && scheduleBaseMs > 0L
+                    if (connected) {
+                        val enabled = runCatching { lite.scheduledReconnect.first() }.getOrDefault(false)
+                        if (enabled) {
+                            val hours = runCatching { lite.scheduledReconnectHours.first() }
+                                .getOrDefault(com.wdtt.client.lite.LiteSettings.DEFAULT_RECONNECT_HOURS)
+                            val action = ReconnectPolicy.schedule(true, hours, now - scheduleBaseMs, now - lastBusyAtMs)
+                            if (action == ReconnectPolicy.Schedule.Reconnect) {
+                                com.wdtt.client.lite.RawLog.add(ReconnectPolicy.scheduleLine(hours))
+                                restartTransport("по расписанию", force = true)
+                                return@launch
+                            }
+                        }
                     }
                 }
 
@@ -1911,6 +1982,7 @@ object TunnelManager {
     fun pause() {
         if (!running.value) return
         killProcess() // Не ставим running=false, чтоб сервис не умер
+        waitingNetwork = true
         activeWorkers.value = 0
     }
 

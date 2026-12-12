@@ -720,6 +720,7 @@ class TunnelService : Service() {
         if (fingerprint == lastUnderlyingFingerprint) return
         TunnelManager.addNetworkLog("[СЕТЬ] Основная сеть: $lastUnderlyingFingerprint → $fingerprint")
         lastUnderlyingFingerprint = fingerprint
+        TunnelManager.noteNetworkChanged()
         handleNetworkChange()
     }
 

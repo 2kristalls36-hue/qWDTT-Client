@@ -301,6 +301,8 @@ fun SettingsScreen() {
                     )
                     TunnelNotificationSetting(lite)
                     BackgroundWorkSetting()
+                    ReconnectLimitSetting(lite)
+                    ScheduledReconnectSetting(lite)
                     TrustedWifiSettings(lite)
                 }
                 }
@@ -489,6 +491,69 @@ internal object BackgroundWorkText {
     const val TITLE = "Работа в фоне"
     const val ON = "Система не ограничивает работу приложения в фоне."
     const val OFF = "Система может останавливать подключение в фоне для экономии заряда."
+}
+
+/** «Попытки восстановления» and «Переподключение по расписанию». */
+internal object ReconnectText {
+    const val LIMIT_TITLE = "Попытки восстановления"
+    const val UNLIMITED = "Без ограничения"
+    const val LIMIT_NONE = "Приложение восстанавливает подключение без ограничения числа попыток."
+    fun limit(n: Int) = "После $n неудачных попыток подряд приложение остановит подключение."
+
+    const val SCHEDULE_TITLE = "Переподключение по расписанию"
+    const val SCHEDULE_OFF = "Приложение не переподключается по расписанию."
+    fun every(hours: Int) = when (hours) {
+        1 -> "каждый час"
+        3 -> "каждые 3 часа"
+        else -> "каждые $hours часов"
+    }
+    fun scheduleOn(hours: Int) = "Приложение переподключается ${every(hours)}, когда нет активной передачи данных."
+    fun hoursChip(hours: Int) = "$hours ч"
+}
+
+@Composable
+private fun ReconnectLimitSetting(lite: LiteSettings) {
+    val scope = rememberCoroutineScope()
+    val limit by lite.reconnectLimit.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_LIMIT)
+    Text(ReconnectText.LIMIT_TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.wdtt.client.ui.components.control.FitTogether {
+            LiteSettings.RECONNECT_LIMIT_CHOICES.forEach { n ->
+                ArdttChoiceChip(
+                    label = if (n > 0) "$n" else ReconnectText.UNLIMITED,
+                    selected = n == limit.coerceAtLeast(0),
+                    enabled = true,
+                    onClick = { scope.launch { lite.saveReconnectLimit(n) } },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+    Hint(if (limit > 0) ReconnectText.limit(limit) else ReconnectText.LIMIT_NONE)
+}
+
+@Composable
+private fun ScheduledReconnectSetting(lite: LiteSettings) {
+    val scope = rememberCoroutineScope()
+    val on by lite.scheduledReconnect.collectAsStateWithLifecycle(false)
+    val hours by lite.scheduledReconnectHours.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_HOURS)
+    SwitchLine(ReconnectText.SCHEDULE_TITLE, on) { scope.launch { lite.saveScheduledReconnect(it) } }
+    if (on) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.wdtt.client.ui.components.control.FitTogether {
+                LiteSettings.RECONNECT_HOUR_CHOICES.forEach { h ->
+                    ArdttChoiceChip(
+                        label = ReconnectText.hoursChip(h),
+                        selected = h == hours,
+                        enabled = true,
+                        onClick = { scope.launch { lite.saveScheduledReconnectHours(h) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+    Hint(if (on) ReconnectText.scheduleOn(hours) else ReconnectText.SCHEDULE_OFF)
 }
 
 @Composable

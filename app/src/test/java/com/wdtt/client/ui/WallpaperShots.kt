@@ -33,13 +33,14 @@ import org.robolectric.annotation.GraphicsMode
 class WallpaperShots {
     @get:Rule val compose = createComposeRule()
     private val bright = mutableFloatStateOf(0f)
+    private var animate = true
 
     private fun screen(theme: String) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme(theme) {
                 Box(Modifier.fillMaxSize()) {
-                    ArdttBackdrop(bright = bright)
+                    ArdttBackdrop(bright = bright, animate = animate)
                     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Настройки", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                         listOf("Подключение", "Аккаунт VK").forEach {
@@ -76,16 +77,52 @@ class WallpaperShots {
         shot("dark_bright", 1f)
     }
 
-    /** Nothing moves on the wallpaper: the same picture some seconds apart, calm and bright. */
-    @Test fun still() {
+    private fun same(): Boolean {
+        val a = java.io.File("build/outputs/roborazzi/wallpaper_dark_move_a.png").readBytes()
+        val b = java.io.File("build/outputs/roborazzi/wallpaper_dark_move_b.png").readBytes()
+        return a.contentEquals(b)
+    }
+
+    /** The glows drift: the picture some seconds apart is not the same. */
+    @Test fun drifts() {
         screen("dark")
-        for (k in listOf(0f, 1f)) {
-            shot("dark_still_a", k)
-            compose.mainClock.advanceTimeBy(8000)
-            shot("dark_still_b", k)
-            val a = java.io.File("build/outputs/roborazzi/wallpaper_dark_still_a.png").readBytes()
-            val b = java.io.File("build/outputs/roborazzi/wallpaper_dark_still_b.png").readBytes()
-            org.junit.Assert.assertArrayEquals("level $k", a, b)
+        shot("dark_move_a", 0f)
+        compose.mainClock.advanceTimeBy(8000)
+        shot("dark_move_b", 0f)
+        org.junit.Assert.assertFalse(same())
+    }
+
+    /** With animations off in the system (battery saver): still. */
+    @Test fun stillWithoutAnimations() {
+        animate = false
+        screen("dark")
+        shot("dark_move_a", 1f)
+        compose.mainClock.advanceTimeBy(8000)
+        shot("dark_move_b", 1f)
+        org.junit.Assert.assertTrue(same())
+    }
+
+    /** Slow (at most some 6 % of the screen in a second, at the fastest moment) but seen within a minute. */
+    @Test fun driftIsSlowButSeen() {
+        val glows = listOf<(Float) -> com.wdtt.client.ui.components.layout.GlowDrift.Glow>(
+            com.wdtt.client.ui.components.layout.GlowDrift::violet,
+            com.wdtt.client.ui.components.layout.GlowDrift::pink,
+            com.wdtt.client.ui.components.layout.GlowDrift::blue,
+        )
+        for (g in glows) {
+            var fastest = 0f
+            var far = 0f
+            val start = g(0f)
+            var t = 0f
+            while (t < 120f) {
+                val a = g(t)
+                val b = g(t + 1f)
+                fastest = maxOf(fastest, kotlin.math.hypot(b.x - a.x, b.y - a.y))
+                if (t <= 60f) far = maxOf(far, kotlin.math.hypot(a.x - start.x, a.y - start.y))
+                t += 0.5f
+            }
+            org.junit.Assert.assertTrue("too fast: $fastest", fastest < 0.06f)
+            org.junit.Assert.assertTrue("not seen: $far", far > 0.08f)
         }
     }
 }

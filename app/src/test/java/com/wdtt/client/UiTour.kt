@@ -245,4 +245,10 @@ class UiTour {
 
     @Test @Config(sdk = [35], qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.3f)
     fun smallDarkLargeFont() { seed(PowerLevel.Balanced, 0); tour("dark_360_font130", connected = false) }
+
+    @Test @Config(sdk = [35], qualifiers = "w800dp-h1280dp-hdpi")
+    fun tabletPortrait() { seed(PowerLevel.Balanced, 23, glass = true); tour("tablet_800", connected = true) }
+
+    @Test @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-night-hdpi")
+    fun tabletLandscape() { seed(PowerLevel.Maximum, 23, glass = true); tour("tablet_1280_land", connected = true) }
 }

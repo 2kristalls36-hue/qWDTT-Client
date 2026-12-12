@@ -265,9 +265,10 @@ fun AppRoot(settingsStore: SettingsStore) {
                             .height(18.dp),
                     )
                 }
-                Routes.PROFILES -> com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore)
-                Routes.SETTINGS -> com.wdtt.client.ui.home.SettingsScreen()
-                else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
+                // Wide windows: lists and settings in one column in the middle (Adaptive).
+                Routes.PROFILES -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore) }
+                Routes.SETTINGS -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.home.SettingsScreen() }
+                else -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.apps.AppsScreen(settingsStore) }
             }
             }
             }

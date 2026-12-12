@@ -31,7 +31,8 @@ object ArdttBottomChrome {
     @Composable
     fun navigationReserve(): Dp {
         if (LocalBarDocked.current) return ArdttSize.NavTrack + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val gap = LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2)
+        // A wide window: the bar is narrowed to the middle and keeps its usual place (Adaptive).
+        val gap = if (Adaptive.wide()) null else LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2)
         return if (gap != null) {
             ArdttSize.NavTrack + ArdttSpacing.Small + gap
         } else {
@@ -46,6 +47,7 @@ object ArdttBottomChrome {
     @Composable
     fun barSideGap(): Dp =
         if (LocalBarDocked.current) DockedStripPadding
+        else if (Adaptive.wide()) ArdttSpacing.SmallPlus
         else LocalScreenShape.current.tabBarGap(ArdttSpacing.SmallPlus, ArdttSize.NavTrack / 2) ?: ArdttSpacing.SmallPlus
 
     /** Bottom offset of a sticky CTA sitting above the tab pill (docked: right on the bar). */

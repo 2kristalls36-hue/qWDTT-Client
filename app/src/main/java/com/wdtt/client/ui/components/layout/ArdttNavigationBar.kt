@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
@@ -357,7 +358,10 @@ fun ArdttNavigationBar(
     // navigation area (its own content kept above it).
     val docked = LocalBarDocked.current
     val navInset = if (docked) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
-    val fittedGap = if (docked) null else screen.tabBarGap(NavBarDefaults.OuterPadding, ArdttSize.NavTrack / 2)
+    // A wide window: the floating bar stands in the middle, as wide as the screens' column
+    // (Adaptive), away from the screen's corners, so it keeps its usual shape.
+    val narrowed = !docked && Adaptive.wide()
+    val fittedGap = if (docked || narrowed) null else screen.tabBarGap(NavBarDefaults.OuterPadding, ArdttSize.NavTrack / 2)
     val fitted = fittedGap != null
     val gap = fittedGap ?: NavBarDefaults.OuterPadding
     val barRadius = when {
@@ -378,6 +382,7 @@ fun ArdttNavigationBar(
             .padding(start = gap, end = gap, top = NavBarDefaults.TrackPadding, bottom = gap)
     } else {
         modifier
+            .then(if (narrowed) Modifier.widthIn(max = Adaptive.ColumnMax) else Modifier)
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(

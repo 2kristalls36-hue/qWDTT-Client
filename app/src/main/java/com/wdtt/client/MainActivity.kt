@@ -106,6 +106,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Phones stay upright (the manifest); a tablet or an unfolded foldable turns with the
+        // device, its screens laid out for a wide window (Adaptive).
+        if (resources.configuration.smallestScreenWidthDp >= 600) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
         enableEdgeToEdge()
         checkAndRequestNotifications()
         handleIncomingIntent(intent)

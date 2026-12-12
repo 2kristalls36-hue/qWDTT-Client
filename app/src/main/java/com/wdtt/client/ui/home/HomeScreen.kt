@@ -214,15 +214,18 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         if (state == TunnelUiState.On && profileId.isNotBlank()) TunnelActions.refreshSubscription(context, profileId)
     }
 
+    val wideWindow = com.wdtt.client.ui.components.layout.Adaptive.wide()
     HomeColumn(
-        Modifier
+        wide = wideWindow,
+        modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 16.dp)
             .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
     ) {
-        Row(Modifier.fillMaxWidth().widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A wide window: as wide as what is under it (HomeColumn).
+        Row(Modifier.then(if (wideWindow) Modifier else Modifier.widthIn(max = 460.dp)).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BrandTitle(
                 blend = powerPos.value,
                 modifier = Modifier
@@ -784,6 +787,12 @@ private val PowerCardLift = 16.dp
 /** The connect button is made no smaller than this on a short screen. */
 private const val ButtonMinScale = 0.75f
 
+/** On a wide window (Adaptive) the button may be drawn up to this much larger, room allowing. */
+internal const val ButtonWideScale = 1.25f
+
+/** A wide window this much wider than high: the button and the power card stand side by side. */
+private const val SideBySideRatio = 1.15f
+
 /**
  * The main screen top to bottom: the header, the connect button, the status line, the
  * statistics, the power card. On a short screen (or with a large font) the button is drawn
@@ -795,9 +804,14 @@ private const val ButtonMinScale = 0.75f
  * the place of the statistics, hidden then.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
+ *
+ * A wide window ([wide], a tablet): the button may grow up to [ButtonWideScale], and what is
+ * under the header stands in the middle of the room left, not at its top. Held across (wider
+ * than high by [SideBySideRatio]), the button with the status and the statistics stands on the
+ * left and the power card on the right, both in the middle of the height.
  */
 @Composable
-private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
+private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Composable () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val line = MaterialTheme.typography.bodySmall.lineHeight
     androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
@@ -806,38 +820,62 @@ private fun HomeColumn(modifier: Modifier, content: @Composable () -> Unit) {
         val noticeAt = measurables.firstOrNull { it.layoutId == HomeSlot.Notice }
         val fixed = measurables.filter { it !== noticeAt }
         check(fixed.size == 5) { "HomeColumn: ${fixed.size} children, 5 expected" }
-        val (header, button, status, stats, card) = fixed.map { it.measure(loose) }
+        val room = constraints.minHeight
+        val width = constraints.maxWidth
+        val across = wide && room > 0 && width > room * SideBySideRatio
+        val (button, status, stats, card) = fixed.drop(1).map { it.measure(loose) }
+        // A wide window: the header (logo, profile) as wide as what is under it, not the window.
+        val sideGap = 56.dp.roundToPx()
+        val leftWidth = maxOf((button.width * (if (wide) ButtonWideScale else 1f)).roundToInt(), stats.width)
+        val contentWidth = if (across) leftWidth + sideGap + card.width else maxOf(card.width, stats.width)
+        val header = fixed[0].measure(if (wide) loose.copy(maxWidth = contentWidth.coerceAtMost(width)) else loose)
         val notice = noticeAt?.measure(loose)
         val gap = 24.dp.roundToPx()
         val small = 14.dp.roundToPx()
         val oneLine = with(density) { line.toPx() }
         // One line of status; more runs over the statistics.
         val statusPlace = if (status.height < oneLine * 1.5f) status.height else kotlin.math.ceil(oneLine).toInt()
-        val rest = header.height + gap + small + statusPlace + small + stats.height + gap + card.height
-        val room = constraints.minHeight
-        val scale = if (room <= 0) 1f else ((room - rest).toFloat() / button.height).coerceIn(ButtonMinScale, 1f)
+        val maxScale = if (wide) ButtonWideScale else 1f
+        // The button with the status and the statistics under it, from the button's top.
+        val underButton = small + statusPlace + small + stats.height
+        val top = header.height + gap
+        val scale = when {
+            room <= 0 -> 1f
+            across -> ((room - top - underButton).toFloat() / button.height).coerceIn(ButtonMinScale, maxScale)
+            else -> ((room - (top + underButton + gap + card.height)).toFloat() / button.height).coerceIn(ButtonMinScale, maxScale)
+        }
         val buttonPlace = (button.height * scale).roundToInt()
-        val width = constraints.maxWidth
-        val height = maxOf(rest + buttonPlace, constraints.minHeight)
+        val group = buttonPlace + underButton
+        val rest = if (across) top + maxOf(group, card.height) else top + group + gap + card.height
+        val height = maxOf(rest, constraints.minHeight)
+        // What is left under the header on a wide window: what is under it goes to its middle.
+        val spare = if (wide) (height - rest).coerceAtLeast(0) else 0
         layout(width, height) {
             fun androidx.compose.ui.layout.Placeable.centre() = (width - this.width) / 2
-            var y = 0
-            header.place(header.centre(), y)
-            y += header.height + gap
+            header.place(header.centre(), 0)
+            // The left column's middle, and the card's left edge, held across.
+            val startX = (width - (leftWidth + sideGap + card.width)) / 2
+            val leftMid = if (across) startX + leftWidth / 2 else width / 2
+            fun androidx.compose.ui.layout.Placeable.at() = (leftMid - this.width / 2).coerceAtLeast(0)
+            var y = top + if (across) (maxOf(group, card.height) - group) / 2 + spare / 2 else spare / 2
             // Scaled about its centre, its top where the place for it begins.
-            button.placeWithLayer(button.centre(), y - (button.height - buttonPlace) / 2) {
+            button.placeWithLayer(button.at(), y - (button.height - buttonPlace) / 2) {
                 scaleX = scale
                 scaleY = scale
             }
             y += buttonPlace + small
-            status.place(status.centre(), y)
+            status.place(status.at(), y)
             val statusEnd = y + status.height
             y += statusPlace + small
-            stats.place(stats.centre(), y)
+            stats.place(stats.at(), y)
             // In the middle of the statistics' place, below a status that runs over it.
-            notice?.let { it.place(it.centre(), maxOf(y + (stats.height - it.height) / 2, statusEnd + small)) }
+            notice?.let { it.place(it.at(), maxOf(y + (stats.height - it.height) / 2, statusEnd + small)) }
             y += stats.height + gap
-            card.place(card.centre(), y)
+            if (across) {
+                card.place(startX + leftWidth + sideGap, top + (maxOf(group, card.height) - card.height) / 2 + spare / 2)
+            } else {
+                card.place(card.centre(), y)
+            }
         }
     }
 }

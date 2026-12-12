@@ -192,7 +192,7 @@ object Whitelists {
     private const val CELLULAR_WAIT_MS = 10_000
     /** How long the last finding for an operator is shown before the check is done. */
     internal const val REMEMBER_MS = 6 * 60 * 60_000L
-    private const val PREFS = "whitelists"
+    internal const val PREFS = "whitelists"
 
     private val state = MutableStateFlow(false)
     /** Whitelists found on the current mobile network. */
@@ -217,7 +217,25 @@ object Whitelists {
         val checkedAt: Long,
         /** Checked by bringing the mobile network up while on Wi‑Fi. */
         val overWifi: Boolean,
+        /** When the app first found the whitelists (wall clock); 0 when not known. */
+        val since: Long = 0L,
     )
+
+    /** Longer than this the stored start needs a recent confirming check to be shown. */
+    internal const val SINCE_TRUST_MS = 24 * 60 * 60_000L
+
+    /**
+     * The start of the whitelists to show: [since] as stored, unless it is older than
+     * [SINCE_TRUST_MS] and the last check that confirmed them ([lastFoundAt]) is older than
+     * [REMEMBER_MS] (that the whitelists went on all the while is not known). 0: unknown.
+     */
+    internal fun shownSince(since: Long, lastFoundAt: Long, now: Long): Long {
+        if (since <= 0L || since > now) return 0L
+        if (now - since > SINCE_TRUST_MS && (lastFoundAt <= 0L || now - lastFoundAt > REMEMBER_MS)) return 0L
+        return since
+    }
+
+    @Volatile private var foundSince = 0L
 
     fun details(context: Context): Details = Details(
         operator = runCatching {
@@ -225,7 +243,52 @@ object Whitelists {
         }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() },
         checkedAt = foundAt,
         overWifi = foundOverWifi,
+        since = foundSince.takeIf { it > 0L } ?: storedSince(context),
     )
+
+    private fun storedSince(context: Context): Long = runCatching {
+        val op = operator(context).ifBlank { return 0L }
+        val p = prefs(context)
+        shownSince(p.getLong("$op.since", 0L), p.getLong("$op.at", 0L), System.currentTimeMillis())
+    }.getOrDefault(0L)
+
+    /**
+     * A confirmed finding changes the start of the whitelists: set when they are first found
+     * (and kept while they go on), cleared by a confirmed «none». «No internet» is not passed.
+     */
+    /**
+     * A finding of the background watch, already confirmed by it: kept for the operator like a
+     * finding of the screen (time of the check, start of the whitelists), but without telling
+     * the watch it was seen, so its notification still goes.
+     */
+    internal fun noteBackground(context: Context, v: Verdict) {
+        if (v == Verdict.NoInternet) return
+        markSince(context, v == Verdict.Detected)
+        val op = operator(context).ifBlank { return }
+        runCatching {
+            prefs(context).edit()
+                .putBoolean("$op.detected", v == Verdict.Detected)
+                .putLong("$op.at", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
+    internal fun markSince(context: Context, detected: Boolean) {
+        runCatching {
+            val op = operator(context).ifBlank { return }
+            val p = prefs(context)
+            val e = p.edit()
+            if (detected) {
+                val now = System.currentTimeMillis()
+                val old = shownSince(p.getLong("$op.since", 0L), p.getLong("$op.at", 0L), now)
+                if (old == 0L) e.putLong("$op.since", now)
+            } else {
+                e.remove("$op.since")
+                foundSince = 0L
+            }
+            e.apply()
+        }
+    }
 
     /** Checks outlive the screen that asked for them. */
     private val scope = CoroutineScope(
@@ -383,7 +446,7 @@ object Whitelists {
     internal var busy: (Context) -> Boolean = { context -> inCall(context) || DefaultNetwork.info.value.suspended }
 
     /** A phone call rings or goes on (not a call in an app: the data works then). */
-    private fun inCall(context: Context): Boolean = runCatching {
+    internal fun inCall(context: Context): Boolean = runCatching {
         val mode = context.getSystemService(android.media.AudioManager::class.java)?.mode
         mode == android.media.AudioManager.MODE_RINGTONE ||
             mode == android.media.AudioManager.MODE_IN_CALL ||
@@ -415,6 +478,10 @@ object Whitelists {
     /** Keeps the finding for the operator: shown at once the next time. */
     private fun remember(context: Context, v: Verdict) {
         if (v == Verdict.NoInternet) return
+        // What the screen found is known to the user: the watch tells nothing about it.
+        WhitelistWatch.seen(context.applicationContext, v == Verdict.Detected)
+        // Before the time of the finding is written: the old one decides whether the start stands.
+        markSince(context, v == Verdict.Detected)
         val op = operator(context).ifBlank { return }
         runCatching {
             prefs(context).edit()
@@ -512,13 +579,15 @@ object Whitelists {
         checkedAt = 0L
         checkedValidated = true
         foundAt = 0L
+        foundSince = 0L
         foundOverWifi = false
         lastLogged = null
     }
 
     /** Tests: as if [network] had just been checked with this result. */
     @androidx.annotation.VisibleForTesting
-    internal fun pretend(network: Network, detected: Boolean, at: Long = System.currentTimeMillis(), overWifi: Boolean = false) {
+    internal fun pretend(network: Network, detected: Boolean, at: Long = System.currentTimeMillis(), overWifi: Boolean = false, since: Long = 0L) {
+        foundSince = since
         state.value = detected
         checkedFor = network
         checkedAt = android.os.SystemClock.elapsedRealtime()

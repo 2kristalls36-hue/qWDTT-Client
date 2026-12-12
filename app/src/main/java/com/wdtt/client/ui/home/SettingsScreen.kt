@@ -296,6 +296,7 @@ fun SettingsScreen() {
                         else "Приложение не будет подключаться автоматически."
                     )
                     TunnelNotificationSetting(lite)
+                    WhitelistWatchSetting(lite)
                     BackgroundWorkSetting()
                     ReconnectLimitSetting(lite)
                     ScheduledReconnectSetting(lite)
@@ -457,6 +458,32 @@ private fun TunnelNotificationSetting(lite: LiteSettings) {
         }
     }
     Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
+}
+
+/** «Сообщать о белых списках»: the background watch of the mobile network (WhitelistWatch). */
+internal object WhitelistWatchText {
+    const val TITLE = "Сообщать о белых списках"
+    const val ON = "Приложение сообщает, когда в мобильной сети появляются или пропадают белые списки.\nПроверка идёт раз в 30 минут, пока подключение не запущено."
+    const val OFF = "Приложение не сообщает о белых списках в мобильной сети."
+}
+
+@Composable
+private fun WhitelistWatchSetting(lite: LiteSettings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val on by lite.whitelistWatch.collectAsStateWithLifecycle(false)
+    // As with the connection's notification: Android 13 and newer need the permission to notify.
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {}
+    SwitchLine(WhitelistWatchText.TITLE, on) { enabled ->
+        scope.launch { lite.saveWhitelistWatch(enabled) }
+        com.wdtt.client.lite.WhitelistWatchWorker.sync(context.applicationContext, enabled)
+        if (enabled && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
+            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    Hint(if (on) WhitelistWatchText.ON else WhitelistWatchText.OFF)
 }
 
 /** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */

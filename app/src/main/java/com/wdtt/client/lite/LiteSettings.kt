@@ -52,6 +52,7 @@ class LiteSettings(context: Context) {
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
+        private val WHITELIST_WATCH = booleanPreferencesKey("whitelist_watch")
         private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
         /** Until 1.4: «Подключение по ссылке на звонок» on or off (read for the method below). */
         private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
@@ -195,6 +196,10 @@ class LiteSettings(context: Context) {
     /** The version the last update notification was shown for. */
     suspend fun updateToldFor(): String? = store.data.first()[UPDATE_TOLD_FOR]
     suspend fun saveUpdateToldFor(version: String) = store.edit { it[UPDATE_TOLD_FOR] = version }
+
+    /** A notification when whitelists appear or go away on the mobile network (WhitelistWatch); off by default. */
+    val whitelistWatch: Flow<Boolean> = store.data.map { it[WHITELIST_WATCH] ?: false }
+    suspend fun saveWhitelistWatch(enabled: Boolean) = store.edit { it[WHITELIST_WATCH] = enabled }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

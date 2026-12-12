@@ -205,7 +205,7 @@ class BottomAccessoryLineTest {
     @Test fun docked() = check(floating = false)
 }
 
-/** Before connecting on a mobile network with whitelists, the main screen says so under the button; nothing else moves. */
+/** On a mobile network with whitelists, the main screen shows a badge under the profile; nothing else moves. */
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
@@ -233,11 +233,11 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
         compose.onNode(androidx.compose.ui.test.hasText("Пауза: доверенная сеть «Home».")).assertIsDisplayed()
     }
 
-    /** Connected: a mark after «Подключено», the card with the details on a tap; nothing moves. */
+    /** Connected: the badge under the profile, the card with the details on a tap; nothing moves. */
     @Test fun markedWhileConnected() {
         compose.mainClock.autoAdvance = false
         com.wdtt.client.TunnelManager.connectedSinceMs.value = System.currentTimeMillis() - 125_000L
@@ -256,8 +256,8 @@ class WhitelistNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
         val shown = compose.onNode(mark).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        // After «Подключено», on its line; the words, the tiles and the card stay where they were.
-        assertTrue("mark $shown, status $status", shown.center.x > status.right && kotlin.math.abs(shown.center.y - status.center.y) < 4f)
+        // Under the logo, above the button's status; the words, the tiles and the card stay where they were.
+        assertTrue("badge $shown, status $status", shown.bottom < status.top)
         assertTrue("$status moved", kotlin.math.abs(at("Подключено").left - status.left) < 1.5f && kotlin.math.abs(at("Подключено").top - status.top) < 1.5f)
         assertTrue("$traffic moved", kotlin.math.abs(at("Трафик").top - traffic.top) < 1.5f && kotlin.math.abs(at("Трафик").left - traffic.left) < 1.5f)
         assertTrue("$card moved", kotlin.math.abs(at("РЕЖИМ").top - card.top) < 1.5f)
@@ -310,7 +310,7 @@ class WhitelistNoticeTest {
     private fun check(shot: String) {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(800)
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
         fun at(text: String) = compose.onNode(androidx.compose.ui.test.hasText(text)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val button = at("Подключиться")
         val card = at("РЕЖИМ")
@@ -319,12 +319,16 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        val notice = at(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
-        // Under «Не подключено», above the power card; the button and the card stay where
-        // they were.
+        val notice = compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // A badge under the profile, above the status and the power card; the button and the card
+        // stay where they were.
         val status = at("Не подключено")
-        assertTrue("notice $notice, status $status", notice.top >= status.bottom)
-        assertTrue("notice $notice, card $card", notice.bottom <= card.top)
+        assertTrue("badge $notice, status $status", notice.bottom <= status.top)
+        assertTrue("badge $notice, card $card", notice.bottom <= card.top)
+        assertEquals(52f, notice.height / compose.density.density, 0.6f)
+        // On the right, under the profile.
+        val profile = at("Нет профиля")
+        assertTrue("badge $notice, profile $profile", notice.left > profile.left && notice.top >= profile.bottom)
         fun same(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
             assertTrue("$a moved to $b", kotlin.math.abs(a.top - b.top) < 1.5f && kotlin.math.abs(a.left - b.left) < 1.5f)
         same(button, at("Подключиться"))
@@ -334,12 +338,85 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(102), cellular = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        at(com.wdtt.client.ui.home.WHITELISTS_NOTICE)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
         // No network at all: gone.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(null, cellular = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        // Connecting: no badge, though the whitelists stay found.
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
+        com.wdtt.client.TunnelManager.running.value = true
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(800)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+    }
+
+    /** The card names when the whitelists were found and how long they have gone on; nothing when unknown. */
+    @Test fun cardSinceRows() {
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(800)
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(105)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = true, since = System.currentTimeMillis() - 65 * 60_000L)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).performClick()
+        compose.mainClock.advanceTimeBy(800)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DETECTED)).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DURATION)).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText("1 ч 05 мин")).assertExists()
+    }
+
+    @Test fun cardWithoutSinceRows() {
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(800)
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(106)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = true)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).performClick()
+        compose.mainClock.advanceTimeBy(800)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)).assertExists()
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DETECTED)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DURATION)).fetchSemanticsNodes().size)
+    }
+
+    /** A short screen: the badge stays clear of the connect button, which is scaled down there. */
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    fun shortScreenBadge() {
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(800)
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(107)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = true)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        val badge = compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val status = compose.onNode(androidx.compose.ui.test.hasText("Не подключено")).fetchSemanticsNode().boundsInRoot
+        assertTrue("badge $badge, status $status", badge.bottom <= status.top)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/home_whitelists_short.png")
+    }
+
+    /** The words of the card on when and how long. */
+    @Test fun durationWords() {
+        val d = com.wdtt.client.ui.home.WhitelistsText::duration
+        assertEquals("меньше минуты", d(0L))
+        assertEquals("меньше минуты", d(59_000L))
+        assertEquals("12 мин", d(12 * 60_000L))
+        assertEquals("1 ч 05 мин", d(65 * 60_000L))
+        assertEquals("1 дн 2 ч", d(26 * 3_600_000L))
+        val zone = java.time.ZoneId.of("Europe/Moscow")
+        val now = java.time.ZonedDateTime.of(2026, 12, 12, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fun at(day: Int, h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 12, day, h, m, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("в 14:32", com.wdtt.client.ui.home.WhitelistsText.detected(at(12, 14, 32), now, zone))
+        assertEquals("вчера в 23:10", com.wdtt.client.ui.home.WhitelistsText.detected(at(11, 23, 10), now, zone))
+        assertEquals("9 декабря в 23:10", com.wdtt.client.ui.home.WhitelistsText.detected(at(9, 23, 10), now, zone))
     }
 }
 

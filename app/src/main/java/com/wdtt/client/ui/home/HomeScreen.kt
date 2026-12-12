@@ -98,7 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Under the connect button before connecting, when the mobile network has whitelists. */
+/** The description of the whitelists badge under the profile. */
 internal const val WHITELISTS_NOTICE = "Белые списки в мобильной сети"
 
 internal object ToneColors {
@@ -287,30 +287,16 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             notice = notice.takeIf { state == TunnelUiState.Off }
                 ?: trustedPause?.let { "Пауза: доверенная сеть «$it»." }
                 ?: VK_WAIT_NOTICE.takeIf { vkWait && state == TunnelUiState.Connecting },
-            whitelists = whitelisted && state == TunnelUiState.On,
         )
-        // Before connecting or paused: whitelists found on the mobile network. It takes the place
-        // kept for the statistics, empty until connected, so nothing moves when it comes or goes.
+        // Whitelists found on the mobile network: a badge under the profile. HomeColumn hangs it
+        // there without a place of its own, so nothing moves when it comes or goes.
         androidx.compose.animation.AnimatedVisibility(
-            visible = whitelisted && (state == TunnelUiState.Off || state == TunnelUiState.Paused),
-            modifier = Modifier.layoutId(HomeSlot.Notice),
+            visible = whitelisted && state != TunnelUiState.Connecting,
+            modifier = Modifier.layoutId(HomeSlot.Badge),
             enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.92f),
             exit = androidx.compose.animation.fadeOut(tween(160)),
         ) {
-            var open by remember { mutableStateOf(false) }
-            val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
-            WhitelistsPill(
-                Modifier
-                    .semantics { role = androidx.compose.ui.semantics.Role.Button }
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                        open = true
-                    },
-            )
-            if (open) WhitelistsSheet(onDismiss = { open = false })
+            WhitelistsBadge()
         }
         StatsRow(
             visible = state == TunnelUiState.On,
@@ -444,34 +430,15 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
 }
 
 /** Tags for [HomeColumn] children that are not always there. */
-private enum class HomeSlot { Notice }
+private enum class HomeSlot { Badge }
 
-/** Whitelists found on the mobile network: a quiet amber pill, a fact rather than an error. */
-@Composable
-private fun WhitelistsPill(modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier
-            .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
-            .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape)
-            .padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-            tint = ToneColors.Warn, modifier = Modifier.size(16.dp),
-        )
-        Text(WHITELISTS_NOTICE, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
-    }
-}
+/** The whitelists badge: its circle and the place to tap around it. */
+private val BADGE_SIZE = 43.dp
+private val BADGE_TOUCH = 52.dp
 
 @Composable
 private fun StatusLine(
     state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, notice: String? = null,
-    /** Whitelists while connected: the mark after the words, the twin of the LED before them. */
-    whitelists: Boolean = false,
 ) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
@@ -493,32 +460,7 @@ private fun StatusLine(
     val counter = stage?.takeIf { !it.failed && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
     // The LED by the first line when the text runs to more.
     val line = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-    // The mark hangs after the line without taking width: the words stay in the middle and
-    // nothing moves when it comes or goes.
-    androidx.compose.ui.layout.Layout(
-        content = {
-            StatusWords(ledColor, line, text, failed, counter)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = whitelists,
-                enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.6f),
-                exit = androidx.compose.animation.fadeOut(tween(160)),
-            ) {
-                WhitelistsMark()
-            }
-        },
-    ) { measurables, constraints ->
-        val words = measurables[0].measure(constraints.copy(minWidth = 0))
-        // Gone entirely while hidden (AnimatedVisibility leaves nothing to measure).
-        val mark = measurables.getOrNull(1)?.measure(androidx.compose.ui.unit.Constraints())
-        // The mark's touch area is wider than the mark: it starts 8 dp after the words, as the
-        // LED stands 8 dp before them.
-        val gap = (-2).dp.roundToPx()
-        val lineMid = line.roundToPx() / 2
-        layout(words.width, words.height) {
-            words.place(0, 0)
-            mark?.place(words.width + gap, lineMid - mark.height / 2)
-        }
-    }
+    StatusWords(ledColor, line, text, failed, counter)
 }
 
 @Composable
@@ -646,18 +588,18 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
 }
 
 /**
- * While connected, whitelists of the mobile network: a small mark after «Подключено». A
- * tap brings up the card with the details from below.
+ * Whitelists of the mobile network: a badge under the profile. A tap brings up the card with the
+ * details from below.
  */
 @Composable
-private fun WhitelistsMark() {
+private fun WhitelistsBadge() {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     var open by remember { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.CircleShape
-    // A finger-sized place to tap, the mark drawn small in its middle.
+    // A finger-sized place to tap, the badge drawn smaller in its middle.
     Box(
         Modifier
-            .size(40.dp)
+            .size(BADGE_TOUCH)
             .semantics {
                 contentDescription = WHITELISTS_NOTICE
                 role = androidx.compose.ui.semantics.Role.Button
@@ -673,14 +615,14 @@ private fun WhitelistsMark() {
     ) {
         Box(
             Modifier
-                .size(20.dp)
+                .size(BADGE_SIZE)
                 .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
                 .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                tint = ToneColors.Warn, modifier = Modifier.size(14.dp),
+                tint = ToneColors.Warn, modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -800,8 +742,7 @@ private const val SideBySideRatio = 1.15f
  * [ButtonMinScale]; beyond that the screen scrolls). The status line takes the place of one
  * line: a longer one (a notice, a failed stage) runs over the place of the statistics, which
  * are hidden then, so the card does not move and the button does not change its size. A child
- * tagged [HomeSlot.Notice] (whitelists, before connecting) takes no place of its own: it sits in
- * the place of the statistics, hidden then.
+ * tagged [HomeSlot.Badge] (whitelists) takes no place of its own: it hangs under the profile.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
  *
@@ -816,9 +757,9 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Comp
     val line = MaterialTheme.typography.bodySmall.lineHeight
     androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-        // The notice comes and goes; the five others are always there, in this order.
-        val noticeAt = measurables.firstOrNull { it.layoutId == HomeSlot.Notice }
-        val fixed = measurables.filter { it !== noticeAt }
+        // The badge comes and goes; the five others are always there, in this order.
+        val badgeAt = measurables.firstOrNull { it.layoutId == HomeSlot.Badge }
+        val fixed = measurables.filter { it !== badgeAt }
         check(fixed.size == 5) { "HomeColumn: ${fixed.size} children, 5 expected" }
         val room = constraints.minHeight
         val width = constraints.maxWidth
@@ -829,7 +770,7 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Comp
         val leftWidth = maxOf((button.width * (if (wide) ButtonWideScale else 1f)).roundToInt(), stats.width)
         val contentWidth = if (across) leftWidth + sideGap + card.width else maxOf(card.width, stats.width)
         val header = fixed[0].measure(if (wide) loose.copy(maxWidth = contentWidth.coerceAtMost(width)) else loose)
-        val notice = noticeAt?.measure(loose)
+        val badge = badgeAt?.measure(loose)
         val gap = 24.dp.roundToPx()
         val small = 14.dp.roundToPx()
         val oneLine = with(density) { line.toPx() }
@@ -865,11 +806,14 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Comp
             }
             y += buttonPlace + small
             status.place(status.at(), y)
-            val statusEnd = y + status.height
             y += statusPlace + small
             stats.place(stats.at(), y)
-            // In the middle of the statistics' place, below a status that runs over it.
-            notice?.let { it.place(it.at(), maxOf(y + (stats.height - it.height) / 2, statusEnd + small)) }
+            // Under the logo, in line with it (the circle starts where the logo does, 6 dp in): it takes no room.
+            // Under the profile, its circle flush with the profile's right edge.
+            badge?.let {
+                val inset = (it.width - BADGE_SIZE.roundToPx()) / 2
+                it.place(header.centre() + header.width - it.width + inset, header.height + 6.dp.roundToPx() - inset)
+            }
             y += stats.height + gap
             if (across) {
                 card.place(startX + leftWidth + sideGap, top + (maxOf(group, card.height) - card.height) / 2 + spare / 2)

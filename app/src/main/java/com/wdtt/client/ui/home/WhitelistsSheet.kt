@@ -16,7 +16,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +43,8 @@ internal object WhitelistsText {
     const val LISTED_VALUE = "Доступны"
     const val OTHERS = "Остальные сервисы"
     const val OTHERS_VALUE = "Недоступны"
+    const val DETECTED = "Обнаружены"
+    const val DURATION = "Длительность"
     const val CHECKED = "Проверено"
     const val ABOUT =
         "Оператор пропускает только сервисы из белых списков.\n" +
@@ -52,13 +56,32 @@ internal object WhitelistsText {
         val minutes = (now - at).coerceAtLeast(0L) / 60_000L
         if (minutes < 1) return "только что"
         if (minutes < 60) return "$minutes ${plural(minutes, "минуту", "минуты", "минут")} назад"
+        return day(at, now, zone, "сегодня ")
+    }
+
+    /** «в 14:32» (today), «вчера в 23:10», «11 декабря в 23:10»: when the whitelists were found. */
+    fun detected(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+        if (at <= 0L) "—" else day(at, now, zone, "")
+
+    private fun day(at: Long, now: Long, zone: java.time.ZoneId, todayPrefix: String): String {
         val then = java.time.Instant.ofEpochMilli(at).atZone(zone)
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val time = "%d:%02d".format(then.hour, then.minute)
         return when (then.toLocalDate()) {
-            today -> "сегодня в $time"
+            today -> "${todayPrefix}в $time"
             today.minusDays(1) -> "вчера в $time"
             else -> "${then.dayOfMonth} ${MONTHS[then.monthValue - 1]} в $time"
+        }
+    }
+
+    /** «меньше минуты», «12 мин», «1 ч 05 мин», «2 дн 3 ч»: how long the whitelists have gone on. */
+    fun duration(ms: Long): String {
+        val minutes = ms.coerceAtLeast(0L) / 60_000L
+        return when {
+            minutes < 1 -> "меньше минуты"
+            minutes < 60 -> "$minutes мин"
+            minutes < 24 * 60 -> "${minutes / 60} ч %02d мин".format(minutes % 60)
+            else -> "${minutes / (24 * 60)} дн ${minutes % (24 * 60) / 60} ч"
         }
     }
 
@@ -80,14 +103,21 @@ internal object WhitelistsText {
 
 /**
  * Whitelists of the mobile network in detail: the operator, how the network was checked,
- * what answers and when it was checked. Opened from the mark on the statistics or from the
- * notice before connecting.
+ * what answers, when they were found, how long they have gone on and when it was checked.
+ * Opened from the badge under the logo.
  */
 @Composable
 internal fun WhitelistsSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val details = remember { Whitelists.details(context) }
-    val now = remember { System.currentTimeMillis() }
+    // Once a minute while open: the duration and «только что» move on.
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            now = System.currentTimeMillis()
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -126,8 +156,10 @@ internal fun WhitelistsSheet(onDismiss: () -> Unit) {
                 ),
                 Triple(WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen),
                 Triple(WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn),
-                Triple(WhitelistsText.CHECKED, WhitelistsText.checked(details.checkedAt, now), null),
-            )
+            ) + (if (details.since > 0L) listOf(
+                Triple(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), null),
+                Triple(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), null),
+            ) else emptyList()) + Triple(WhitelistsText.CHECKED, WhitelistsText.checked(details.checkedAt, now), null)
             rows.forEachIndexed { i, (label, value, tint) ->
                 if (i > 0) HorizontalDivider(color = scheme.outline.copy(alpha = 0.18f))
                 DetailRow(label, value, tint)

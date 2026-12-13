@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -217,7 +218,41 @@ class WhitelistNoticeTest {
         com.wdtt.client.lite.DefaultNetwork.override = null
         com.wdtt.client.TunnelManager.running.value = false
         com.wdtt.client.TunnelManager.connectedSinceMs.value = 0L
+        com.wdtt.client.TunnelManager.isConnecting.value = false
         com.wdtt.client.TunnelManager.trustedPause.value = null
+    }
+
+    @Test fun clearSheet() = checkSheet(true, "Белые списки не обнаружены", "Белые списки не обнаружены.")
+
+    @Test fun unavailableSheet() = checkSheet(false, "Проверка белых списков недоступна", "Мобильная сеть недоступна.")
+
+    private fun checkSheet(available: Boolean, description: String, message: String) {
+        compose.mainClock.autoAdvance = false
+        val network = org.robolectric.shadows.ShadowNetwork.newInstance(105)
+        com.wdtt.client.lite.Whitelists.pretend(network, detected = false)
+        com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(800)
+        if (!available) {
+            com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info()
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(600)
+        }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(description)).assertIsDisplayed().performClick()
+        // Let the dialog window lay out before advancing the sheet's entrance animation.
+        compose.mainClock.advanceTimeBy(800)
+        val result = compose.onNode(androidx.compose.ui.test.hasText(message))
+        val checked = compose.onNode(androidx.compose.ui.test.hasText("Проверено"))
+        result.assertExists()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.mainClock.advanceTimeBy(100)
+            result.isDisplayed() && checked.isDisplayed()
+        }
+        result.assertIsDisplayed()
+        checked.assertIsDisplayed()
+        for (label in listOf("Обнаружены", "Длительность")) {
+            assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(label)).fetchSemanticsNodes().size)
+        }
     }
 
     @Test fun shownOnMobileWithWhitelists() = check("home_whitelists")
@@ -339,17 +374,23 @@ class WhitelistNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
         compose.onNode(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).assertIsDisplayed()
-        // No network at all: gone.
+        // No network at all: grey.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(null, cellular = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Проверка белых списков недоступна")).assertIsDisplayed()
         // Connecting: no badge, though the whitelists stay found.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
-        com.wdtt.client.TunnelManager.running.value = true
+        com.wdtt.client.TunnelManager.isConnecting.value = true
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(800)
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
+        for (description in listOf(
+            com.wdtt.client.ui.home.WHITELISTS_NOTICE,
+            "Белые списки не обнаружены",
+            "Проверка белых списков недоступна",
+        )) {
+            assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(description)).fetchSemanticsNodes().size)
+        }
     }
 
     /** The card names when the whitelists were found and how long they have gone on; nothing when unknown. */

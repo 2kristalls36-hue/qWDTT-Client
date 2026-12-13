@@ -170,6 +170,42 @@ object ServerPing {
 object Whitelists {
     enum class Verdict { None, Detected, NoInternet }
 
+    enum class Badge { Detected, Clear, Unavailable, Unknown }
+
+    internal fun classify(hasSim: Boolean, available: Boolean, verdict: Verdict?): Badge? = when {
+        !hasSim -> null
+        !available -> Badge.Unavailable
+        verdict == Verdict.Detected -> Badge.Detected
+        verdict == Verdict.None -> Badge.Clear
+        else -> Badge.Unknown
+    }
+
+    data class Notice(val badge: Badge, val at: Long, val overWifi: Boolean)
+    internal val notice = MutableStateFlow<Notice?>(null)
+    private data class Attempt(val operator: String, val verdict: Verdict?, val at: Long, val wifi: Boolean)
+    @Volatile private var attempt: Attempt? = null
+    private var simulated = false
+
+    private fun updateNotice(context: Context, info: DefaultNetwork.Info) {
+        val phone = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        val hasSim = simulated || runCatching {
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY) &&
+                phone?.simState == android.telephony.TelephonyManager.SIM_STATE_READY
+        }.getOrDefault(false)
+        val op = operator(context)
+        val last = attempt?.takeIf { simulated || it.operator == op }
+        val recent = last?.takeIf { System.currentTimeMillis() - it.at in 0L..REMEMBER_MS }
+        val result = recent ?: remembered(context, info)?.let { (found, at) ->
+            Attempt(op, if (found) Verdict.Detected else Verdict.None, at, !info.cellular)
+        }
+        val dataEnabled = runCatching { phone?.isDataEnabled }.getOrNull() ?: info.cellular
+        val available = info.network != null && (simulated || dataEnabled) &&
+            (info.cellular || result == null || result.verdict != null)
+        notice.value = classify(hasSim, available, result?.verdict)?.let {
+            Notice(it, result?.at ?: last?.at ?: 0L, result?.wifi ?: false)
+        }
+    }
+
     /** Allowed in every list: if these do not answer either, there is simply no internet. */
     internal val ALLOWED = listOf("https://ya.ru/", "https://vk.com/")
     /** Never in the lists, and up at all times. */
@@ -324,6 +360,9 @@ object Whitelists {
      */
     fun request(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value) {
         synchronized(this) {
+            updateNotice(context, info)
+            // Tests set the finding with pretend(); a real check would overwrite it.
+            if (simulated) return
             if (info.network == null) {
                 state.value = false
                 seen = null
@@ -373,13 +412,15 @@ object Whitelists {
                 v = probeWhenFree(context) { probe(info.network) } ?: return
             }
             // Still the network checked (it may have changed meanwhile).
-            if (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null) {
+            if (!simulated && (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null)) {
                 state.value = v == Verdict.Detected
                 checkedFor = info.network
                 checkedAt = android.os.SystemClock.elapsedRealtime()
                 checkedValidated = info.validated
                 foundAt = System.currentTimeMillis()
                 foundOverWifi = false
+                attempt = Attempt(operator(context), v, foundAt, false)
+                updateNotice(context, info)
                 remember(context, v)
                 log("[СЕТЬ] мобильная сеть: ${said(v)}", now)
             }
@@ -405,13 +446,15 @@ object Whitelists {
         // Done (also without a mobile network): not asked again at once.
         checkedAt = android.os.SystemClock.elapsedRealtime()
         // Still on Wi‑Fi (the device may have moved to the mobile network meanwhile).
-        if (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null) {
+        if (!simulated && (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null)) {
             state.value = v == Verdict.Detected
             checkedFor = over
             if (v != null) {
                 foundAt = System.currentTimeMillis()
                 foundOverWifi = true
             }
+            attempt = Attempt(operator(context), v, System.currentTimeMillis(), true)
+            updateNotice(context, info)
             v?.let { remember(context, it) }
             log("[СЕТЬ] мобильная сеть (проверка при Wi‑Fi): ${v?.let(::said) ?: "недоступна"}", now)
         }
@@ -575,6 +618,9 @@ object Whitelists {
             seen = null
         }
         state.value = false
+        simulated = false
+        attempt = null
+        notice.value = null
         checkedFor = null
         checkedAt = 0L
         checkedValidated = true
@@ -587,6 +633,9 @@ object Whitelists {
     /** Tests: as if [network] had just been checked with this result. */
     @androidx.annotation.VisibleForTesting
     internal fun pretend(network: Network, detected: Boolean, at: Long = System.currentTimeMillis(), overWifi: Boolean = false, since: Long = 0L) {
+        simulated = true
+        attempt = Attempt("", if (detected) Verdict.Detected else Verdict.None, at, overWifi)
+        notice.value = Notice(if (detected) Badge.Detected else Badge.Clear, at, overWifi)
         foundSince = since
         state.value = detected
         checkedFor = network
@@ -622,9 +671,9 @@ fun rememberServerPing(host: String?, active: Boolean, periodMs: Long = 15_000L)
  * mobile network is not woken in the background.
  */
 @Composable
-fun rememberWhitelists(active: Boolean): Boolean {
+fun rememberWhitelists(active: Boolean): Whitelists.Notice? {
     val context = LocalContext.current
-    val detected by Whitelists.detected.collectAsState()
+    val notice by Whitelists.notice.collectAsState()
     val network by rememberDefaultNetwork(active)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val resumed by lifecycle.currentStateFlow.collectAsState()
@@ -638,7 +687,7 @@ fun rememberWhitelists(active: Boolean): Boolean {
             delay(if (network.cellular) Whitelists.KEEP_MS else Whitelists.KEEP_WIFI_MS)
         }
     }
-    return active && detected && network.network != null
+    return notice.takeIf { active }
 }
 
 @Composable

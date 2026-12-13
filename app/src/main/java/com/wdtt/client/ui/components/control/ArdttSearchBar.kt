@@ -149,6 +149,11 @@ fun ArdttSearchBar(
             cornerRadius = com.wdtt.client.ui.components.layout.fitRadius(ArdttRadius.Control, inset = com.wdtt.client.ui.components.layout.ArdttBottomChrome.barSideGap()),
             tint = colors.surface.copy(alpha = veil),
             dark = dark,
+            // Confine magnification to the rim so rows stay straight through the centre.
+            bezel = 11.dp,
+            depth = 5.25.dp,
+            zoom = 0f,
+            dispersion = 0f,
             blur = backdrop.frost(),
             modifier = modifier.snowCap(com.wdtt.client.ui.components.layout.fitRadius(ArdttRadius.Control, inset = com.wdtt.client.ui.components.layout.ArdttBottomChrome.barSideGap()), seed = 4, depth = 4.dp).then(tap),
         ) {

@@ -14,6 +14,15 @@ import java.net.ServerSocket
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class NetworkProbeTest {
+    @Test fun badgeByMobileState() {
+        assertEquals(null, Whitelists.classify(false, true, Whitelists.Verdict.Detected))
+        assertEquals(Whitelists.Badge.Unavailable, Whitelists.classify(true, false, Whitelists.Verdict.None))
+        assertEquals(Whitelists.Badge.Unknown, Whitelists.classify(true, true, null))
+        assertEquals(Whitelists.Badge.Unknown, Whitelists.classify(true, true, Whitelists.Verdict.NoInternet))
+        assertEquals(Whitelists.Badge.Clear, Whitelists.classify(true, true, Whitelists.Verdict.None))
+        assertEquals(Whitelists.Badge.Detected, Whitelists.classify(true, true, Whitelists.Verdict.Detected))
+    }
+
     private val overCellular = Whitelists.overCellular
     private val probe = Whitelists.probe
     private val busy = Whitelists.busy

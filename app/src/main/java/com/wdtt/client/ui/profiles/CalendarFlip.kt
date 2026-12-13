@@ -14,9 +14,9 @@ internal object CalendarFlip {
     /** Leaves between today and the end date (fewer when there are fewer days). */
     const val MAX_BETWEEN = 6
     /** The whole turning and counting, from the first leaf to the last one stopping. */
-    const val TOTAL_MS = 1250
+    const val TOTAL_MS = 625
     /** The longest turn of one leaf (the last one); earlier ones are shorter. */
-    const val FLIP_MS = 190
+    const val FLIP_MS = 95
     /** How much later each next leaf comes than the one before. */
     private const val SLOWING = 1.7f
 

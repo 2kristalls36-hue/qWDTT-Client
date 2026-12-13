@@ -1,6 +1,10 @@
 package com.wdtt.client.ui.components.layout
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import com.wdtt.client.lite.PowerLevel
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,28 +91,30 @@ internal object GlowDrift {
     )
 }
 
-/**
- * The wallpaper of every screen: a soft vertical gradient and wide glows in the colours of
- * the app icon, violet at the top left, blue at the bottom right and pink at the right
- * between them, slowly drifting ([GlowDrift]). The glows fade out eased and are drawn
- * dithered, so they melt into the page without bands. [bright] (0..1, animated as the
- * power level changes) makes it the wallpaper of Максимальный: the same glows, stronger and
- * the pink fuller. [animate] false (animations off in the system, battery saver): still.
- */
+internal data class GlowColors(val top: Color, val bottom: Color, val middle: Color)
+
+internal fun glowColors(level: PowerLevel): GlowColors = when (level) {
+    PowerLevel.Stable -> GlowColors(Color(0xFF2465D4), Color(0xFF2476AA), Color(0xFF129AAE))
+    PowerLevel.Balanced -> GlowColors(Color(0xFF14834E), Color(0xFF167565), Color(0xFF35A977))
+    PowerLevel.Maximum -> GlowColors(Color(0xFFB026FF), Color(0xFF3D5AFE), Color(0xFFFF2BD6))
+}
+
+/** Interpolate hue and opacity together, reading animation state only during drawing. */
 @Composable
 fun ArdttBackdrop(
     modifier: Modifier = Modifier,
-    bright: androidx.compose.runtime.State<Float> = remember { androidx.compose.runtime.mutableFloatStateOf(0f) },
+    level: PowerLevel,
     animate: Boolean = true,
 ) {
+    val colors = glowColors(level)
     val dark = isDarkSurface()
-    // The three colours of the app icon's neon.
-    val violetHue = Color(0xFFB026FF)
-    val blueHue = Color(0xFF3D5AFE)
-    val pinkHue = Color(0xFFFF2BD6)
-    val violet = if (dark) 0.17f to 0.23f else 0.10f to 0.14f
-    val blue = if (dark) 0.15f to 0.20f else 0.09f to 0.12f
-    val pink = if (dark) 0.08f to 0.14f else 0.055f to 0.09f
+    val duration = if (animate) 800 else 0
+    val top = animateColorAsState(colors.top, tween(duration), label = "top glow")
+    val bottom = animateColorAsState(colors.bottom, tween(duration), label = "bottom glow")
+    val middle = animateColorAsState(colors.middle, tween(duration), label = "middle glow")
+    val strength = animateFloatAsState(
+        if (level == PowerLevel.Maximum) 1f else 0f, tween(duration), label = "wallpaper",
+    )
     val brush = rememberBackdropBrush()
     // The glows' time, moved on 20 times a second: the drift is slow, so the steps do not
     // show, and the wallpaper costs a frame only that often (none while the app is away).
@@ -134,16 +140,16 @@ fun ArdttBackdrop(
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .background(brush),
     ) {
-        val k = bright.value.coerceIn(0f, 1f)
+        fun opacity(normal: Float, maximum: Float) =
+            androidx.compose.ui.util.lerp(normal, maximum, strength.value)
         val t = time.floatValue
-        fun mix(p: Pair<Float, Float>) = androidx.compose.ui.util.lerp(p.first, p.second, k)
         fun at(g: GlowDrift.Glow) = Offset(size.width * g.x, size.height * g.y)
         val v = GlowDrift.violet(t)
         val p = GlowDrift.pink(t)
         val b = GlowDrift.blue(t)
-        glow(violetHue, mix(violet), at(v), size.width * v.r)
-        glow(pinkHue, mix(pink), at(p), size.width * p.r)
-        glow(blueHue, mix(blue), at(b), size.width * b.r)
+        glow(top.value, if (dark) opacity(0.17f, 0.23f) else opacity(0.10f, 0.14f), at(v), size.width * v.r)
+        glow(middle.value, if (dark) opacity(0.08f, 0.14f) else opacity(0.055f, 0.09f), at(p), size.width * p.r)
+        glow(bottom.value, if (dark) opacity(0.15f, 0.20f) else opacity(0.09f, 0.12f), at(b), size.width * b.r)
     }
 }
 

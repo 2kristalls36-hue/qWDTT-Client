@@ -49,9 +49,15 @@ class SimpleModeMigrationTest {
         val old = mutablePreferencesOf(key to 0.9f)
         LiteSettings.settleSimpleMode(old)
         assertNull(old[key])
+        val beta = mutablePreferencesOf(androidx.datastore.preferences.core.booleanPreferencesKey("simple_mode_settled") to true, key to 0.85f)
+        LiteSettings.settleSimpleMode(beta)
+        assertNull(beta[key])
+        beta[key] = 0.85f
+        LiteSettings.settleSimpleMode(beta)
+        assertEquals(0.85f, beta[key])
         val chosen = mutablePreferencesOf(key to 0.6f)
         LiteSettings.settleSimpleMode(chosen)
         assertEquals(0.6f, chosen[key])
-        assertEquals(0.85f, LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+        assertEquals(0.70f, LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
     }
 }

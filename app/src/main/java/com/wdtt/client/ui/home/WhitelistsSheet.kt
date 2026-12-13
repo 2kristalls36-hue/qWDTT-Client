@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.CellTower
 
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
-    const val TITLE = WHITELISTS_NOTICE
+    const val TITLE = "Белые списки в мобильной сети"
     const val OPERATOR = "Оператор"
     const val OPERATOR_UNKNOWN = "Не определён"
     const val NETWORK = "Сеть"
@@ -107,9 +107,10 @@ internal object WhitelistsText {
  * Opened from the badge under the logo.
  */
 @Composable
-internal fun WhitelistsSheet(onDismiss: () -> Unit) {
+internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val details = remember { Whitelists.details(context) }
+    val detected = notice.badge == Whitelists.Badge.Detected
+    val details = remember(notice) { Whitelists.details(context) }
     // Once a minute while open: the duration and «только что» move on.
     var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -125,13 +126,13 @@ internal fun WhitelistsSheet(onDismiss: () -> Unit) {
                 Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(ToneColors.Warn.copy(alpha = 0.16f))
-                    .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), CircleShape),
+                    .background(tone.copy(alpha = 0.16f))
+                    .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                    tint = ToneColors.Warn, modifier = Modifier.size(22.dp),
+                    tint = tone, modifier = Modifier.size(22.dp),
                 )
             }
             Text(
@@ -147,25 +148,34 @@ internal fun WhitelistsSheet(onDismiss: () -> Unit) {
                 .background(scheme.surfaceVariant)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
-            val rows = listOf(
-                Triple(WhitelistsText.OPERATOR, details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, null),
-                Triple(
-                    WhitelistsText.NETWORK,
-                    if (details.overWifi) WhitelistsText.NETWORK_OVER_WIFI else WhitelistsText.NETWORK_MOBILE,
-                    null,
-                ),
-                Triple(WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen),
-                Triple(WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn),
-            ) + (if (details.since > 0L) listOf(
-                Triple(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), null),
-                Triple(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), null),
-            ) else emptyList()) + Triple(WhitelistsText.CHECKED, WhitelistsText.checked(details.checkedAt, now), null)
+            val rows = buildList<Triple<String, String, Color?>> {
+                if (detected || notice.badge == Whitelists.Badge.Clear) {
+                    add(Triple(WhitelistsText.OPERATOR, details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, null))
+                    add(Triple(WhitelistsText.NETWORK,
+                        if (notice.overWifi) WhitelistsText.NETWORK_OVER_WIFI else WhitelistsText.NETWORK_MOBILE, null))
+                }
+                when (notice.badge) {
+                    Whitelists.Badge.Clear -> add(Triple("", "Белые списки не обнаружены.", null))
+                    Whitelists.Badge.Unavailable -> add(Triple("", "Мобильная сеть недоступна.", null))
+                    Whitelists.Badge.Unknown -> add(Triple("", "Не удалось проверить мобильную сеть.", null))
+                    Whitelists.Badge.Detected -> {
+                        add(Triple(WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen))
+                        add(Triple(WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn))
+                        if (details.since > 0L) {
+                            add(Triple(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), null))
+                            add(Triple(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), null))
+                        }
+                    }
+                }
+                if (notice.at > 0L) add(Triple(WhitelistsText.CHECKED, WhitelistsText.checked(notice.at, now), null))
+            }
             rows.forEachIndexed { i, (label, value, tint) ->
                 if (i > 0) HorizontalDivider(color = scheme.outline.copy(alpha = 0.18f))
-                DetailRow(label, value, tint)
+                if (label.isEmpty()) Text(value, Modifier.padding(vertical = 12.dp))
+                else DetailRow(label, value, tint)
             }
         }
-        Text(
+        if (detected) Text(
             WhitelistsText.ABOUT,
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,

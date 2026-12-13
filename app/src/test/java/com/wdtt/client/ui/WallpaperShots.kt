@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import com.wdtt.client.lite.PowerLevel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -26,13 +27,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The calm wallpaper (Стабильный, Сбалансированный), the bright one (Максимальный) and halfway between, for review. */
+/** All power levels and a transition, for review. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h760dp-xhdpi")
 class WallpaperShots {
     @get:Rule val compose = createComposeRule()
-    private val bright = mutableFloatStateOf(0f)
+    private val level = mutableStateOf(PowerLevel.Stable)
     private var animate = true
 
     private fun screen(theme: String) {
@@ -40,7 +41,7 @@ class WallpaperShots {
         compose.setContent {
             ArdttTheme(theme) {
                 Box(Modifier.fillMaxSize()) {
-                    ArdttBackdrop(bright = bright, animate = animate)
+                    ArdttBackdrop(level = level.value, animate = animate)
                     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Настройки", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                         listOf("Подключение", "Аккаунт VK").forEach {
@@ -55,26 +56,28 @@ class WallpaperShots {
         compose.mainClock.advanceTimeBy(500)
     }
 
-    private fun shot(name: String, k: Float) {
-        bright.floatValue = k
+    private fun shot(name: String, target: PowerLevel, elapsed: Long = 2000) {
+        level.value = target
         // Written from the test, outside a frame: let the drawing know (in the app the value
         // is moved by an animation, inside the frames).
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-        compose.mainClock.advanceTimeBy(2000)
+        compose.mainClock.advanceTimeBy(elapsed)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/wallpaper_$name.png")
     }
 
     @Test fun light() {
         screen("light")
-        shot("calm", 0f)
-        shot("half", 0.5f)
-        shot("bright", 1f)
+        shot("stable", PowerLevel.Stable)
+        shot("balanced", PowerLevel.Balanced)
+        shot("half", PowerLevel.Maximum, elapsed = 400)
+        shot("bright", PowerLevel.Maximum)
     }
 
     @Test fun dark() {
         screen("dark")
-        shot("dark_calm", 0f)
-        shot("dark_bright", 1f)
+        shot("dark_stable", PowerLevel.Stable)
+        shot("dark_balanced", PowerLevel.Balanced)
+        shot("dark_bright", PowerLevel.Maximum)
     }
 
     private fun same(): Boolean {
@@ -86,9 +89,9 @@ class WallpaperShots {
     /** The glows drift: the picture some seconds apart is not the same. */
     @Test fun drifts() {
         screen("dark")
-        shot("dark_move_a", 0f)
+        shot("dark_move_a", PowerLevel.Stable)
         compose.mainClock.advanceTimeBy(8000)
-        shot("dark_move_b", 0f)
+        shot("dark_move_b", PowerLevel.Stable)
         org.junit.Assert.assertFalse(same())
     }
 
@@ -96,9 +99,9 @@ class WallpaperShots {
     @Test fun stillWithoutAnimations() {
         animate = false
         screen("dark")
-        shot("dark_move_a", 1f)
+        shot("dark_move_a", PowerLevel.Maximum)
         compose.mainClock.advanceTimeBy(8000)
-        shot("dark_move_b", 1f)
+        shot("dark_move_b", PowerLevel.Maximum)
         org.junit.Assert.assertTrue(same())
     }
 

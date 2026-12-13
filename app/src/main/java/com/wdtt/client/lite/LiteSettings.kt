@@ -79,18 +79,21 @@ class LiteSettings(context: Context) {
          * «Магнит» setting is deleted.
          */
         internal fun settleSimpleMode(p: androidx.datastore.preferences.core.MutablePreferences) {
+            if (p[TRANSPARENCY_SETTLED] != true) {
+                when (p[GLASS_TRANSPARENCY]) {
+                    0.9f, 0.85f -> p.remove(GLASS_TRANSPARENCY)
+                }
+                p[TRANSPARENCY_SETTLED] = true
+            }
             p.remove(MAGNET_REMOVED)
             if (p[SIMPLE_MODE_SETTLED] == true) return
             if (p[LIQUID_GLASS] == false) p[SIMPLE_MODE] = true
-            // 0.9 was saved whenever the glass was turned on: the new default takes its place.
-            if (p[GLASS_TRANSPARENCY] == OLD_GLASS_TRANSPARENCY) p.remove(GLASS_TRANSPARENCY)
             p[SIMPLE_MODE_SETTLED] = true
         }
 
-        /** Glass transparency by default (until 1.5.0 it was 0.9, written when the glass was turned on). */
-        const val DEFAULT_GLASS_TRANSPARENCY = 0.85f
-        /** The old default; a saved value equal to it was never chosen by hand. */
-        private const val OLD_GLASS_TRANSPARENCY = 0.9f
+        const val DEFAULT_GLASS_TRANSPARENCY = 0.70f
+        // Test builds already settled simple mode with the 85% default.
+        private val TRANSPARENCY_SETTLED = booleanPreferencesKey("glass_transparency_settled")
         const val DEFAULT_WARN_DAYS = 3
         val WARN_DAY_CHOICES = listOf(1, 3, 7)
         const val DEFAULT_RECONNECT_LIMIT = 10

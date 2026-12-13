@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.lite.Whitelists
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.offset
 import android.widget.Toast
@@ -99,7 +100,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /** The description of the whitelists badge under the profile. */
-internal const val WHITELISTS_NOTICE = "Белые списки в мобильной сети"
+internal const val WHITELISTS_NOTICE = "Белые списки обнаружены"
 
 internal object ToneColors {
     val Warn = Color(0xFFF59E0B)
@@ -152,7 +153,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val probing = screenShown && state == TunnelUiState.Off
     val directPing = com.wdtt.client.lite.rememberServerPing(profile?.peer?.let { com.wdtt.client.PeerAddress.host(it) }, probing)
     // Paused on a trusted Wi‑Fi network too: the mobile network is what the device falls back to.
-    val whitelisted = com.wdtt.client.lite.rememberWhitelists(screenShown && state != TunnelUiState.Connecting)
+    val noticeState = com.wdtt.client.lite.rememberWhitelists(screenShown && state != TunnelUiState.Connecting)
 
     var sheetOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -291,12 +292,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         // Whitelists found on the mobile network: a badge under the profile. HomeColumn hangs it
         // there without a place of its own, so nothing moves when it comes or goes.
         androidx.compose.animation.AnimatedVisibility(
-            visible = whitelisted && state != TunnelUiState.Connecting,
+            visible = noticeState != null && state != TunnelUiState.Connecting,
             modifier = Modifier.layoutId(HomeSlot.Badge),
             enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.92f),
             exit = androidx.compose.animation.fadeOut(tween(160)),
         ) {
-            WhitelistsBadge()
+            noticeState?.let { WhitelistsBadge(it) }
         }
         StatsRow(
             visible = state == TunnelUiState.On,
@@ -592,7 +593,12 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
  * details from below.
  */
 @Composable
-private fun WhitelistsBadge() {
+private fun WhitelistsBadge(notice: Whitelists.Notice) {
+    val tone = when (notice.badge) {
+        Whitelists.Badge.Detected -> ToneColors.Warn
+        Whitelists.Badge.Clear -> levelColors(PowerLevel.Balanced).accent
+        else -> MaterialTheme.colorScheme.outline
+    }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     var open by remember { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.CircleShape
@@ -601,7 +607,11 @@ private fun WhitelistsBadge() {
         Modifier
             .size(BADGE_TOUCH)
             .semantics {
-                contentDescription = WHITELISTS_NOTICE
+                contentDescription = when (notice.badge) {
+                    Whitelists.Badge.Detected -> WHITELISTS_NOTICE
+                    Whitelists.Badge.Clear -> "Белые списки не обнаружены"
+                    else -> "Проверка белых списков недоступна"
+                }
                 role = androidx.compose.ui.semantics.Role.Button
             }
             .clickable(
@@ -616,17 +626,17 @@ private fun WhitelistsBadge() {
         Box(
             Modifier
                 .size(BADGE_SIZE)
-                .liteCard(shape, ToneColors.Warn.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
-                .border(1.dp, ToneColors.Warn.copy(alpha = 0.45f), shape),
+                .liteCard(shape, tone.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
+                .border(1.dp, tone.copy(alpha = 0.45f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                tint = ToneColors.Warn, modifier = Modifier.size(24.dp),
+                tint = tone, modifier = Modifier.size(24.dp),
             )
         }
     }
-    if (open) WhitelistsSheet(onDismiss = { open = false })
+    if (open) WhitelistsSheet(notice, tone, onDismiss = { open = false })
 }
 
 /** As in the notification: one way of writing traffic. */

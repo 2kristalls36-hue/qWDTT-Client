@@ -35,11 +35,11 @@ import org.robolectric.annotation.GraphicsMode
 class SliderLensScreenshots {
     @get:Rule val compose = createComposeRule()
 
-    private fun shot(name: String, theme: String, level: PowerLevel) {
+    private fun shot(name: String, theme: String, level: PowerLevel, simple: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme(themeMode = theme) {
-                val glass = GlassBackdrop(rememberGraphicsLayer())
+                val glass = if (simple) null else GlassBackdrop(rememberGraphicsLayer())
                 CompositionLocalProvider(LocalGlassBackdrop provides glass) {
                     Box(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
                         PowerCard(level = level, locked = false, onLevelChange = {}, modifier = Modifier.fillMaxWidth())
@@ -51,15 +51,19 @@ class SliderLensScreenshots {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/lens_rest_$name.png")
         val node = compose.onNodeWithTag("power-slider")
         node.performTouchInput {
-            val pad = 14.dp.toPx()
+            val pad = 22.dp.toPx()
             down(Offset(pad + (width - 2 * pad) * level.ordinal / 2f, centerY))
         }
         compose.mainClock.advanceTimeBy(700)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/lens_$name.png")
         node.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(700)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/lens_released_$name.png")
     }
 
+    @Test fun simpleLight() = shot("simple_light", "light", PowerLevel.Balanced, simple = true)
+    @Config(sdk = [32])
+    @Test fun beforeAndroid13() = shot("legacy_light", "light", PowerLevel.Balanced)
     @Test fun balancedLight() = shot("balanced_light", "light", PowerLevel.Balanced)
     @Test fun stableDark() = shot("stable_dark", "dark", PowerLevel.Stable)
     @Test fun maxDark() = shot("max_dark", "dark", PowerLevel.Maximum)
@@ -107,7 +111,7 @@ class SliderLensScreenshots {
         compose.mainClock.advanceTimeBy(800)
         val node = compose.onNodeWithTag("power-slider")
         node.performTouchInput {
-            val pad = 14.dp.toPx()
+            val pad = 22.dp.toPx()
             val track = width - 2 * pad
             down(Offset(pad, centerY))
             for (k in 1..20) { moveTo(Offset(pad + track * 0.46f * k / 20f, centerY)); }

@@ -347,17 +347,6 @@ private fun PowerSlider(
     var caught by remember { mutableStateOf(-1) }
     // Read through state: gesture handlers outlive recompositions.
     var pressed by remember { mutableStateOf(false) }
-    // Liquid glass on: while held, the thumb swells into a lens that magnifies the track.
-    val glassOn = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current != null
-    val trackLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    val trackGlass = remember(trackLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(trackLayer) }
-    // With glass on the thumb is always a glass capsule; holding it lifts and enlarges it.
-    val lens by animateFloatAsState(if (glassOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 420f), label = "lens")
-    val lift by animateFloatAsState(
-        if (glassOn && !locked && (pressed || dragging)) 1f else 0f,
-        spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "lift",
-    )
     LaunchedEffect(level, dragging) {
         if (!dragging) pos.settleTo(level.ordinal / 2f)
     }
@@ -370,7 +359,7 @@ private fun PowerSlider(
     val alpha by animateFloatAsState(if (locked) 0.45f else 1f, tween(300), label = "lock")
     var widthPx by remember { mutableFloatStateOf(1f) }
     // Track ends inset so the (large) thumb stays inside the card at both stops.
-    val pad = with(LocalDensity.current) { 22.dp.toPx() }
+    val pad = with(LocalDensity.current) { SliderInset.toPx() }
 
     // Gesture handlers live across level changes (keyed on Unit), so a drag is never
     // cut off when the level switches under the finger; they read the latest values here.
@@ -393,14 +382,16 @@ private fun PowerSlider(
         scope.launch { pos.settleTo(stop) }
     }
 
-    BoxWithConstraints(
-        Modifier
+    GlassSlider(
+        fraction = { pos.value }, held = !locked && (pressed || dragging),
+        trackColor = trackColor, surface = surface, panel = panel,
+        stable = stable, balanced = balanced, neon = neon, flow = flow, halo = halo,
+        modifier = Modifier
             .testTag("power-slider")
             .fillMaxWidth()
             .height(52.dp)
             .onSizeChanged { widthPx = it.width.toFloat() }
             .onGloballyPositioned {
-                trackGlass.origin = it.positionInRoot()
                 puck.origin = it.positionInRoot()
                 puck.width = it.size.width.toFloat()
                 puck.height = it.size.height.toFloat()
@@ -465,129 +456,7 @@ private fun PowerSlider(
                         }
                     }
             ),
-    ) {
-        Canvas(Modifier.matchParentSize()) {
-            val p = pos.value
-            val g = (p * 2f).coerceIn(0f, 1f)
-            val k = ((p - 0.5f) * 2f).coerceIn(0f, 1f)
-            val base = lerp(stable, balanced, g)
-            val blended = neon.map { lerp(balanced, it, k) }
-            val cy = size.height / 2f
-            val trackH = 10.dp.toPx()
-            val left = pad
-            val right = size.width - pad
-            val x = left + (right - left) * p
-            val r = CornerRadius(trackH / 2f)
-            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean) -> Unit = { withStops ->
-                drawRoundRect(trackColor, Offset(left, cy - trackH / 2f), Size(right - left, trackH), r)
-                val fillBrush = if (k > 0f) {
-                    val period = (right - left).coerceAtLeast(1f)
-                    Brush.linearGradient(
-                        blended + blended.first(),
-                        start = Offset(left + flow * period, 0f),
-                        end = Offset(left + flow * period + period, 0f),
-                        tileMode = TileMode.Repeated,
-                    )
-                } else Brush.linearGradient(listOf(base, base))
-                if (k > 0f) {
-                    drawRoundRect(neon[0].copy(alpha = 0.35f * k), Offset(left, cy - trackH), Size(x - left, trackH * 2), CornerRadius(trackH))
-                }
-                // Exactly up to the thumb: at the first stop there is nothing to fill (a minimum
-                // width used to leave a stub that the glass thumb showed magnified).
-                if (x - left > 0.5f) {
-                    drawRoundRect(fillBrush, Offset(left, cy - trackH / 2f), Size(x - left, trackH), r)
-                }
-                // Balanced: a faint light band running along the fill.
-                val bal = (1f - abs(p - 0.5f) * 2f).coerceIn(0f, 1f)
-                if (bal > 0.01f && x - left > trackH) {
-                    val fillW = x - left
-                    val bx = left + ((flow * 1.6f) % 1.6f - 0.3f) * fillW
-                    drawRoundRect(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.38f * bal), Color.Transparent),
-                            startX = bx - 28.dp.toPx(), endX = bx + 28.dp.toPx(),
-                        ),
-                        Offset(left, cy - trackH / 2f), Size(fillW, trackH), r,
-                    )
-                }
-                if (withStops) for (i in 0..2) {
-                    val sx = left + (right - left) * i / 2f
-                    val passed = i / 2f <= p + 0.01f
-                    drawCircle(if (passed) Color.White else trackColor.copy(alpha = 1f), 6.dp.toPx(), Offset(sx, cy), alpha = if (passed) 0.9f else 1f)
-                    if (!passed) drawCircle(Color.Gray, 6.dp.toPx(), Offset(sx, cy), alpha = 0.35f)
-                }
-            }
-            // While held with glass on, the track is also recorded for the lens to refract.
-            // Explicit density and size: recording through this Canvas's own draw scope
-            // would make it reference itself.
-            val recDensity = androidx.compose.ui.unit.Density(density, fontScale)
-            if (lens > 0.01f) {
-                // The lens bends an opaque picture: the track over the card color.
-                val cardBehind = lerp(surface, panel, k)
-                trackLayer.record(recDensity, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
-                    drawRect(cardBehind)
-                    // With the stop dots: the dot under the thumb shows magnified in its centre.
-                    drawTrack(true)
-                }
-            }
-            drawTrack(true)
-            if (k > 0f) {
-                drawCircle(
-                    Brush.radialGradient(listOf(neon[0].copy(alpha = 0.55f * k), neon[1].copy(alpha = 0.2f * k), Color.Transparent), Offset(x, cy), 48.dp.toPx() * halo),
-                    48.dp.toPx() * halo, Offset(x, cy),
-                )
-            }
-            val solid = 1f - lens
-            if (solid > 0.01f) {
-                drawCircle(Color.Black.copy(alpha = 0.12f * solid), 22.5.dp.toPx(), Offset(x, cy + 2.25.dp.toPx()))
-                // The thumb itself takes the level color: blue → green, then a light core in a neon ring.
-                drawCircle(lerp(base, Neon.NightText, k), 21.dp.toPx(), Offset(x, cy), alpha = solid)
-                drawCircle(Color.White, 18.75.dp.toPx(), Offset(x, cy), alpha = 0.9f * (1f - k) * solid, style = Stroke(3.dp.toPx()))
-                if (k > 0f) {
-                    drawCircle(Brush.sweepGradient(blended + blended.first(), Offset(x, cy)), 18.75.dp.toPx(), Offset(x, cy), alpha = k * solid, style = Stroke(4.5.dp.toPx()))
-                }
-                drawCircle(Color.White, 6.dp.toPx(), Offset(x, cy), alpha = 0.85f * (1f - k) * solid)
-            }
-        }
-        // Liquid glass lens: a capsule that bends the track along its rim (the fill wraps
-        // around the edge, the background is squeezed into a bright band) and magnifies the middle.
-        if (lens > 0.01f) {
-            val dark = com.wdtt.client.ui.theme.isDarkSurface()
-            // 1.5× the former 30 dp capsule. Held, it grows only a little: at the end stops
-            // it must still fit inside the card (track inset + card padding ≈ 42 dp each side).
-            val h = (45f + 3f * lift).dp
-            val w = h * (1.4f + 0.12f * lift)
-            val density = LocalDensity.current
-            Box(
-                Modifier
-                    .offset {
-                        val track = widthPx - 2 * pad
-                        val cx = pad + track * pos.value
-                        IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
-                    }
-                    .size(w, h)
-                    .shadow((2f + 5f * lift).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
-            ) {
-                com.wdtt.client.ui.components.surface.LiquidGlassPanel(
-                    backdrop = trackGlass,
-                    cornerRadius = h / 2,
-                    tint = (if (dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.10f)),
-                    dark = dark,
-                    // A steep rim that bends the track at the rounded ends. Across the top and
-                    // bottom edges it bends only a little, so the track colour is not pulled
-                    // up to them as a band; no colour split.
-                    bezel = h * 0.22f,
-                    depth = h * 0.42f,
-                    zoom = 0.04f,
-                    fringe = 0f, steepRim = true, dispersion = 0f,
-                    verticalBend = PowerThumbVerticalBend,
-                    blur = 0.dp,
-                    underlay = lerp(surface, panel, ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)),
-                    modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },
-                ) {}
-            }
-        }
-    }
+    )
 }
 
 /** Share of the thumb lens bend across its top and bottom edges (see LiquidGlassPanel). */

@@ -205,14 +205,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        // The bright wallpaper with the maximum power level, the calm one with the others;
-        // one flows into the other as the level changes.
-        val wallpaper = androidx.compose.animation.core.animateFloatAsState(
-            if (power == com.wdtt.client.lite.PowerLevel.Maximum) 1f else 0f,
-            androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            label = "wallpaper",
-        )
-        ArdttBackdrop(Modifier.fillMaxSize(), bright = wallpaper, animate = motionAllowed)
+        ArdttBackdrop(Modifier.fillMaxSize(), level = power, animate = motionAllowed)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).

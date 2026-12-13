@@ -37,7 +37,7 @@ class PowerSliderTest {
     /** Fraction of the track; the track is inset 14 dp on each side. */
     private fun drag(from: Float, to: Float) {
         compose.onNodeWithTag("power-slider").performTouchInput {
-            val pad = 14.dp.toPx()
+            val pad = 22.dp.toPx()
             fun x(f: Float) = pad + (width - 2 * pad) * f
             val y = centerY
             down(androidx.compose.ui.geometry.Offset(x(from), y))

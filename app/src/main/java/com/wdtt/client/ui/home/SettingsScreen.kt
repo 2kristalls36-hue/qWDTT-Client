@@ -375,7 +375,7 @@ fun SettingsScreen() {
                                     )
                                 }
                                 // Applies live while dragging: the tab bar below changes at once.
-                                androidx.compose.material3.Slider(
+                                TransparencySlider(
                                     value = value ?: saved,
                                     onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
                                     onValueChangeFinished = { value = null },

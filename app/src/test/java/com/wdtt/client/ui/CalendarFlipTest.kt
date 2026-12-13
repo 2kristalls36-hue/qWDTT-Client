@@ -41,11 +41,12 @@ class CalendarFlipTest {
         val gaps = steps.zipWithNext { a, b -> b.startMs - a.startMs }
         assertTrue(gaps.zipWithNext().all { (a, b) -> b >= a })
         assertTrue(gaps.first() < gaps.last())
-        // Every turn ends before the next begins; the last ends at the total, 1.1 to 1.4 s.
+        // Every turn ends before the next begins; the last ends at the total, 625 ms.
         steps.zipWithNext().forEach { (a, b) -> assertTrue(a.startMs + a.flipMs <= b.startMs) }
         val last = steps.last()
         assertEquals(CalendarFlip.TOTAL_MS, last.startMs + last.flipMs)
-        assertTrue(CalendarFlip.TOTAL_MS in 1100..1400)
+        assertEquals(625, CalendarFlip.TOTAL_MS)
+        assertEquals(95, CalendarFlip.FLIP_MS)
     }
 
     @Test fun singleDayTurnsOnce() {

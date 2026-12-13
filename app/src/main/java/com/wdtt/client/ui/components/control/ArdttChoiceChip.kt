@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
@@ -115,6 +116,7 @@ fun ArdttChoiceChip(
     minWidth: Dp? = null,
     height: Dp = ArdttSize.Chip,
     count: Int? = null,
+    wrapLabel: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -126,7 +128,7 @@ fun ArdttChoiceChip(
             role = Role.RadioButton
             this.selected = selected
         }
-        .height(height)
+        .then(if (wrapLabel) Modifier.heightIn(min = height) else Modifier.height(height))
         .then(if (minWidth != null) Modifier.widthIn(min = minWidth) else Modifier)
 
     if (!selected) {
@@ -154,7 +156,7 @@ fun ArdttChoiceChip(
             ),
             contentPadding = ChoiceChipDefaults.ContentPadding,
         ) {
-            ChipLabel(label, count, FontWeight.Medium, Color.Unspecified)
+            ChipLabel(label, count, FontWeight.Medium, Color.Unspecified, wrapLabel)
         }
         return
     }
@@ -204,13 +206,18 @@ fun ArdttChoiceChip(
             count,
             FontWeight.SemiBold,
             if (dimmed) (accentContent ?: colors.primary).copy(alpha = ArdttAlpha.Subtle) else Color.Unspecified,
+            wrapLabel,
         )
     }
 }
 
 /** Chip label with an optional count in a small pill after it; the count rolls when it changes. */
 @Composable
-private fun ChipLabel(label: String, count: Int?, weight: FontWeight, color: Color) {
+private fun ChipLabel(label: String, count: Int?, weight: FontWeight, color: Color, wrapLabel: Boolean) {
+    if (wrapLabel) {
+        Text(label, fontWeight = FontWeight.SemiBold, color = color, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        return
+    }
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         FitText(label, fontWeight = weight, color = color, modifier = Modifier.weight(1f, fill = false))
         androidx.compose.animation.AnimatedVisibility(

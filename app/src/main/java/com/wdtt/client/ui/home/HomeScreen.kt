@@ -10,6 +10,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -70,6 +75,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text as semanticText
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
@@ -233,7 +240,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     .weight(1f)
                     // A little air between the logo and the screen edge.
                     .padding(start = 6.dp, end = 8.dp)
-                    .pointerInput(Unit) { logoHold(haptics) { aboutOpen = true } },
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .pointerInput(Unit) { logoHold(haptics) { aboutOpen = true } }
+                    .wrapContentHeight(),
             )
             ProfileChip(
                 name = profile?.name ?: "Нет профиля",
@@ -395,7 +404,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 }
 
 @Composable
-private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
+internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
@@ -411,9 +420,11 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         Modifier
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
+            .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .wrapContentHeight()
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -422,11 +433,12 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         Text(
             name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp),
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 140.dp),
         )
         if (value != null) {
             Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
         }
+        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
     }
 }
 
@@ -464,10 +476,21 @@ private fun StatusLine(
     StatusWords(ledColor, line, text, failed, counter)
 }
 
+internal fun statusDescription(text: String, counter: String?): String =
+    if (counter == null) text else "$text, $counter"
+
 @Composable
-private fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, text: String, failed: Boolean, counter: String?) {
+internal fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, text: String, failed: Boolean, counter: String?) {
     val scheme = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.clearAndSetSemantics {
+            semanticText = AnnotatedString(text)
+            contentDescription = statusDescription(text, counter)
+            liveRegion = LiveRegionMode.Polite
+        },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Box(Modifier.padding(top = ((line - 8.dp) / 2).coerceAtLeast(0.dp)).size(8.dp).background(ledColor, CircleShape))
         androidx.compose.animation.AnimatedContent(
             targetState = text,

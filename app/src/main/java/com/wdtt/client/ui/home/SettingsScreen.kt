@@ -55,7 +55,9 @@ import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.ArdttChoiceChip
-import com.wdtt.client.ui.components.control.ArdttChoiceChipRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -115,7 +117,7 @@ fun SettingsScreen() {
                     val tunnelConnecting by com.wdtt.client.TunnelManager.isConnecting.collectAsStateWithLifecycle()
                     val methodLocked = tunnelRunning || tunnelConnecting
                     Section(com.wdtt.client.ui.profiles.VkAccountText.METHOD_TITLE) {
-                        ArdttChoiceChipRow(
+                        SettingsChoices(
                             choices = com.wdtt.client.lite.ConnectMethod.entries.map { ArdttChoice(it, it.title) },
                             selected = method,
                             onSelect = { picked -> scope.launch { lite.saveConnectMethod(picked); vkNote = null } },
@@ -259,8 +261,10 @@ fun SettingsScreen() {
                             )
                             // A dead link replaced by a new call (TunnelManager.recreateCallLinkOrStop).
                             val recreate by lite.recreateCallLink.collectAsStateWithLifecycle(true)
-                            SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
-                            Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
+                                Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
+                            }
                         }
                         }
                         }
@@ -290,11 +294,13 @@ fun SettingsScreen() {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Подключение") {
-                    SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
-                    Hint(
-                        if (onBoot) "Приложение подключится к активному профилю после включения устройства."
-                        else "Приложение не будет подключаться автоматически."
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
+                        Hint(
+                            if (onBoot) "Приложение подключится к активному профилю после включения устройства."
+                            else "Приложение не будет подключаться автоматически."
+                        )
+                    }
                     TunnelNotificationSetting(lite)
                     WhitelistWatchSetting(lite)
                     BackgroundWorkSetting()
@@ -307,21 +313,16 @@ fun SettingsScreen() {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Подписка") {
-                    SwitchLine("Предупреждать об окончании", warnEnabled) { scope.launch { lite.saveWarnEnabled(it) } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.wdtt.client.ui.components.control.FitTogether {
-                        LiteSettings.WARN_DAY_CHOICES.forEach { d ->
-                            ArdttChoiceChip(
-                                label = SubscriptionText.days(d.toLong()),
-                                selected = d == warnDays,
-                                enabled = warnEnabled,
-                                onClick = { scope.launch { lite.saveWarnDays(d) } },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SwitchLine("Предупреждать об окончании", warnEnabled) { scope.launch { lite.saveWarnEnabled(it) } }
+                        Hint(SubscriptionText.warnSentence(warnEnabled, warnDays))
+                        SettingsChoices(
+                            choices = LiteSettings.WARN_DAY_CHOICES.map { ArdttChoice(it, SubscriptionText.days(it.toLong())) },
+                            selected = warnDays,
+                            enabled = warnEnabled,
+                            onSelect = { scope.launch { lite.saveWarnDays(it) } },
+                        )
                     }
-                    Hint(SubscriptionText.warnSentence(warnEnabled, warnDays))
                 }
                 }
             }
@@ -330,7 +331,7 @@ fun SettingsScreen() {
                     val vibration by lite.haptics.collectAsStateWithLifecycle(true)
                     Section("Интерфейс") {
                         Text("Тема", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                        ArdttChoiceChipRow(
+                        SettingsChoices(
                             choices = listOf(
                                 ArdttChoice("system", "Системная"),
                                 ArdttChoice("light", "Светлая"),
@@ -339,50 +340,46 @@ fun SettingsScreen() {
                             selected = theme,
                             onSelect = { scope.launch { settings.saveThemeMode(it) } },
                         )
-                        SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
-                        Hint(
-                            if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
-                            else "Приложение не использует вибрацию."
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
+                            Hint(
+                                if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
+                                else "Приложение не использует вибрацию."
+                            )
+                        }
                         val simple by lite.simpleMode.collectAsStateWithLifecycle(false)
                         val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
                         val glassOn = !simple && glassSupported
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(SimpleModeText.TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                            com.wdtt.client.ui.components.control.LiteSwitch(
-                                checked = simple || !glassSupported,
-                                enabled = glassSupported,
-                                onCheckedChange = { on ->
-                                    haptics.toggle(on)
-                                    scope.launch { lite.saveSimpleMode(on) }
-                                },
-                            )
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = glassOn,
-                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
-                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-                        ) {
-                            val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
-                            var value by remember { mutableStateOf<Float?>(null) }
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Text(
-                                        "${((value ?: saved) * 100).roundToInt()}%",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SwitchLine(SimpleModeText.TITLE, simple || !glassSupported, enabled = glassSupported) {
+                                scope.launch { lite.saveSimpleMode(it) }
+                            }
+                            Hint(SimpleModeText.hint(simple, glassSupported, com.wdtt.client.ui.components.surface.LiquidGlass.refracts))
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = glassOn,
+                                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                            ) {
+                                val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+                                var value by remember { mutableStateOf<Float?>(null) }
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                        Text(
+                                            "${((value ?: saved) * 100).roundToInt()}%",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    // Applies live while dragging: the tab bar below changes at once.
+                                    TransparencySlider(
+                                        value = value ?: saved,
+                                        onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
+                                        onValueChangeFinished = { value = null },
                                     )
                                 }
-                                // Applies live while dragging: the tab bar below changes at once.
-                                TransparencySlider(
-                                    value = value ?: saved,
-                                    onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
-                                    onValueChangeFinished = { value = null },
-                                )
                             }
                         }
-                        Hint(SimpleModeText.hint(simple, glassSupported, com.wdtt.client.ui.components.surface.LiquidGlass.refracts))
                     }
                 }
             }
@@ -432,13 +429,15 @@ private fun TunnelNotificationSetting(lite: LiteSettings) {
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) {}
-    SwitchLine(TunnelNotificationText.TITLE, shown) { on ->
-        scope.launch { lite.saveTunnelNotification(on) }
-        if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
-            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchLine(TunnelNotificationText.TITLE, shown) { on ->
+            scope.launch { lite.saveTunnelNotification(on) }
+            if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
+        Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
     }
-    Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
 }
 
 /** «Сообщать о белых списках»: the background watch of the mobile network (WhitelistWatch). */
@@ -457,14 +456,16 @@ private fun WhitelistWatchSetting(lite: LiteSettings) {
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) {}
-    SwitchLine(WhitelistWatchText.TITLE, on) { enabled ->
-        scope.launch { lite.saveWhitelistWatch(enabled) }
-        com.wdtt.client.lite.WhitelistWatchWorker.sync(context.applicationContext, enabled)
-        if (enabled && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
-            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchLine(WhitelistWatchText.TITLE, on) { enabled ->
+            scope.launch { lite.saveWhitelistWatch(enabled) }
+            com.wdtt.client.lite.WhitelistWatchWorker.sync(context.applicationContext, enabled)
+            if (enabled && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
+        Hint(if (on) WhitelistWatchText.ON else WhitelistWatchText.OFF)
     }
-    Hint(if (on) WhitelistWatchText.ON else WhitelistWatchText.OFF)
 }
 
 /** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */
@@ -511,21 +512,15 @@ internal object ReconnectText {
 private fun ReconnectLimitSetting(lite: LiteSettings) {
     val scope = rememberCoroutineScope()
     val limit by lite.reconnectLimit.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_LIMIT)
-    Text(ReconnectText.LIMIT_TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        com.wdtt.client.ui.components.control.FitTogether {
-            LiteSettings.RECONNECT_LIMIT_CHOICES.forEach { n ->
-                ArdttChoiceChip(
-                    label = if (n > 0) "$n" else ReconnectText.UNLIMITED,
-                    selected = n == limit.coerceAtLeast(0),
-                    enabled = true,
-                    onClick = { scope.launch { lite.saveReconnectLimit(n) } },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(ReconnectText.LIMIT_TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        SettingsChoices(
+            choices = LiteSettings.RECONNECT_LIMIT_CHOICES.map { ArdttChoice(it, if (it > 0) "$it" else ReconnectText.UNLIMITED) },
+            selected = limit.coerceAtLeast(0),
+            onSelect = { scope.launch { lite.saveReconnectLimit(it) } },
+        )
+        Hint(if (limit > 0) ReconnectText.limit(limit) else ReconnectText.LIMIT_NONE)
     }
-    Hint(if (limit > 0) ReconnectText.limit(limit) else ReconnectText.LIMIT_NONE)
 }
 
 @Composable
@@ -533,23 +528,17 @@ private fun ScheduledReconnectSetting(lite: LiteSettings) {
     val scope = rememberCoroutineScope()
     val on by lite.scheduledReconnect.collectAsStateWithLifecycle(false)
     val hours by lite.scheduledReconnectHours.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_HOURS)
-    SwitchLine(ReconnectText.SCHEDULE_TITLE, on) { scope.launch { lite.saveScheduledReconnect(it) } }
-    if (on) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.wdtt.client.ui.components.control.FitTogether {
-                LiteSettings.RECONNECT_HOUR_CHOICES.forEach { h ->
-                    ArdttChoiceChip(
-                        label = ReconnectText.hoursChip(h),
-                        selected = h == hours,
-                        enabled = true,
-                        onClick = { scope.launch { lite.saveScheduledReconnectHours(h) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchLine(ReconnectText.SCHEDULE_TITLE, on) { scope.launch { lite.saveScheduledReconnect(it) } }
+        Hint(if (on) ReconnectText.scheduleOn(hours) else ReconnectText.SCHEDULE_OFF)
+        if (on) {
+            SettingsChoices(
+                choices = LiteSettings.RECONNECT_HOUR_CHOICES.map { ArdttChoice(it, ReconnectText.hoursChip(it)) },
+                selected = hours,
+                onSelect = { scope.launch { lite.saveScheduledReconnectHours(it) } },
+            )
         }
     }
-    Hint(if (on) ReconnectText.scheduleOn(hours) else ReconnectText.SCHEDULE_OFF)
 }
 
 @Composable
@@ -561,12 +550,14 @@ private fun BackgroundWorkSetting() {
         exempt = com.wdtt.client.lite.BatteryExemption.exempt(context)
         onPauseOrDispose { }
     }
-    SwitchLine(BackgroundWorkText.TITLE, exempt) { on ->
-        // Only the system changes it: the dialog to allow, its list to take it back.
-        if (on) com.wdtt.client.lite.BatteryExemption.ask(context)
-        else com.wdtt.client.lite.BatteryExemption.openList(context)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchLine(BackgroundWorkText.TITLE, exempt) { on ->
+            // Only the system changes it: the dialog to allow, its list to take it back.
+            if (on) com.wdtt.client.lite.BatteryExemption.ask(context)
+            else com.wdtt.client.lite.BatteryExemption.openList(context)
+        }
+        Hint(if (exempt) BackgroundWorkText.ON else BackgroundWorkText.OFF)
     }
-    Hint(if (exempt) BackgroundWorkText.ON else BackgroundWorkText.OFF)
 }
 
 internal object UpdateNoticeText {
@@ -725,11 +716,13 @@ private fun UpdateSection() {
         }
         // The version and its check first, then the setting.
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-        SwitchLine("Сообщать о новых версиях", notices) { on ->
-            scope.launch { lite.saveUpdateNotices(on) }
-            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SwitchLine("Сообщать о новых версиях", notices) { on ->
+                scope.launch { lite.saveUpdateNotices(on) }
+                if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
+            }
+            Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
         }
-        Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
     }
 }
 
@@ -756,7 +749,7 @@ internal fun Section(
             )
             .frost(seed = title.length, strength = 0.45f)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (labeled) SectionLabel(title, label)
         content()
@@ -774,15 +767,23 @@ internal fun SectionLabel(title: String, color: androidx.compose.ui.graphics.Col
 }
 
 @Composable
-internal fun SwitchLine(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchLine(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, enabled, role = androidx.compose.ui.semantics.Role.Switch) {
+                haptics.toggle(it)
+                onChange(it)
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(
             title,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
         )
-        com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = { haptics.toggle(it); onChange(it) })
+        com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
 }
 
@@ -791,5 +792,48 @@ internal fun Hint(text: String) {
     // The sentence changes with the switch: the old one fades out, the new one fades in.
     AnimatedContent(text, transitionSpec = { fadeIn(tween(300, 120)) togetherWith fadeOut(tween(200)) }, label = "hint") {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun <T> SettingsChoices(
+    choices: List<ArdttChoice<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean = true,
+) {
+    androidx.compose.ui.layout.Layout(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        content = {
+            choices.forEach { choice ->
+                ArdttChoiceChip(
+                    label = choice.label,
+                    selected = choice.value == selected,
+                    enabled = enabled,
+                    wrapLabel = true,
+                    onClick = { onSelect(choice.value) },
+                )
+            }
+        },
+    ) { items, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val widths = items.map { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }
+        val spare = width - widths.sum() - gap * (items.size - 1)
+        val row = spare >= 0
+        val chips = items.mapIndexed { index, item ->
+            val w = if (row) widths[index] + spare / items.size else width
+            item.measure(androidx.compose.ui.unit.Constraints.fixedWidth(w))
+        }
+        val height = if (row) chips.maxOfOrNull { it.height } ?: 0
+            else chips.sumOf { it.height } + gap * (chips.size - 1)
+        layout(width, height) {
+            var offset = 0
+            chips.forEach {
+                if (row) it.placeRelative(offset, (height - it.height) / 2)
+                else it.placeRelative(0, offset)
+                offset += (if (row) it.width else it.height) + gap
+            }
+        }
     }
 }

@@ -185,7 +185,7 @@ fun PowerCard(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                Text(LOCK_HINT, style = MaterialTheme.typography.bodySmall, color = textFaint)
+                Text(LOCK_HINT, style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
             }
             AnimatedContent(
                 targetState = level,
@@ -258,7 +258,7 @@ private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive
     if (!night.dark) {
         Text(
             text,
-            style = base.copy(brush = brush, shadow = Shadow(flow[0].copy(alpha = 0.22f + 0.18f * pulse), blurRadius = 10f + 8f * pulse)),
+            style = base.copy(brush = brush, shadow = Shadow(flow[0].copy(alpha = 0.15f + 0.12f * pulse), blurRadius = 10f + 8f * pulse)),
             maxLines = 1,
         )
         return
@@ -268,8 +268,8 @@ private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive
             text,
             style = base.copy(
                 brush = brush,
-                drawStyle = Stroke(width = with(LocalDensity.current) { 2.4.dp.toPx() }),
-                shadow = Shadow(neon[1].copy(alpha = 0.5f + 0.3f * pulse), blurRadius = 14f + 10f * pulse),
+                drawStyle = Stroke(width = with(LocalDensity.current) { 1.6.dp.toPx() }),
+                shadow = Shadow(neon[1].copy(alpha = 0.33f + 0.2f * pulse), blurRadius = 14f + 10f * pulse),
             ),
             maxLines = 1,
         )

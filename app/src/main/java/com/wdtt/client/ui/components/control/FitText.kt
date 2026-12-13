@@ -57,7 +57,7 @@ fun FitText(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     textAlign: TextAlign = TextAlign.Center,
-    minScale: Float = 0.62f,
+    minScale: Float = 0.85f,
 ) {
     val base: TextUnit = style.fontSize.takeIf { it.isSpecified } ?: LocalTextStyle.current.fontSize
     // How far this label itself has to shrink; in a group the smallest of them is shown.

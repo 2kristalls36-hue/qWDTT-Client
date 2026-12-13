@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -206,7 +211,6 @@ fun ProfileSheet(
 
         ArdttButton(
             text = "Изменить профиль",
-            variant = ArdttButtonVariant.Outlined,
             onClick = { editOpen = true },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -214,6 +218,7 @@ fun ProfileSheet(
         ArdttButton(
             text = "Перенести на другое устройство",
             variant = ArdttButtonVariant.Outlined,
+            icon = Icons.Rounded.Devices,
             onClick = { transferOpen = true },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -230,12 +235,10 @@ fun ProfileSheet(
             )
         }
         if (onOtherProfiles != null) {
-            ArdttButton(
-                text = "Другие профили",
-                onClick = onOtherProfiles,
-                variant = ArdttButtonVariant.Tonal,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            TextButton(onClick = onOtherProfiles) {
+                Text("Другие профили")
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.padding(start = 6.dp).size(16.dp))
+            }
         }
     }
 }

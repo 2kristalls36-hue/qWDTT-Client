@@ -9,7 +9,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import com.wdtt.client.lite.SubscriptionTone
+import com.wdtt.client.ui.home.ProfileChip
+import com.wdtt.client.ui.home.StatusWords
+import com.wdtt.client.ui.home.TrustedNetworkRow
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.lite.PowerLevel
@@ -30,6 +37,39 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
 class HomeScreenshots {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun stageAndTouchTargets() {
+        compose.mainClock.autoAdvance = false
+        var opened = false
+        var removed = false
+        val connected = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            ArdttTheme(themeMode = "dark") {
+                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    ProfileChip("Дом", "30 дней", SubscriptionTone.Normal, 25L) { opened = true }
+                    StatusWords(
+                        Color.Green, 16.dp, if (connected.value) "Подключено" else "Подключение",
+                        false, if (connected.value) null else "4 из 6",
+                    )
+                    TrustedNetworkRow("Home", true) { removed = true }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNode(polite).assertContentDescriptionEquals("Подключение, 4 из 6")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/stage_and_targets.png")
+        compose.onNodeWithText("Дом").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription("Удалить сеть «Home»")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertTrue(opened && removed)
+            connected.value = true
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNode(polite).assertContentDescriptionEquals("Подключено")
+    }
 
     private fun shot(name: String, theme: String, state: TunnelUiState, level: PowerLevel) {
         compose.mainClock.autoAdvance = false

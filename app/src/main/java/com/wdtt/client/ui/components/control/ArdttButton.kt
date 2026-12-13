@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -177,8 +179,8 @@ fun ArdttButton(
                         ),
                         elevation = if (castsShadow) {
                             ButtonDefaults.buttonElevation(
-                                defaultElevation = ArdttElevation.Raised,
-                                pressedElevation = ArdttElevation.Low,
+                                defaultElevation = ArdttElevation.Low,
+                                pressedElevation = ArdttElevation.None,
                                 disabledElevation = ArdttElevation.None,
                             )
                         } else {
@@ -399,16 +401,11 @@ private fun buttonColors(
         ArdttButtonVariant.Outlined, ArdttButtonVariant.Text, ArdttButtonVariant.Icon -> Color.Transparent
         ArdttButtonVariant.Danger -> scheme.error
     }
-    // Glass keeps the hue at 80%. Solid primary and danger use that same color
-    // composited on the surface, so the two fills match.
-    val matchOpaqueGlass = !floating &&
-        containerOverride == null &&
-        (variant == ArdttButtonVariant.Primary || variant == ArdttButtonVariant.Danger)
-    val container = when {
-        floating -> ArdttFloatingShell.tintedShell(baseContainer)
-        matchOpaqueGlass -> ArdttFloatingShell.opaqueGlassFill(baseContainer, scheme.surface)
-        else -> baseContainer
+    if (variant == ArdttButtonVariant.Primary || variant == ArdttButtonVariant.Danger) {
+        val fill = if (floating) ArdttFloatingShell.tintedShell(baseContainer) else baseContainer
+        return filledButtonPair(fill, contentOverride ?: if (variant == ArdttButtonVariant.Primary) onPrimary else scheme.onError)
     }
+    val container = baseContainer
     val fallbackContent = when (variant) {
         ArdttButtonVariant.Primary -> onPrimary
         ArdttButtonVariant.Tonal -> scheme.onSecondaryContainer
@@ -419,7 +416,6 @@ private fun buttonColors(
         ArdttButtonVariant.Danger -> scheme.onError
     }
     val content = when {
-        floating || matchOpaqueGlass -> ardttFloatingContentColor(container, contentOverride)
         contentOverride != null -> contentOverride
         containerOverride != null && container.alpha > 0.04f ->
             ArdttSurface.contentColorOn(container)
@@ -437,3 +433,22 @@ private fun controlShape(): androidx.compose.ui.graphics.Shape = com.wdtt.client
     com.wdtt.client.ui.theme.ArdttRadius.Control,
     inset = com.wdtt.client.ui.components.layout.ScreenFitInset * 2,
 )
+
+/** Keep the fill alpha. White and black bound every possible backdrop. */
+internal fun filledButtonPair(fill: Color, preferred: Color): ButtonPair {
+    fun readable(label: Color, background: Color) =
+        ArdttSurface.contrastRatio(label, background.compositeOver(Color.White)) >= ArdttSurface.TextContrastMin &&
+            ArdttSurface.contrastRatio(label, background.compositeOver(Color.Black)) >= ArdttSurface.TextContrastMin
+
+    if (readable(preferred, fill)) return ButtonPair(fill, preferred)
+    // A deliberately faint disabled fill cannot guarantee contrast over arbitrary content.
+    if (fill.alpha < ArdttFloatingShell.ButtonAlpha) return ButtonPair(fill, ardttFloatingContentColor(fill, preferred))
+    val white = ArdttSurface.contrastRatio(Color.White, fill) >= ArdttSurface.contrastRatio(Color.Black, fill)
+    val label = if (white) Color.White else Color.Black
+    val target = (if (white) Color.Black else Color.White).copy(alpha = fill.alpha)
+    for (step in 0..20) {
+        val adjusted = lerp(fill, target, step / 20f)
+        if (readable(label, adjusted)) return ButtonPair(adjusted, label)
+    }
+    return ButtonPair(target, label)
+}

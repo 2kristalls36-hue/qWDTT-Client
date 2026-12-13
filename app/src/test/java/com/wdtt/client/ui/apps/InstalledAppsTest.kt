@@ -29,7 +29,7 @@ class InstalledAppsTest {
         InstalledApps.refresh(context)
         val first = InstalledApps.list.value
         assertNotNull("read", first)
-        assertTrue("with the installed app", first!!.any { it.packageName == "org.example.maps" })
+        assertTrue("with the installed app", first!!.getOrThrow().any { it.packageName == "org.example.maps" })
         // Opened again a moment later: the list kept, not read again.
         InstalledApps.refresh(context)
         assertSame("kept", first, InstalledApps.list.value)

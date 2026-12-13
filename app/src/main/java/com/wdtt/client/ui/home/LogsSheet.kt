@@ -43,7 +43,7 @@ import com.wdtt.client.ui.theme.ArdttColors
  * Hidden raw connection log (long press on the app title): every line of the tunnel
  * client exactly as printed, plus start, stop and exit markers. Newest at the bottom.
  * Opens on «Ошибки»: the error lines only, with the markers of the runs they belong to;
- * «Все события» shows everything, the errors in red. Copy and share take what is shown.
+ * «Все события» shows everything, with a red error indicator. Sharing always includes the full log.
  */
 @Composable
 fun LogsSheet(onDismiss: () -> Unit) {
@@ -56,8 +56,9 @@ fun LogsSheet(onDismiss: () -> Unit) {
     val errors = remember(all) { LogErrors.only(all) }
     val errorCount = remember(errors) { errors.count { !LogErrors.isMarker(it) } }
     val lines = if (errorsOnly) errors else all
+    val rows = remember(lines, errorsOnly) { journalRows(lines, errorsOnly) }
     val listState = rememberLazyListState()
-    LaunchedEffect(lines.size, errorsOnly) { if (lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex) }
+    LaunchedEffect(lines.size, errorsOnly) { if (lines.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
 
     ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
@@ -99,28 +100,16 @@ fun LogsSheet(onDismiss: () -> Unit) {
                         )
                     }
                 }
-                itemsIndexed(lines) { _, line ->
-                    Text(
-                        line,
-                        color = when {
-                            LogErrors.isMarker(line) -> ArdttColors.TerminalBlue
-                            LogErrors.isError(line) -> ArdttColors.TerminalRed
-                            else -> ArdttColors.TerminalText
-                        },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                    )
-                }
+                itemsIndexed(rows) { _, row -> JournalRowText(row) }
             }
         }
         ArdttButton(
             text = "Поделиться",
             variant = ArdttButtonVariant.Primary,
-            enabled = lines.isNotEmpty(),
+            enabled = all.isNotEmpty(),
             onClick = {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                runCatching { com.wdtt.client.lite.JournalShare.share(context, lines) }
+                runCatching { com.wdtt.client.lite.JournalShare.share(context, all) }
                     .onFailure { Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show() }
             },
         )
@@ -148,5 +137,35 @@ fun LogsSheet(onDismiss: () -> Unit) {
                 fillMaxWidth = false,
             )
         }
+    }
+}
+
+internal data class JournalRow(val text: String, val error: Boolean, val count: Int)
+
+internal fun journalRows(lines: List<String>, errorsOnly: Boolean): List<JournalRow> = buildList {
+    var start = 0
+    while (start < lines.size) {
+        val line = lines[start]
+        var end = start + 1
+        while (end < lines.size && lines[end] == line) end++
+        val launch = errorsOnly && LogErrors.isMarker(line) && " запуск клиента:" in line
+        add(JournalRow(if (launch) "Запуск подключения" else line, LogErrors.isError(line), end - start))
+        start = end
+    }
+}
+
+@Composable
+internal fun JournalRowText(row: JournalRow) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (row.error) Text("●", color = ArdttColors.TerminalRed, fontSize = 10.sp, lineHeight = 13.sp)
+        Text(
+            row.text,
+            modifier = Modifier.weight(1f),
+            color = ArdttColors.TerminalText,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+        )
+        if (row.count > 1) Text("×${row.count}", color = ArdttColors.TerminalText, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

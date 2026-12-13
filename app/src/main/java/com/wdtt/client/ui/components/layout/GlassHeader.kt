@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -61,15 +63,13 @@ fun GlassHeaderPage(
     var headerPx by remember { mutableStateOf(0) }
     val top = with(LocalDensity.current) { headerPx.toDp() }
     val plate by animateFloatAsState(if (scrolled) 1f else 0f, tween(260), label = "plate")
-    // Scrolled: the content fades out under the status bar, so the lines passing up there do
-    // not show above the header. The glass plate still refracts it whole.
     val statusTop = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    val fadeEnd = with(LocalDensity.current) { 14.dp.toPx() }
+    val bottom = ArdttBottomChrome.navigationReserve()
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (plate > 0.01f) Modifier.fadeTop(statusTop, statusTop + fadeEnd, plate) else Modifier)
+                .fadeEdges(statusTop, bottom)
                 .glassBackdropSource(backdrop, fill = MaterialTheme.colorScheme.background),
         ) { content(top) }
 
@@ -132,39 +132,29 @@ private fun BoxScope.HeaderPlate(backdrop: GlassBackdrop?, alpha: Float) {
     }
 }
 
-/**
- * Fades what is drawn out towards the top: hidden by [strength] above [from], whole below [to].
- * Only the strip above [to] goes through a layer of its own; the rest of the page is drawn
- * as is. (The whole page in a layer meant painting it twice in every frame of a scroll.)
- */
-private fun Modifier.fadeTop(from: Float, to: Float, strength: Float): Modifier = this
-    .drawWithContent {
-        val edge = to.coerceAtMost(size.height)
-        if (edge <= 0f) {
+/** Mask the page after recording the unmasked backdrop for the glass. */
+private fun Modifier.fadeEdges(statusTop: Float, bottom: Dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
             drawContent()
-            return@drawWithContent
+            val clear = androidx.compose.ui.graphics.Color.Transparent
+            val solid = androidx.compose.ui.graphics.Color.Black
+            val band = 24.dp.toPx()
+            val end = (statusTop + 14.dp.toPx()).coerceAtMost(size.height / 2)
+            val start = (size.height - bottom.toPx()).coerceAtLeast(size.height / 2)
+            if (end <= 0f) return@drawWithContent
+            drawRect(
+                Brush.verticalGradient(listOf(clear, solid), startY = statusTop.coerceAtMost(end - 1f), endY = end),
+                size = androidx.compose.ui.geometry.Size(size.width, end),
+                blendMode = BlendMode.DstIn,
+            )
+            drawRect(
+                Brush.verticalGradient(listOf(solid, clear), startY = start, endY = start + band),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, start),
+                size = androidx.compose.ui.geometry.Size(size.width, size.height - start),
+                blendMode = BlendMode.DstIn,
+            )
         }
-        clipRect(top = edge) { this@drawWithContent.drawContent() }
-        drawContext.canvas.saveLayer(
-            androidx.compose.ui.geometry.Rect(0f, 0f, size.width, edge),
-            androidx.compose.ui.graphics.Paint(),
-        )
-        clipRect(bottom = edge) { this@drawWithContent.drawContent() }
-        val faint = androidx.compose.ui.graphics.Color.Black.copy(alpha = 1f - strength)
-        val whole = androidx.compose.ui.graphics.Color.Black
-        drawRect(
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to faint,
-                (from / to).coerceIn(0f, 1f) to faint,
-                1f to whole,
-                startY = 0f,
-                endY = to,
-            ),
-            size = androidx.compose.ui.geometry.Size(size.width, edge),
-            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-        )
-        drawContext.canvas.restore()
-    }
 
 /** Takes every touch that lands here, so nothing drawn beneath gets it. */
 internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {

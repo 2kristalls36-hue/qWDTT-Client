@@ -65,6 +65,7 @@ fun ArdttSearchBar(
     placeholder: String = "Поиск",
     /** Entry field instead of search: no magnifier, the keyboard action submits. */
     onSubmit: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
@@ -74,7 +75,7 @@ fun ArdttSearchBar(
         .fillMaxWidth()
         .height(ArdttBottomChrome.fieldHeight())
         .semantics { contentDescription = "Поиск" }
-        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+        .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null) {
             focusRequester.requestFocus()
             keyboard?.show()
         }
@@ -89,6 +90,7 @@ fun ArdttSearchBar(
             }
             val style = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold)
             BasicTextField(
+                enabled = enabled,
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
@@ -118,7 +120,7 @@ fun ArdttSearchBar(
                     }
                 },
             )
-            if (value.isNotEmpty()) {
+            if (enabled && value.isNotEmpty()) {
                 ArdttButton(
                     onClick = { onValueChange("") },
                     variant = ArdttButtonVariant.Icon,

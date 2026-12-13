@@ -55,7 +55,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text as semanticText
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -436,7 +438,10 @@ fun ConnectButton(
                     else Modifier,
                 )
                 .clickable(interactionSource = interaction, indication = null, onClick = tap)
-                .semantics { contentDescription = if (paused) "Пауза. Отключиться" else label },
+                .clearAndSetSemantics {
+                    semanticText = AnnotatedString(label)
+                    contentDescription = if (paused) "Пауза. Отключиться" else label
+                },
             contentAlignment = Alignment.Center,
         ) {
             val glow = k > 0.5f && on

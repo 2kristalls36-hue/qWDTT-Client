@@ -95,8 +95,8 @@ internal data class AppItem(val packageName: String, val name: String, val syste
  * take (a Huawei phone with many apps). The icons read for its rows are kept too.
  */
 internal object InstalledApps {
-    private val state = kotlinx.coroutines.flow.MutableStateFlow<List<AppItem>?>(null)
-    val list: kotlinx.coroutines.flow.StateFlow<List<AppItem>?> = state
+    private val state = kotlinx.coroutines.flow.MutableStateFlow<Result<List<AppItem>>?>(null)
+    val list: kotlinx.coroutines.flow.StateFlow<Result<List<AppItem>>?> = state
     private val lock = kotlinx.coroutines.sync.Mutex()
     private var readAt = 0L
     private val icons = object : android.util.LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
@@ -107,8 +107,17 @@ internal object InstalledApps {
     suspend fun refresh(context: Context) {
         val app = context.applicationContext
         lock.withLock {
-            if (state.value != null && android.os.SystemClock.elapsedRealtime() - readAt < 5_000) return
-            state.value = withContext(Dispatchers.IO) { loadApps(app) }
+            if (state.value?.isSuccess == true && android.os.SystemClock.elapsedRealtime() - readAt < 5_000) return
+            if (state.value?.isFailure == true) state.value = null
+            state.value = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(loadApps(app))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
             readAt = android.os.SystemClock.elapsedRealtime()
         }
     }
@@ -149,7 +158,8 @@ fun AppsScreen(settingsStore: SettingsStore) {
     var query by remember { mutableStateOf("") }
 
     // Kept in memory: there at once when it was read before, read again in the background.
-    val apps by InstalledApps.list.collectAsStateWithLifecycle()
+    val result by InstalledApps.list.collectAsStateWithLifecycle()
+    val apps = result?.getOrNull()
     // Read again each time the screen comes into view (an app may have been installed).
     val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
     LaunchedEffect(shown) { if (shown) InstalledApps.refresh(context) }
@@ -162,10 +172,12 @@ fun AppsScreen(settingsStore: SettingsStore) {
     // Another mode shows another list: drop the lagging sort copy of the old one.
     LaunchedEffect(onlySelectedMode) { sortSelected = null; leaving = emptySet() }
     val order = sortSelected ?: selected
-    val visible = remember(apps, query, showSystem, order) {
+    val available = remember(apps, showSystem, order) {
+        apps.orEmpty().filter { showSystem || !it.system || it.packageName in order }
+    }
+    val visible = remember(available, query, order) {
         val q = query.trim().lowercase(Locale.getDefault())
-        (apps ?: emptyList())
-            .filter { showSystem || !it.system || it.packageName in order }
+        available
             .filter { q.isEmpty() || it.name.lowercase(Locale.getDefault()).contains(q) || it.packageName.contains(q) }
             .sortedWith(compareByDescending<AppItem> { it.packageName in order }.thenBy { it.name.lowercase(Locale.getDefault()) })
     }
@@ -226,7 +238,8 @@ fun AppsScreen(settingsStore: SettingsStore) {
               ArdttBottomAccessory(imeBottom = imePad) {
                 if (!sitesPane) {
                     ArdttSearchBar(
-                        value = query,
+                        enabled = available.isNotEmpty(),
+                        value = if (available.isEmpty()) "" else query,
                         onValueChange = { query = it },
                         keyboardVisible = keyboardVisible,
                     )
@@ -268,7 +281,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     ) { top ->
         // One band for all stubs, sweeping left to right; only while loading, so the
         // loaded list is not redrawn every frame.
-        val shift = if (apps == null && shown) {
+        val shift = if (result == null && shown) {
             val shimmerT = androidx.compose.animation.core.rememberInfiniteTransition(label = "appsLoading")
             shimmerT.animateFloat(
                 -400f, 1400f,
@@ -387,16 +400,15 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 }
             }
             when {
-                apps == null -> items(12, key = { "stub$it" }) { i ->
-                    AppRowStub(shimmer, titleWidth = listOf(0.62f, 0.48f, 0.7f, 0.55f)[i % 4], subtitleWidth = listOf(0.4f, 0.52f, 0.34f, 0.46f)[i % 4])
+                result == null -> {
+                    item { AppsMessage(null, false) }
+                    items(12, key = { "stub$it" }) { i ->
+                        AppRowStub(shimmer, titleWidth = listOf(0.62f, 0.48f, 0.7f, 0.55f)[i % 4], subtitleWidth = listOf(0.4f, 0.52f, 0.34f, 0.46f)[i % 4])
+                    }
                 }
                 visible.isEmpty() -> item(key = "empty") {
                     Box(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = tween(120)).fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (query.isNotBlank()) "Нет совпадений." else "Нет приложений.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        AppsMessage(result, available.isNotEmpty())
                     }
                 }
                 // The key carries the group, so a row that changes group is removed and
@@ -613,3 +625,17 @@ private fun loadApps(context: Context): List<AppItem> {
 
 /** Apps in a saved comma-separated list. */
 private fun countApps(raw: String): Int = raw.split(',').count { it.isNotBlank() }
+
+@Composable
+internal fun AppsMessage(result: Result<List<AppItem>>?, searchable: Boolean) {
+    Text(
+        when {
+            result == null -> "Загрузка приложений"
+            result.isFailure -> "Приложение не получило список установленных приложений."
+            searchable -> "Приложения не найдены."
+            else -> "Нет доступных приложений."
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

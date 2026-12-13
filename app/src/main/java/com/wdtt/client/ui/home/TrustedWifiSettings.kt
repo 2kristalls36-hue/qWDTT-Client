@@ -132,14 +132,16 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
         }
     }
 
-    SwitchLine("Пауза в доверенных сетях Wi‑Fi", enabled) { on ->
-        scope.launch { lite.saveTrustedWifi(on) }
-        if (on) askAccess(wantBackground = true, addAfter = false)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchLine("Пауза в доверенных сетях Wi‑Fi", enabled) { on ->
+            scope.launch { lite.saveTrustedWifi(on) }
+            if (on) askAccess(wantBackground = true, addAfter = false)
+        }
+        Hint(
+            if (enabled) "Приложение приостанавливает подключение в доверенных сетях Wi‑Fi.\nПосле выхода из сети подключение восстанавливается."
+            else "Приложение не приостанавливает подключение в сетях Wi‑Fi."
+        )
     }
-    Hint(
-        if (enabled) "Приложение приостанавливает подключение в доверенных сетях Wi‑Fi.\nПосле выхода из сети подключение восстанавливается."
-        else "Приложение не приостанавливает подключение в сетях Wi‑Fi."
-    )
     AnimatedVisibility(enabled) {
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (ssids.isEmpty()) {
@@ -182,7 +184,7 @@ internal fun accessNote(wifi: TrustedWifi.WifiState, background: Boolean): Strin
 }
 
 @Composable
-private fun TrustedNetworkRow(ssid: String, current: Boolean, onRemove: () -> Unit) {
+internal fun TrustedNetworkRow(ssid: String, current: Boolean, onRemove: () -> Unit) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     Row(
         Modifier
@@ -210,14 +212,14 @@ private fun TrustedNetworkRow(ssid: String, current: Boolean, onRemove: () -> Un
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .clickable {
                     haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
                     onRemove()
                 }
                 .semantics { contentDescription = "Удалить сеть «$ssid»" }
-                .padding(8.dp),
+                .padding(14.dp),
         )
     }
 }

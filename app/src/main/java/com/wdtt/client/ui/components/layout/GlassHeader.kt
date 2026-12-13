@@ -1,19 +1,23 @@
 package com.wdtt.client.ui.components.layout
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,44 +25,73 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.wdtt.client.ui.components.surface.ArdttFloatingShell
 import com.wdtt.client.ui.components.surface.GlassBackdrop
 import com.wdtt.client.ui.components.surface.LiquidGlass
 import com.wdtt.client.ui.components.surface.LiquidGlassPanel
 import com.wdtt.client.ui.components.surface.glassBackdropSource
-import com.wdtt.client.ui.theme.ArdttShapes
+import com.wdtt.client.ui.theme.ArdttPageTitleStyle
+import com.wdtt.client.ui.theme.ArdttWallpaperTextShadow
+import com.wdtt.client.ui.theme.backdropTitleColor
+import com.wdtt.client.ui.theme.illustratedBackdropActive
 import com.wdtt.client.ui.theme.isDarkSurface
+import kotlin.math.roundToInt
 
-/**
- * Tab page whose content scrolls under a floating header. While nothing is under it the
- * header is just the title; once content passes beneath, a plate fades in behind the
- * title: liquid glass refracting the content when glass is on, the translucent shell otherwise.
- *
- * [content] gets the top padding to start below the header; [scrolled] says whether
- * content is currently under the header.
- */
+internal fun headerAlpha(offsetPx: Int, heightPx: Int): Float =
+    if (heightPx <= 0) 1f else 1f - (offsetPx.toFloat() / heightPx).coerceIn(0f, 1f)
+
+// Item zero remains visible in the top padding even after firstVisibleItemIndex advances.
+private fun LazyListState.headerOffset(heightPx: Int): Int {
+    val first = layoutInfo.visibleItemsInfo.firstOrNull() ?: return 0
+    return if (first.index == 0) -first.offset else heightPx
+}
+
+// Compatibility for callers that only report whether the list is at the start.
 @Composable
 fun GlassHeaderPage(
     title: String,
     scrolled: Boolean,
     backdrop: GlassBackdrop?,
+    content: @Composable (top: Dp) -> Unit,
+) {
+    var distance by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0f) }
+    androidx.compose.runtime.SideEffect { if (!scrolled) distance = 0f }
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                distance = (distance - consumed.y).coerceAtLeast(0f)
+                return Offset.Zero
+            }
+        }
+    }
+    Box(Modifier.nestedScroll(connection)) {
+        GlassHeaderPage(title, null, backdrop, scrollOffset = { if (scrolled && distance == 0f) it else distance.roundToInt() }, content = content)
+    }
+}
+
+@Composable
+fun GlassHeaderPage(
+    title: String,
+    listState: LazyListState?,
+    backdrop: GlassBackdrop?,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    scrollOffset: (Int) -> Int = { listState?.headerOffset(it) ?: 0 },
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable (top: Dp) -> Unit,
 ) {
     var headerPx by remember { mutableStateOf(0) }
     val top = with(LocalDensity.current) { headerPx.toDp() }
-    val plate by animateFloatAsState(if (scrolled) 1f else 0f, tween(260), label = "plate")
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -66,62 +99,59 @@ fun GlassHeaderPage(
                 .glassBackdropSource(backdrop, fill = MaterialTheme.colorScheme.background),
         ) { content(top) }
 
-        val docked = LocalBarDocked.current
-        Box(
-            Modifier
+        Row(
+            modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                // Whole height, status bar included: the content starts below it.
                 .onSizeChanged { headerPx = it.height }
-                // With the plate up the header is a solid bar: a touch on it does not reach
-                // the rows passing beneath (its own buttons still work).
-                .then(if (scrolled) Modifier.blockTouches() else Modifier)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(
+                    start = ArdttHeaderDefaults.HorizontalPadding,
+                    end = ArdttHeaderDefaults.HorizontalPadding,
+                    top = ArdttHeaderDefaults.TopPaddingAfterStatusBar,
+                    bottom = ArdttHeaderDefaults.BottomPaddingBelowTitle,
+                )
+                .heightIn(min = ArdttHeaderDefaults.TitleRowHeight),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Docked chrome: the plate is a flat bar across the top edge, status bar included.
-            if (docked && plate > 0.01f) DockedHeaderPlate(backdrop, plate)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                if (!docked && plate > 0.01f) HeaderPlate(backdrop, plate)
-                ArdttPageHeader(title = title, actions = actions)
-            }
+            // Only actions participate in hit testing. The list receives gestures over the title.
+            Text(
+                title,
+                modifier = Modifier.weight(1f).graphicsLayer {
+                    alpha = headerAlpha(scrollOffset(headerPx), headerPx)
+                },
+                style = ArdttPageTitleStyle.copy(
+                    shadow = if (illustratedBackdropActive()) ArdttWallpaperTextShadow else null,
+                ),
+                color = backdropTitleColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (actions != null) HeaderAction(backdrop, actions)
         }
         overlay()
     }
 }
 
 @Composable
-private fun BoxScope.HeaderPlate(backdrop: GlassBackdrop?, alpha: Float) {
-    val colors = MaterialTheme.colorScheme
-    val dark = isDarkSurface()
-    // Slides down a little as it appears.
-    val m = Modifier
-        .matchParentSize()
-        .graphicsLayer {
-            this.alpha = alpha
-            translationY = (1f - alpha) * -8.dp.toPx()
+private fun HeaderAction(backdrop: GlassBackdrop?, actions: @Composable RowScope.() -> Unit) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(Modifier.clip(CircleShape)) {
+        if (!LocalBarDocked.current && backdrop != null && LiquidGlass.supported) {
+            val dark = isDarkSurface()
+            LiquidGlassPanel(
+                backdrop = backdrop,
+                cornerRadius = 24.dp,
+                tint = surface.copy(alpha = backdrop.veil(dark)),
+                dark = dark,
+                blur = backdrop.frost(),
+                modifier = Modifier.matchParentSize(),
+            ) {}
+        } else {
+            Box(Modifier.matchParentSize().background(surface))
         }
-    if (backdrop != null && LiquidGlass.supported) {
-        LiquidGlassPanel(
-            backdrop = backdrop,
-            cornerRadius = 24.dp,
-            // Thicker veil than the tab bar: the title sits right over scrolling text.
-            tint = colors.surface.copy(alpha = (backdrop.veil(dark) + 0.25f).coerceAtMost(0.92f)),
-            dark = dark,
-            blur = backdrop.frost(),
-            modifier = m,
-        ) {}
-    } else {
-        // Without glass the plate is nearly opaque: the translucent shell let the list
-        // text show through the title.
-        Box(
-            m.clip(fitShape(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 10.dp))
-                .background(colors.surface.copy(alpha = 0.96f))
-                .border(ArdttFloatingShell.shellBorder(), fitShape(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 10.dp)),
-        )
+        Row(content = actions)
     }
 }
 

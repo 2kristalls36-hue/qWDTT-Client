@@ -1,5 +1,9 @@
 package com.wdtt.client.ui
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.test.performScrollToIndex
+import com.wdtt.client.ui.components.layout.headerAlpha
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -132,37 +136,49 @@ class PressHoldTest {
     }
 }
 
-/** With the plate up, a touch on the header does not reach the rows passing beneath it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
-class HeaderBlocksTouchesTest {
+class HeaderScrollTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun thePlateTakesTheTouch() {
-        var scrolled by mutableStateOf(true)
+    @Test fun titleFadesWithOverlap() {
+        assertEquals(1f, headerAlpha(0, 100), 0.001f)
+        assertEquals(0.5f, headerAlpha(50, 100), 0.001f)
+        assertEquals(0f, headerAlpha(100, 100), 0.001f)
+        assertEquals(0f, headerAlpha(200, 100), 0.001f)
+    }
+
+    @Test fun scrolledListAndExportReceiveTouches() {
         var taps = 0
+        var exports = 0
         compose.setContent {
-            GlassHeaderPage(title = "Настройки", scrolled = scrolled, backdrop = null) {
-                // A row right under the header, as a scrolled list has there.
-                Box(Modifier.fillMaxWidth().height(400.dp).testTag("under").clickable { taps++ })
+            val state = rememberLazyListState()
+            GlassHeaderPage(
+                title = "Обход",
+                listState = state,
+                backdrop = null,
+                actions = {
+                    Box(Modifier.size(48.dp).testTag("export").clickable { exports++ })
+                },
+            ) { top ->
+                LazyColumn(
+                    state = state,
+                    modifier = Modifier.testTag("list"),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = top),
+                ) {
+                    items(30) {
+                        Box(Modifier.fillMaxWidth().height(250.dp).clickable { taps++ })
+                    }
+                }
             }
         }
-        compose.waitForIdle()
-        // A tap on the title area, over the row.
+        compose.onNodeWithTag("list").performScrollToIndex(5)
         compose.onRoot().performTouchInput { click(Offset(width / 2f, 30.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals("the row under the header plate was pressed", 0, taps)
-        // Below the header the row works.
-        compose.onRoot().performTouchInput { click(Offset(width / 2f, 300.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals(1, taps)
-        // Nothing scrolled under the header: nothing blocks (there is nothing beneath anyway).
-        scrolled = false
-        Snapshot.sendApplyNotifications()
-        compose.waitForIdle()
-        compose.onRoot().performTouchInput { click(Offset(width / 2f, 30.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals(2, taps)
+        compose.onNodeWithTag("export").assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, taps)
+            assertEquals(1, exports)
+        }
     }
 }
 
@@ -216,13 +232,19 @@ class BottomAccessoryLineTest {
 class WhitelistNoticeTest {
     @get:Rule val compose = androidx.compose.ui.test.junit4.createAndroidComposeRule<com.wdtt.client.MainActivity>()
 
-    @org.junit.After fun clean() {
+    @org.junit.Before
+    @org.junit.After
+    fun resetNetworkAndTunnel() {
         com.wdtt.client.lite.Whitelists.forget()
         com.wdtt.client.lite.DefaultNetwork.override = null
         com.wdtt.client.TunnelManager.running.value = false
         com.wdtt.client.TunnelManager.connectedSinceMs.value = 0L
         com.wdtt.client.TunnelManager.isConnecting.value = false
         com.wdtt.client.TunnelManager.trustedPause.value = null
+        com.wdtt.client.TunnelManager.isReconnecting.value = false
+        // A stop notice or failed stage takes precedence over the idle status.
+        com.wdtt.client.TunnelManager.stopNotice.value = null
+        com.wdtt.client.TunnelManager.connectionPipeline.value = com.wdtt.client.ConnectionPipelineState()
     }
 
     @Test fun clearSheet() = checkSheet(true, "Белые списки не обнаружены", "Оператор")

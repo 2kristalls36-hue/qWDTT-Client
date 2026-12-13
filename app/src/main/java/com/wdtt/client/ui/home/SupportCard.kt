@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -164,6 +165,7 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
         // The name and the text on the left, the cup on the right, halfway between the
         // top edge of the card and the button (16 dp above the row, 12 dp below it).
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CoffeeCup(c, Modifier.testTag("coffeeCup").offset(y = (-2).dp).size(width = 60.dp, height = 66.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionLabel(SupportText.TITLE, c.label)
                 // Balanced lines: both sentences break into lines of about one length.
@@ -179,7 +181,6 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
                     color = c.body,
                 )
             }
-            CoffeeCup(c, Modifier.offset(y = (-2).dp).size(width = 60.dp, height = 66.dp))
         }
         ArdttButton(
             text = SupportText.ACTION,

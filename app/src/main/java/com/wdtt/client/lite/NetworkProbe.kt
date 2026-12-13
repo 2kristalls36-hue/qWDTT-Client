@@ -180,7 +180,7 @@ object Whitelists {
         else -> Badge.Unknown
     }
 
-    data class Notice(val badge: Badge, val at: Long, val overWifi: Boolean)
+    data class Notice(val badge: Badge, val at: Long, val overWifi: Boolean, val visibleCheck: Job? = null)
     internal val notice = MutableStateFlow<Notice?>(null)
     private data class Attempt(val operator: String, val verdict: Verdict?, val at: Long, val wifi: Boolean)
     @Volatile private var attempt: Attempt? = null
@@ -292,23 +292,6 @@ object Whitelists {
      * A confirmed finding changes the start of the whitelists: set when they are first found
      * (and kept while they go on), cleared by a confirmed «none». «No internet» is not passed.
      */
-    /**
-     * A finding of the background watch, already confirmed by it: kept for the operator like a
-     * finding of the screen (time of the check, start of the whitelists), but without telling
-     * the watch it was seen, so its notification still goes.
-     */
-    internal fun noteBackground(context: Context, v: Verdict) {
-        if (v == Verdict.NoInternet) return
-        markSince(context, v == Verdict.Detected)
-        val op = operator(context).ifBlank { return }
-        runCatching {
-            prefs(context).edit()
-                .putBoolean("$op.detected", v == Verdict.Detected)
-                .putLong("$op.at", System.currentTimeMillis())
-                .apply()
-        }
-    }
-
     internal fun markSince(context: Context, detected: Boolean) {
         runCatching {
             val op = operator(context).ifBlank { return }
@@ -358,15 +341,15 @@ object Whitelists {
      * operator is shown meanwhile. A check of the same network already running is not
      * started again.
      */
-    fun request(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value) {
+    fun request(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value): Job? {
         synchronized(this) {
             updateNotice(context, info)
             // Tests set the finding with pretend(); a real check would overwrite it.
-            if (simulated) return
+            if (simulated) return null
             if (info.network == null) {
                 state.value = false
                 seen = null
-                return
+                return null
             }
             if (seen != info.network) {
                 seen = info.network
@@ -376,9 +359,10 @@ object Whitelists {
                     foundOverWifi = !info.cellular
                 }
             }
-            if (running?.isActive == true && runningFor == info) return
+            if (running?.isActive == true && runningFor == info) return running
             runningFor = info
             running = scope.launch { check(context.applicationContext, info) }
+            return running
         }
     }
 
@@ -521,8 +505,6 @@ object Whitelists {
     /** Keeps the finding for the operator: shown at once the next time. */
     private fun remember(context: Context, v: Verdict) {
         if (v == Verdict.NoInternet) return
-        // What the screen found is known to the user: the watch tells nothing about it.
-        WhitelistWatch.seen(context.applicationContext, v == Verdict.Detected)
         // Before the time of the finding is written: the old one decides whether the start stands.
         markSince(context, v == Verdict.Detected)
         val op = operator(context).ifBlank { return }
@@ -678,16 +660,19 @@ fun rememberWhitelists(active: Boolean): Whitelists.Notice? {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val resumed by lifecycle.currentStateFlow.collectAsState()
     val checking = active && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val visibleCheck = androidx.compose.runtime.remember(checking, network) {
+        androidx.compose.runtime.mutableStateOf<Job?>(null)
+    }
     LaunchedEffect(checking, network) {
         if (!checking) return@LaunchedEffect
         // Repeated while the screen stays in view; the check itself skips a recent one.
-        while (true) {
-            Whitelists.request(context, network)
-            if (network.network == null) break
+        visibleCheck.value = Whitelists.request(context, network)
+        while (network.network != null) {
             delay(if (network.cellular) Whitelists.KEEP_MS else Whitelists.KEEP_WIFI_MS)
+            Whitelists.request(context, network)
         }
     }
-    return notice.takeIf { active }
+    return notice.takeIf { active }?.copy(visibleCheck = visibleCheck.value)
 }
 
 @Composable

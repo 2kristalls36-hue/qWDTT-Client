@@ -100,7 +100,7 @@ private fun GlassSwitch(
         spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "switchLift",
     )
-    val onTrack = if (dark) Color(0xFF4ADE80) else Color(0xFF34C759)
+    val onTrack = liteSwitchOnColor()
     val offTrack = colors.outline.copy(alpha = if (dark) 0.45f else 0.30f)
     val surface = colors.surface
     val current by rememberUpdatedState(checked)
@@ -218,3 +218,6 @@ private fun GlassSwitch(
         }
     }
 }
+
+@Composable
+internal fun liteSwitchOnColor() = if (isDarkSurface()) Color(0xFF4ADE80) else Color(0xFF34C759)

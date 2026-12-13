@@ -127,7 +127,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     val screenGlass = com.wdtt.client.ui.components.surface.rememberScreenGlass()
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Профили",
-        scrolled = profiles.isNotEmpty() && listState.canScrollBackward,
+        listState = listState.takeIf { profiles.isNotEmpty() },
         backdrop = screenGlass,
         overlay = {
             // Where «Обход» has its search field: the bottom edge stays put between tabs.
@@ -318,8 +318,7 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
     val context = LocalContext.current
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
-    val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
-    val view = SubscriptionText.view(sub, warnDays)
+    val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
     val scheme = MaterialTheme.colorScheme
     val toneColor = when (view.tone) {
         SubscriptionTone.Warn -> ToneColors.Warn

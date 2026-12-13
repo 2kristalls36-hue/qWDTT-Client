@@ -61,9 +61,5 @@ class SubscriptionTextTest {
         assertEquals("Подписка бессрочная.", SubscriptionText.view(info(0), 3, now, zone).hint)
     }
 
-    @Test fun warnSentence() {
-        assertEquals("Приложение предупредит об окончании подписки за 3 дня.", SubscriptionText.warnSentence(true, 3))
-        assertEquals("Приложение предупредит об окончании подписки за 1 день.", SubscriptionText.warnSentence(true, 1))
-        assertEquals("Приложение не будет предупреждать об окончании подписки.", SubscriptionText.warnSentence(false, 3))
-    }
+
 }

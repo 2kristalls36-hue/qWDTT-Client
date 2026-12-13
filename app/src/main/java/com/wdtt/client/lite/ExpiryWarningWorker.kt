@@ -49,14 +49,12 @@ class ExpiryWarningWorker(context: Context, params: WorkerParameters) : Coroutin
         val ctx = applicationContext
         val lite = LiteSettings(ctx)
         val profiles = ProfilesStore(ctx).profiles.first()
-        val enabled = lite.warnEnabled.first()
-        val warnDays = lite.warnDays.first()
+        val warnDays = LiteSettings.WARN_DAYS
         val zone = ZoneId.systemDefault()
         for (profile in profiles) {
             ProfileStatusClient.fetch(ctx, profile.peer, profile.password)?.let {
                 lite.saveSubscription(profile.id, it)
             }
-            if (!enabled) continue
             val info = lite.subscription(profile.id).first() ?: continue
             if (info.expiresAt <= 0L || info.expiresAt * 1000 <= System.currentTimeMillis()) continue
             val left = SubscriptionText.daysLeft(info.expiresAt, LocalDate.now(zone), zone)

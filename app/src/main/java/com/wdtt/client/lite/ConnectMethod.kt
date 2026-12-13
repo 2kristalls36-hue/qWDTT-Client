@@ -14,7 +14,7 @@ package com.wdtt.client.lite
 enum class ConnectMethod(internal val key: String, val title: String) {
     Teams("teams", "VK Teams"),
     Account("account", "Аккаунт VK"),
-    CallLink("call_link", "Ссылка на звонок");
+    CallLink("call_link", "Ссылка");
 
     companion object {
         val Default = Teams

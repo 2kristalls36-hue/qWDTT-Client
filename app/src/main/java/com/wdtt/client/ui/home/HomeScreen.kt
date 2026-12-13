@@ -54,7 +54,10 @@ import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -147,13 +150,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val level = levelLoaded ?: PowerLevel.Default
     // Slider thumb position, shared by the power card and the connect button.
     val powerPos = remember(levelLoaded != null) { androidx.compose.animation.core.Animatable(level.ordinal / 2f) }
-    val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
     val profileId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
     val profiles by profilesStore.profiles.collectAsStateWithLifecycle(emptyList())
     val profile = profiles.firstOrNull { it.id == profileId }
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
     val sub by subFlow.collectAsState(null)
-    val subView = SubscriptionText.view(sub, warnDays)
+    val subView = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
     // Not connected and in view: the server's ping measured directly. Whitelists of the
     // mobile network are looked for both before connecting and while connected.
     val screenShown = com.wdtt.client.ui.motion.LocalScreenShown.current
@@ -653,14 +655,60 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
                 .border(1.dp, tone.copy(alpha = 0.45f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                tint = tone, modifier = Modifier.size(36.dp),
-            )
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            LaunchedEffect(notice.visibleCheck) {
+                phase.floatValue = 0f
+                val check = notice.visibleCheck ?: return@LaunchedEffect
+                val power = context.getSystemService(android.os.PowerManager::class.java)
+                var completed = 0
+                do {
+                    if (power?.isPowerSaveMode == true || android.provider.Settings.Global.getFloat(
+                            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+                        ) <= 0f
+                    ) break
+                    val start = androidx.compose.runtime.withFrameMillis { it }
+                    do {
+                        val elapsed = androidx.compose.runtime.withFrameMillis { it } - start
+                        phase.floatValue = (elapsed / 900f).coerceAtMost(1f)
+                    } while (phase.floatValue < 1f)
+                    completed++
+                } while (continueWhitelistWave(completed, check.isActive))
+                phase.floatValue = 0f
+            }
+            Canvas(Modifier.size(36.dp)) {
+                val unit = size.minDimension / 24f
+                fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
+                val hub = point(12f, 10f)
+                drawCircle(tone, 2f * unit, hub)
+                for (x in listOf(8f, 16f)) {
+                    drawLine(tone, hub, point(x, 22f), 2f * unit, StrokeCap.Round)
+                }
+                drawLine(tone, point(10f, 18f), point(14f, 18f), 2f * unit, StrokeCap.Round)
+                fun arcs(radius: Float, peak: Float) {
+                    val pulse = (1f - kotlin.math.abs(phase.floatValue - peak) / 0.33f).coerceAtLeast(0f)
+                    val r = radius * unit
+                    val stroke = Stroke((2f + 1.5f * pulse * pulse * (3f - 2f * pulse)) * unit, cap = StrokeCap.Round)
+                    for (angle in listOf(-45f, 135f)) {
+                        drawArc(tone, angle, 90f, false, hub - Offset(r, r), Size(2 * r, 2 * r), style = stroke)
+                    }
+                }
+                arcs(5f, 0.33f)
+                arcs(9f, 0.67f)
+            }
         }
     }
     if (open) WhitelistsSheet(notice, tone, onDismiss = { open = false })
 }
+
+/**
+ * At least two waves; more while the check lasts, but no more than [MAX_WAVES]: a check answers
+ * within 3.5 s, and a stuck one must not keep the screen redrawing.
+ */
+internal fun continueWhitelistWave(completed: Int, checking: Boolean): Boolean =
+    completed < 2 || (checking && completed < MAX_WAVES)
+
+internal const val MAX_WAVES = 5
 
 /** As in the notification: one way of writing traffic. */
 private fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.formatMb(mb)

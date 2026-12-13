@@ -114,7 +114,7 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
                         "Свободных мест для устройств нет.\nОсвободите место переносом профиля с другого устройства.",
                     )
                 }
-                val sub = SubscriptionText.view(info, LiteSettings.DEFAULT_WARN_DAYS)
+                val sub = SubscriptionText.view(info, LiteSettings.WARN_DAYS)
                 CheckLine(
                     when (sub.tone) {
                         com.wdtt.client.lite.SubscriptionTone.Warn -> ToneColors.Warn

@@ -126,8 +126,6 @@ object TunnelManager {
     private val recoveryCounter = ReconnectPolicy.Counter()
     /** The network is gone and the engine is stopped until it returns (pause() .. next start). */
     @Volatile private var waitingNetwork = false
-    /** Last time the connection came up (workers seen) for the scheduled reconnect; 0 — not yet. */
-    @Volatile private var scheduleBaseMs = 0L
     private val maxRestartBackoffSec = 30
 
     private var activeProfileId = ""
@@ -380,7 +378,6 @@ object TunnelManager {
             zombieRestarts = 0
             resetEngineRecovery()
             recoveryCounter.reset()
-            scheduleBaseMs = 0L
             metrics.start()
             lastSummaryAtMs = System.currentTimeMillis()
             diagnostics.value = DiagnosticsState(requested = pendingManualDiag)
@@ -1002,18 +999,17 @@ object TunnelManager {
      * An automatic recovery is needed ([reason]). True — it is made (counted and logged);
      * false — the limit is reached and the connection has been stopped.
      */
-    private suspend fun takeRecoveryAttempt(context: Context, reason: String): Boolean {
-        val limit = runCatching { com.wdtt.client.lite.LiteSettings(context).reconnectLimit.first() }
-            .getOrDefault(com.wdtt.client.lite.LiteSettings.DEFAULT_RECONNECT_LIMIT)
+    internal fun takeRecoveryAttempt(context: Context, reason: String): Boolean {
         val counts = ReconnectPolicy.counts(waitingNetwork, trustedPause.value != null, vkWait.value)
-        val step = recoveryCounter.attempt(limit, counts)
+        val step = recoveryCounter.attempt(counts)
         if (step.stop) {
-            stopNotice.value = ReconnectPolicy.stopNotice(ReconnectPolicy.normalizedLimit(limit))
+            stopNotice.value = ReconnectPolicy.STOP_NOTICE
+            runCatching { com.wdtt.client.lite.RecoveryNotice.show(context) }
             com.wdtt.client.lite.RawLog.add(ReconnectPolicy.LIMIT_LINE)
             stopLikeUser(context)
             return false
         }
-        if (counts) com.wdtt.client.lite.RawLog.add(ReconnectPolicy.attemptLine(step.attempt, limit, reason))
+        if (counts) com.wdtt.client.lite.RawLog.add(ReconnectPolicy.attemptLine(step.attempt, reason))
         return true
     }
 
@@ -1855,9 +1851,6 @@ object TunnelManager {
             var zeroWorkersSince = 0L
             // Since when the streams are alive without a break (0 — not alive now).
             var aliveSince = 0L
-            var baseSet = false
-            var lastBusyAtMs = System.currentTimeMillis()
-            val lite = com.wdtt.client.lite.LiteSettings(context)
             delay(10_000) // Даём 10 сек на старт
             while (isActive && running.value) {
                 val proc = process
@@ -1923,11 +1916,6 @@ object TunnelManager {
                     // A recovery counts as a success once the streams have lived a minute.
                     if (aliveSince == 0L) aliveSince = System.currentTimeMillis()
                     if (ReconnectPolicy.recovered(System.currentTimeMillis() - aliveSince)) recoveryCounter.reset()
-                    if (!baseSet) {
-                        baseSet = true
-                        scheduleBaseMs = System.currentTimeMillis()
-                    }
-
                     val now = System.currentTimeMillis()
                     if (
                         processStartedAtMs > 0L &&
@@ -1946,23 +1934,6 @@ object TunnelManager {
                         return@launch
                     }
 
-                    // Переподключение по расписанию: мягкое, VPN остаётся, ждёт тихого момента.
-                    if (downActive.value || upActive.value) lastBusyAtMs = now
-                    val connected = running.value && !isReconnecting.value && !isConnecting.value &&
-                        trustedPause.value == null && !waitingNetwork && !vkWait.value && scheduleBaseMs > 0L
-                    if (connected) {
-                        val enabled = runCatching { lite.scheduledReconnect.first() }.getOrDefault(false)
-                        if (enabled) {
-                            val hours = runCatching { lite.scheduledReconnectHours.first() }
-                                .getOrDefault(com.wdtt.client.lite.LiteSettings.DEFAULT_RECONNECT_HOURS)
-                            val action = ReconnectPolicy.schedule(true, hours, now - scheduleBaseMs, now - lastBusyAtMs)
-                            if (action == ReconnectPolicy.Schedule.Reconnect) {
-                                com.wdtt.client.lite.RawLog.add(ReconnectPolicy.scheduleLine(hours))
-                                restartTransport("по расписанию", force = true)
-                                return@launch
-                            }
-                        }
-                    }
                 }
 
                 // Раз в час — итог сессии в журнал: долгую сессию видно и без отключения.

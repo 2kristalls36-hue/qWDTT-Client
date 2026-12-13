@@ -51,11 +51,15 @@ class NavLegibilityScreenshots {
         settle(10)
         compose.tab("Настройки").performClick()
         settle(12)
-        repeat(6) { i ->
+        // Each step brings the next item of the list to the top, to the last one.
+        val items = compose.shownList().fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.CollectionInfo].rowCount
+        repeat(items) { i ->
             captureScreenRoboImage("build/outputs/roborazzi/navlegible/$dir/$i.png")
-            // Each step brings the next item of the list to the top.
-            compose.shownList().performScrollToIndex(i + 1)
-            settle(6)
+            if (i + 1 < items) {
+                compose.shownList().performScrollToIndex(i + 1)
+                settle(6)
+            }
         }
     }
 

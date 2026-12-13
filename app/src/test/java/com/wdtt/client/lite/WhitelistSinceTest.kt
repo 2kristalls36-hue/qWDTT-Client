@@ -69,28 +69,4 @@ class WhitelistSinceTest {
         Whitelists.markSince(context, true)
         assertTrue(since() > old + 29 * hour)
     }
-
-    @Test fun watchSetsAndClearsLikeTheScreen() {
-        WhitelistWatch.confirm(context, true)
-        val first = since()
-        assertTrue(first > 0L)
-        WhitelistWatch.confirm(context, true)
-        assertEquals(first, since())
-        WhitelistWatch.confirm(context, false)
-        assertEquals(0L, since())
-    }
-
-    @Test fun aBackgroundFindingIsKeptButNotCountedAsSeen() {
-        val p = context.getSharedPreferences(Whitelists.PREFS, Context.MODE_PRIVATE)
-        Whitelists.noteBackground(context, Whitelists.Verdict.Detected)
-        assertTrue(since() > 0L)
-        assertTrue(p.getLong("25001.at", 0L) > 0L)
-        assertTrue(p.getBoolean("25001.detected", false))
-        // The watch still has to tell: nothing was seen in the app.
-        assertEquals(false, WhitelistWatch.state(context).notifiedState)
-        Whitelists.noteBackground(context, Whitelists.Verdict.NoInternet)
-        assertTrue(since() > 0L)
-        Whitelists.noteBackground(context, Whitelists.Verdict.None)
-        assertEquals(0L, since())
-    }
 }

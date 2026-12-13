@@ -1,5 +1,6 @@
 package com.wdtt.client.ui
 
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -62,6 +63,22 @@ class SimpleModeSettingsTest {
         compose.onNodeWithText(SimpleModeText.TITLE).assertExists()
         compose.onNodeWithText("Прозрачность").assertExists()
         compose.onNodeWithText(SimpleModeText.GLASS).assertExists()
+    }
+
+    @Test fun interfaceOrder() {
+        show(simple = false)
+        scrollTo("Тема")
+        val positions = listOf("Тема", SimpleModeText.TITLE, "Прозрачность", "Вибрация").map {
+            compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        }
+        org.junit.Assert.assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test fun cupIsLeftOfText() {
+        compose.setContent { ArdttTheme("dark") { com.wdtt.client.ui.home.SupportCard() } }
+        val cup = compose.onNodeWithTag("coffeeCup", useUnmergedTree = true).fetchSemanticsNode()
+        val body = compose.onNodeWithText(com.wdtt.client.ui.home.SupportText.BODY).fetchSemanticsNode()
+        org.junit.Assert.assertTrue(cup.boundsInRoot.right < body.boundsInRoot.left)
     }
 
     @Test fun simpleModeHidesTransparency() {

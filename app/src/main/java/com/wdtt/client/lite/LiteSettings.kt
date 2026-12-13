@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.liteStore: DataStore<Preferences> by preferencesDataStore("lite")
+internal val Context.liteStore: DataStore<Preferences> by preferencesDataStore("lite")
 
 /** Subscription facts for one profile, as last reported by the server. */
 data class SubscriptionInfo(
@@ -24,18 +24,13 @@ data class SubscriptionInfo(
     val checkedAt: Long,
 )
 
-/** Settings that exist only in qWDTT Client: power level, expiry warnings, cached subscription data. */
+/** Settings that exist only in qWDTT Client: power level, cached subscription data. */
 class LiteSettings(context: Context) {
     private val store = context.applicationContext.liteStore
     private val appContext = context.applicationContext
 
     companion object {
         private val POWER = intPreferencesKey("power_level")
-        private val WARN_ENABLED = booleanPreferencesKey("expiry_warn_enabled")
-        private val WARN_DAYS = intPreferencesKey("expiry_warn_days")
-        private val RECONNECT_LIMIT = intPreferencesKey("reconnect_limit")
-        private val SCHEDULED_RECONNECT = booleanPreferencesKey("scheduled_reconnect")
-        private val SCHEDULED_RECONNECT_HOURS = intPreferencesKey("scheduled_reconnect_hours")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
@@ -51,7 +46,6 @@ class LiteSettings(context: Context) {
         private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
         private val WHATS_NEW_SEEN = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
         private val UPDATE_NOTICES = booleanPreferencesKey("update_notices")
-        private val WHITELIST_WATCH = booleanPreferencesKey("whitelist_watch")
         private val RECREATE_CALL_LINK = booleanPreferencesKey("recreate_call_link")
         /** Until 1.4: «Подключение по ссылке на звонок» on or off (read for the method below). */
         private val CALL_LINK_MODE = booleanPreferencesKey("call_link_mode")
@@ -94,12 +88,7 @@ class LiteSettings(context: Context) {
         const val DEFAULT_GLASS_TRANSPARENCY = 0.90f
         // Test builds already used glass_transparency_settled for the move to 70%.
         private val TRANSPARENCY_SETTLED = booleanPreferencesKey("glass_transparency_settled_90")
-        const val DEFAULT_WARN_DAYS = 3
-        val WARN_DAY_CHOICES = listOf(1, 3, 7)
-        const val DEFAULT_RECONNECT_LIMIT = 10
-        val RECONNECT_LIMIT_CHOICES = listOf(3, 5, 10, 0)
-        const val DEFAULT_RECONNECT_HOURS = 6
-        val RECONNECT_HOUR_CHOICES = listOf(1, 3, 6, 12)
+        const val WARN_DAYS = 3
 
         private fun expiresKey(id: String) = longPreferencesKey("sub_expires_$id")
         private fun maxDevKey(id: String) = intPreferencesKey("sub_max_dev_$id")
@@ -112,18 +101,28 @@ class LiteSettings(context: Context) {
     val powerLevel: Flow<PowerLevel> = store.data.map { PowerLevel.fromIndex(it[POWER] ?: PowerLevel.Default.ordinal) }
     suspend fun savePowerLevel(level: PowerLevel) = store.edit { it[POWER] = level.ordinal }
 
-    val warnEnabled: Flow<Boolean> = store.data.map { it[WARN_ENABLED] ?: true }
-    val warnDays: Flow<Int> = store.data.map { it[WARN_DAYS] ?: DEFAULT_WARN_DAYS }
-    suspend fun saveWarnEnabled(enabled: Boolean) = store.edit { it[WARN_ENABLED] = enabled }
-    suspend fun saveWarnDays(days: Int) = store.edit { it[WARN_DAYS] = days }
+    internal suspend fun migrateSettings() {
+        val done = booleanPreferencesKey("simplified_settings_migrated")
+        if (store.data.first()[done] == true) return
 
-    /** Failed recoveries in a row after which the connection stops; 0 — no limit. */
-    val reconnectLimit: Flow<Int> = store.data.map { it[RECONNECT_LIMIT] ?: DEFAULT_RECONNECT_LIMIT }
-    suspend fun saveReconnectLimit(limit: Int) = store.edit { it[RECONNECT_LIMIT] = limit }
-    val scheduledReconnect: Flow<Boolean> = store.data.map { it[SCHEDULED_RECONNECT] ?: false }
-    suspend fun saveScheduledReconnect(enabled: Boolean) = store.edit { it[SCHEDULED_RECONNECT] = enabled }
-    val scheduledReconnectHours: Flow<Int> = store.data.map { it[SCHEDULED_RECONNECT_HOURS] ?: DEFAULT_RECONNECT_HOURS }
-    suspend fun saveScheduledReconnectHours(hours: Int) = store.edit { it[SCHEDULED_RECONNECT_HOURS] = hours }
+        androidx.work.WorkManager.getInstance(appContext).cancelUniqueWork("whitelist-watch").result.get()
+        appContext.getSystemService(android.app.NotificationManager::class.java)
+            .deleteNotificationChannel("whitelists")
+        val prefs = appContext.getSharedPreferences(Whitelists.PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("watch.") }.forEach { editor.remove(it) }
+        editor.commit()
+
+        store.edit { values ->
+            for (key in listOf("warn_enabled", "expiry_warn_enabled", "scheduled_reconnect", "whitelist_watch")) {
+                values.remove(booleanPreferencesKey(key))
+            }
+            for (key in listOf("warn_days", "expiry_warn_days", "scheduled_reconnect_hours", "reconnect_limit")) {
+                values.remove(intPreferencesKey(key))
+            }
+            values[done] = true
+        }
+    }
 
     /** «Упрощённый режим»: no glass (the liquid glass tab bar, Android 13+, is the default). */
     val simpleMode: Flow<Boolean> = store.data.map { it[SIMPLE_MODE] ?: false }
@@ -192,9 +191,6 @@ class LiteSettings(context: Context) {
     suspend fun updateToldFor(): String? = store.data.first()[UPDATE_TOLD_FOR]
     suspend fun saveUpdateToldFor(version: String) = store.edit { it[UPDATE_TOLD_FOR] = version }
 
-    /** A notification when whitelists appear or go away on the mobile network (WhitelistWatch); off by default. */
-    val whitelistWatch: Flow<Boolean> = store.data.map { it[WHITELIST_WATCH] ?: false }
-    suspend fun saveWhitelistWatch(enabled: Boolean) = store.edit { it[WHITELIST_WATCH] = enabled }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

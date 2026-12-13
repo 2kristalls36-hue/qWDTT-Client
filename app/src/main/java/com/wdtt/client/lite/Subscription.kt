@@ -56,10 +56,6 @@ object SubscriptionText {
         ).joinToString(" ")
     }
 
-    fun warnSentence(enabled: Boolean, days: Int): String =
-        if (enabled) "Приложение предупредит об окончании подписки за ${days(days.toLong())}."
-        else "Приложение не будет предупреждать об окончании подписки."
-
     /** Whole calendar days from [today] to the expiry date (0 — expires today). */
     fun daysLeft(expiresAt: Long, today: LocalDate, zone: ZoneId): Long {
         val end = Instant.ofEpochSecond(expiresAt).atZone(zone).toLocalDate()

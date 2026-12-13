@@ -54,7 +54,7 @@ class FadeTopTest {
             // White page under it: red shows as how much green is gone.
             return (r - g) / 255f
         }
-        // Left of the header plate (it starts 10 dp in): no fade at the top or at the bottom.
+        // At the left edge: no fade at the top or at the bottom.
         for (y in listOf(0.5f, 7f, 16f, 500f, 740f, 759f)) {
             val red = redness(2f, y)
             assertTrue("y=$y red=$red", red > 0.97f)

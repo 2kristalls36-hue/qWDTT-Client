@@ -31,8 +31,6 @@ import com.wdtt.client.ui.theme.liteCard
 import kotlin.math.roundToInt
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.ArdttPageHeader
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -50,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.lite.LiteSettings
-import com.wdtt.client.lite.SubscriptionText
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
@@ -68,7 +65,19 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.wdtt.client.ui.components.control.liteSwitchOnColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,11 +91,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * Settings tab: theme, expiry warnings
- * (they apply to every profile), connecting on boot, the connection's notification, the
- * connection log and the version.
- */
 @Composable
 fun SettingsScreen() {
     var logsOpen by remember { mutableStateOf(false) }
@@ -96,8 +100,6 @@ fun SettingsScreen() {
     val lite = remember { LiteSettings(context) }
     val settings = remember { SettingsStore(context) }
     val theme by settings.themeMode.collectAsStateWithLifecycle("system")
-    val warnEnabled by lite.warnEnabled.collectAsStateWithLifecycle(true)
-    val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
     val onBoot by lite.connectOnBoot.collectAsStateWithLifecycle(false)
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -113,7 +115,7 @@ fun SettingsScreen() {
     com.wdtt.client.ui.motion.FrameMeter(listState, "Настройки")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Настройки",
-        scrolled = listState.canScrollBackward,
+        listState = listState,
         backdrop = com.wdtt.client.ui.components.surface.rememberScreenGlass(),
     ) { top ->
         androidx.compose.foundation.lazy.LazyColumn(
@@ -323,27 +325,8 @@ fun SettingsScreen() {
                         )
                     }
                     TunnelNotificationSetting(lite)
-                    WhitelistWatchSetting(lite)
                     BackgroundWorkSetting()
-                    ReconnectLimitSetting(lite)
-                    ScheduledReconnectSetting(lite)
                     TrustedWifiSettings(lite)
-                }
-                }
-            }
-            item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
-                Section("Подписка") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SwitchLine("Предупреждать об окончании", warnEnabled) { scope.launch { lite.saveWarnEnabled(it) } }
-                        Hint(SubscriptionText.warnSentence(warnEnabled, warnDays))
-                        SettingsChoices(
-                            choices = LiteSettings.WARN_DAY_CHOICES.map { ArdttChoice(it, SubscriptionText.days(it.toLong())) },
-                            selected = warnDays,
-                            enabled = warnEnabled,
-                            onSelect = { scope.launch { lite.saveWarnDays(it) } },
-                        )
-                    }
                 }
                 }
             }
@@ -361,13 +344,6 @@ fun SettingsScreen() {
                             selected = theme,
                             onSelect = { scope.launch { settings.saveThemeMode(it) } },
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
-                            Hint(
-                                if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
-                                else "Приложение не использует вибрацию."
-                            )
-                        }
                         val simple by lite.simpleMode.collectAsStateWithLifecycle(false)
                         val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
                         val glassOn = !simple && glassSupported
@@ -400,6 +376,13 @@ fun SettingsScreen() {
                                     )
                                 }
                             }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
+                            Hint(
+                                if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
+                                else "Приложение не использует вибрацию."
+                            )
                         }
                     }
                 }
@@ -461,35 +444,6 @@ private fun TunnelNotificationSetting(lite: LiteSettings) {
     }
 }
 
-/** «Сообщать о белых списках»: the background watch of the mobile network (WhitelistWatch). */
-internal object WhitelistWatchText {
-    const val TITLE = "Сообщать о белых списках"
-    const val ON = "Приложение сообщает, когда в мобильной сети появляются или пропадают белые списки.\nПроверка идёт раз в 30 минут, пока подключение не запущено."
-    const val OFF = "Приложение не сообщает о белых списках в мобильной сети."
-}
-
-@Composable
-private fun WhitelistWatchSetting(lite: LiteSettings) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val on by lite.whitelistWatch.collectAsStateWithLifecycle(false)
-    // As with the connection's notification: Android 13 and newer need the permission to notify.
-    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) {}
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SwitchLine(WhitelistWatchText.TITLE, on) { enabled ->
-            scope.launch { lite.saveWhitelistWatch(enabled) }
-            com.wdtt.client.lite.WhitelistWatchWorker.sync(context.applicationContext, enabled)
-            if (enabled && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
-                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        Hint(if (on) WhitelistWatchText.ON else WhitelistWatchText.OFF)
-    }
-}
-
-/** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */
 internal object SimpleModeText {
     const val TITLE = "Упрощённый режим"
     const val GLASS = "Панель вкладок отображается в виде стекла и парит над экраном."
@@ -509,58 +463,6 @@ internal object BackgroundWorkText {
     const val TITLE = "Работа в фоне"
     const val ON = "Система не ограничивает работу приложения в фоне."
     const val OFF = "Система может останавливать подключение в фоне для экономии заряда."
-}
-
-/** «Попытки восстановления» and «Переподключение по расписанию». */
-internal object ReconnectText {
-    const val LIMIT_TITLE = "Попытки восстановления"
-    const val UNLIMITED = "Без ограничения"
-    const val UNLIMITED_SYMBOL = "∞"
-    const val LIMIT_NONE = "Приложение восстанавливает подключение без ограничения числа попыток."
-    fun limit(n: Int) = "После $n неудачных попыток подряд приложение остановит подключение."
-
-    const val SCHEDULE_TITLE = "Переподключение по расписанию"
-    const val SCHEDULE_OFF = "Приложение не переподключается по расписанию."
-    fun every(hours: Int) = when (hours) {
-        1 -> "каждый час"
-        3 -> "каждые 3 часа"
-        else -> "каждые $hours часов"
-    }
-    fun scheduleOn(hours: Int) = "Приложение переподключается ${every(hours)}, когда нет активной передачи данных."
-    fun hoursChip(hours: Int) = "$hours ч"
-}
-
-@Composable
-private fun ReconnectLimitSetting(lite: LiteSettings) {
-    val scope = rememberCoroutineScope()
-    val limit by lite.reconnectLimit.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_LIMIT)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(ReconnectText.LIMIT_TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        SettingsChoices(
-            choices = LiteSettings.RECONNECT_LIMIT_CHOICES.map { if (it > 0) ArdttChoice(it, "$it") else ArdttChoice(it, ReconnectText.UNLIMITED_SYMBOL, spoken = ReconnectText.UNLIMITED) },
-            selected = limit.coerceAtLeast(0),
-            onSelect = { scope.launch { lite.saveReconnectLimit(it) } },
-        )
-        Hint(if (limit > 0) ReconnectText.limit(limit) else ReconnectText.LIMIT_NONE)
-    }
-}
-
-@Composable
-private fun ScheduledReconnectSetting(lite: LiteSettings) {
-    val scope = rememberCoroutineScope()
-    val on by lite.scheduledReconnect.collectAsStateWithLifecycle(false)
-    val hours by lite.scheduledReconnectHours.collectAsStateWithLifecycle(LiteSettings.DEFAULT_RECONNECT_HOURS)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SwitchLine(ReconnectText.SCHEDULE_TITLE, on) { scope.launch { lite.saveScheduledReconnect(it) } }
-        Hint(if (on) ReconnectText.scheduleOn(hours) else ReconnectText.SCHEDULE_OFF)
-        if (on) {
-            SettingsChoices(
-                choices = LiteSettings.RECONNECT_HOUR_CHOICES.map { ArdttChoice(it, ReconnectText.hoursChip(it)) },
-                selected = hours,
-                onSelect = { scope.launch { lite.saveScheduledReconnectHours(it) } },
-            )
-        }
-    }
 }
 
 @Composable
@@ -877,7 +779,7 @@ internal fun <T> SettingsChoices(
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { GlassBackdrop(layer) }
     val card = com.wdtt.client.ui.theme.liteCardColor()
-    val track = com.wdtt.client.ui.theme.liteInsetColor()
+    val accent = liteSwitchOnColor()
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(group) {
         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -914,8 +816,8 @@ internal fun <T> SettingsChoices(
                 // Each boundary is halfway between consecutive animation indices.
                 val next = (i + (logicalX - edges[i]) / widths[i].coerceAtLeast(1) - 0.5f)
                     .coerceIn(0f, count - 1f)
-                val previous = drag?.roundToInt() ?: current
-                repeat(kotlin.math.abs(next.roundToInt() - previous)) { feelStop(haptics, 1) }
+                val previous = drag ?: current.toFloat()
+                repeat(choiceClicks(previous, next, count)) { feelStop(haptics, 1) }
                 drag = next
             }
             try {
@@ -934,24 +836,46 @@ internal fun <T> SettingsChoices(
         }
 
         Box(Modifier.matchParentSize().glassBackdropSource(backdrop, card)
-            .padding(vertical = 2.dp).background(track, RoundedCornerShape(50)))
+            .padding(vertical = 2.dp).clip(RoundedCornerShape(50)).drawBehind {
+                drawRect(Color.Black.copy(alpha = 0.14f))
+                val inset = 2.dp.toPx().coerceAtMost(size.height / 2)
+                drawRect(Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.28f),
+                    inset / size.height to Color.Transparent,
+                    (1f - inset / size.height) to Color.White.copy(alpha = 0f),
+                    1f to Color.White.copy(alpha = 0.32f),
+                ))
+            })
+        val pos = (drag ?: position).coerceIn(0f, count - 1f)
+        val i = pos.toInt()
+        val j = minOf(i + 1, count - 1)
+        fun interpolate(values: List<Int>) = with(density) {
+            (values[i] + (values[j] - values[i]) * (pos - i)).toDp()
+        }
+        val slot = interpolate(widths)
+        val w = (slot - 3.dp).coerceAtLeast(1.dp) * (1f + 0.12f * lift)
+        val start = interpolate(edges) + slot / 2 - w / 2
+        val gap = 4.dp
         BoxWithConstraints(Modifier.matchParentSize()) {
-            val pos = (drag ?: position).coerceIn(0f, count - 1f)
-            val i = pos.toInt()
-            val j = minOf(i + 1, count - 1)
-            fun interpolate(values: List<Int>) = with(density) {
-                (values[i] + (values[j] - values[i]) * (pos - i)).toDp()
-            }
-            val slot = interpolate(widths)
-            val w = (slot - 3.dp).coerceAtLeast(1.dp) * (1f + 0.12f * lift)
-            val h = maxHeight - 10.dp + 3.dp * lift
             SliderLens(
-                backdrop, h, lift, 1f, card,
-                Modifier.offset(interpolate(edges) + slot / 2 - w / 2, (maxHeight - h) / 2)
-                    .size(w, h),
+                backdrop, maxHeight - gap * 2, lift, 1f, card,
+                Modifier.offset(start, gap).size(w, maxHeight - gap * 2),
             )
         }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val width = w.roundToPx().toFloat()
+                val offset = start.roundToPx().toFloat()
+                val left = if (rtl) size.width - offset - width else offset
+                val top = gap.roundToPx().toFloat()
+                val bottom = size.height - top
+                val lens = Path().apply {
+                    addRoundRect(RoundRect(left, top, left + width, bottom, CornerRadius((bottom - top) / 2)))
+                }
+                clipPath(lens) { drawRect(accent, blendMode = BlendMode.SrcAtop) }
+            }) {
             choices.forEachIndexed { i, choice ->
                 val active = choice.value == selected
                 val weight = if (active) FontWeight.SemiBold else FontWeight.Normal
@@ -978,3 +902,6 @@ internal fun <T> SettingsChoices(
         }
     }
 }
+
+internal fun choiceClicks(from: Float, to: Float, count: Int): Int =
+    (0 until count).count { passes(from, to, it.toFloat()) }

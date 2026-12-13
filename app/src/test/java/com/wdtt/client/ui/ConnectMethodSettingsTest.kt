@@ -78,7 +78,7 @@ class ConnectMethodSettingsTest {
         assert(!shown("Ссылка на звонок по умолчанию")) { "call link settings shown with VK Teams" }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/connect_method_teams.png")
 
-        compose.onAllNodesWithText("Ссылка на звонок").onFirst().performClick()
+        compose.onAllNodesWithText("Ссылка").onFirst().performClick()
         settle()
         step(600)
         assertEquals(ConnectMethod.CallLink, runBlocking { LiteSettings(compose.activity).connectMethod.first() })

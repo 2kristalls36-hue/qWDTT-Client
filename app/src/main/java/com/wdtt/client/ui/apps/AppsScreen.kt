@@ -221,7 +221,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     com.wdtt.client.ui.motion.FrameMeter(listState, "Обход")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Обход",
-        scrolled = listState.canScrollBackward,
+        listState = listState,
         backdrop = screenGlass,
         actions = {
             ArdttButton(

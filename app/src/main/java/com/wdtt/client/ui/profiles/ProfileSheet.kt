@@ -78,8 +78,7 @@ fun ProfileSheet(
     val scope = rememberCoroutineScope()
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
-    val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
-    val view = SubscriptionText.view(sub, warnDays)
+    val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
 
     LaunchedEffect(profile.id) { TunnelActions.refreshSubscription(context, profile.id) }
     var transferOpen by remember { mutableStateOf(false) }

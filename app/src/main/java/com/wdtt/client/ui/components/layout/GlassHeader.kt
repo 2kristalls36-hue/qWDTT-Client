@@ -23,10 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -63,13 +59,10 @@ fun GlassHeaderPage(
     var headerPx by remember { mutableStateOf(0) }
     val top = with(LocalDensity.current) { headerPx.toDp() }
     val plate by animateFloatAsState(if (scrolled) 1f else 0f, tween(260), label = "plate")
-    val statusTop = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    val bottom = ArdttBottomChrome.navigationReserve()
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .fadeEdges(statusTop, bottom)
                 .glassBackdropSource(backdrop, fill = MaterialTheme.colorScheme.background),
         ) { content(top) }
 
@@ -131,30 +124,6 @@ private fun BoxScope.HeaderPlate(backdrop: GlassBackdrop?, alpha: Float) {
         )
     }
 }
-
-/** Mask the page after recording the unmasked backdrop for the glass. */
-private fun Modifier.fadeEdges(statusTop: Float, bottom: Dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val clear = androidx.compose.ui.graphics.Color.Transparent
-            val solid = androidx.compose.ui.graphics.Color.Black
-            val band = 24.dp.toPx()
-            val end = (statusTop + 14.dp.toPx()).coerceAtMost(size.height / 2)
-            val start = (size.height - bottom.toPx()).coerceAtLeast(size.height / 2)
-            if (end <= 0f) return@drawWithContent
-            drawRect(
-                Brush.verticalGradient(listOf(clear, solid), startY = statusTop.coerceAtMost(end - 1f), endY = end),
-                size = androidx.compose.ui.geometry.Size(size.width, end),
-                blendMode = BlendMode.DstIn,
-            )
-            drawRect(
-                Brush.verticalGradient(listOf(solid, clear), startY = start, endY = start + band),
-                topLeft = androidx.compose.ui.geometry.Offset(0f, start),
-                size = androidx.compose.ui.geometry.Size(size.width, size.height - start),
-                blendMode = BlendMode.DstIn,
-            )
-        }
 
 /** Takes every touch that lands here, so nothing drawn beneath gets it. */
 internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {

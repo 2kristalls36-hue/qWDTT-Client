@@ -1,6 +1,7 @@
 package com.wdtt.client.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onFirst
@@ -55,9 +56,10 @@ class ReconnectSettingsTest {
         settle()
 
         assert(shown("Попытки восстановления"))
-        listOf("3", "5", "10", "Без ограничения").forEach { assert(shown(it)) { "no chip «$it»" } }
+        listOf("3", "5", "10").forEach { assert(shown(it)) { "no chip «$it»" } }
+        assert(compose.onAllNodesWithContentDescription("Без ограничения").fetchSemanticsNodes().isNotEmpty())
         assert(shown("После 10 неудачных попыток подряд приложение остановит подключение."))
-        compose.onAllNodesWithText("Без ограничения").onFirst().performClick()
+        compose.onAllNodesWithContentDescription("Без ограничения").onFirst().performClick()
         settle(); step(600)
         assertEquals(0, runBlocking { LiteSettings(compose.activity).reconnectLimit.first() })
         assert(shown("Приложение восстанавливает подключение без ограничения числа попыток."))

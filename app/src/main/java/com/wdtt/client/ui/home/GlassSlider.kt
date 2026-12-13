@@ -196,39 +196,54 @@ internal fun GlassSlider(
         // Liquid glass lens: a capsule that bends the track along its rim (the fill wraps
         // around the edge, the background is squeezed into a bright band) and magnifies the middle.
         if (lens > 0.01f) {
-            val dark = com.wdtt.client.ui.theme.isDarkSurface()
             // 1.5× the former 30 dp capsule. Held, it grows only a little: at the end stops
             // it must still fit inside the card (track inset + card padding ≈ 42 dp each side).
             val h = (45f + 3f * lift).dp
             val w = h * (1.4f + 0.12f * lift)
-            Box(
+            SliderLens(
+                trackGlass, h, lift, lens,
+                lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)),
                 Modifier
                     .offset {
                         val track = constraints.maxWidth - 2 * pad
                         val cx = pad + track * fraction()
                         IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
                     }
-                    .size(w, h)
-                    .shadow((2f + 5f * lift).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
-            ) {
-                com.wdtt.client.ui.components.surface.LiquidGlassPanel(
-                    backdrop = trackGlass,
-                    cornerRadius = h / 2,
-                    tint = (if (dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.10f)),
-                    dark = dark,
-                    // A steep rim that bends the track at the rounded ends. Across the top and
-                    // bottom edges it bends only a little, so the track colour is not pulled
-                    // up to them as a band; no colour split.
-                    bezel = h * 0.22f,
-                    depth = h * 0.42f,
-                    zoom = 0.04f,
-                    fringe = 0f, steepRim = true, dispersion = 0f,
-                    verticalBend = PowerThumbVerticalBend,
-                    blur = 0.dp,
-                    underlay = lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)),
-                    modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },
-                ) {}
-            }
+                    .size(w, h),
+            )
         }
+    }
+}
+
+@Composable
+internal fun SliderLens(
+    trackGlass: com.wdtt.client.ui.components.surface.GlassBackdrop,
+    h: androidx.compose.ui.unit.Dp,
+    lift: Float,
+    lens: Float,
+    surface: Color,
+    modifier: Modifier,
+) {
+    val dark = com.wdtt.client.ui.theme.isDarkSurface()
+    Box(
+        modifier.shadow((2f + 5f * lift).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+    ) {
+        com.wdtt.client.ui.components.surface.LiquidGlassPanel(
+            backdrop = trackGlass,
+            cornerRadius = h / 2,
+            tint = (if (dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.10f)),
+            dark = dark,
+            // A steep rim that bends the track at the rounded ends. Across the top and
+            // bottom edges it bends only a little, so the track colour is not pulled
+            // up to them as a band; no colour split.
+            bezel = h * 0.22f,
+            depth = h * 0.42f,
+            zoom = 0.04f,
+            fringe = 0f, steepRim = true, dispersion = 0f,
+            verticalBend = PowerThumbVerticalBend,
+            blur = 0.dp,
+            underlay = surface,
+            modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },
+        ) {}
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +55,27 @@ import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttChoice
-import com.wdtt.client.ui.components.control.ArdttChoiceChip
+import com.wdtt.client.ui.components.control.FitText
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.LayoutDirection
+import com.wdtt.client.ui.components.surface.GlassBackdrop
+import com.wdtt.client.ui.components.surface.glassBackdropSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
@@ -494,6 +515,7 @@ internal object BackgroundWorkText {
 internal object ReconnectText {
     const val LIMIT_TITLE = "Попытки восстановления"
     const val UNLIMITED = "Без ограничения"
+    const val UNLIMITED_SYMBOL = "∞"
     const val LIMIT_NONE = "Приложение восстанавливает подключение без ограничения числа попыток."
     fun limit(n: Int) = "После $n неудачных попыток подряд приложение остановит подключение."
 
@@ -515,7 +537,7 @@ private fun ReconnectLimitSetting(lite: LiteSettings) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(ReconnectText.LIMIT_TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         SettingsChoices(
-            choices = LiteSettings.RECONNECT_LIMIT_CHOICES.map { ArdttChoice(it, if (it > 0) "$it" else ReconnectText.UNLIMITED) },
+            choices = LiteSettings.RECONNECT_LIMIT_CHOICES.map { if (it > 0) ArdttChoice(it, "$it") else ArdttChoice(it, ReconnectText.UNLIMITED_SYMBOL, spoken = ReconnectText.UNLIMITED) },
             selected = limit.coerceAtLeast(0),
             onSelect = { scope.launch { lite.saveReconnectLimit(it) } },
         )
@@ -795,6 +817,12 @@ internal fun Hint(text: String) {
     }
 }
 
+private fun ArdttChoice<*>.symbolModifier(): Modifier =
+    spoken?.let { text -> Modifier.clearAndSetSemantics { contentDescription = text } } ?: Modifier
+
+private fun ArdttChoice<*>.symbolStyle(style: androidx.compose.ui.text.TextStyle) =
+    if (spoken != null) style.copy(fontSize = style.fontSize * 1.45f, lineHeight = style.lineHeight * 1.1f) else style
+
 @Composable
 internal fun <T> SettingsChoices(
     choices: List<ArdttChoice<T>>,
@@ -802,37 +830,150 @@ internal fun <T> SettingsChoices(
     onSelect: (T) -> Unit,
     enabled: Boolean = true,
 ) {
-    androidx.compose.ui.layout.Layout(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-        content = {
-            choices.forEach { choice ->
-                ArdttChoiceChip(
-                    label = choice.label,
+    if (choices.isEmpty()) return
+    val count = choices.size
+    val group = Modifier.fillMaxWidth().selectableGroup().alpha(if (enabled) 1f else 0.38f)
+    val style = MaterialTheme.typography.labelLarge
+    if (com.wdtt.client.ui.LocalSimpleMode.current) {
+        SingleChoiceSegmentedButtonRow(group) {
+            choices.forEachIndexed { i, choice ->
+                SegmentedButton(
                     selected = choice.value == selected,
-                    enabled = enabled,
-                    wrapLabel = true,
                     onClick = { onSelect(choice.value) },
-                )
+                    shape = SegmentedButtonDefaults.itemShape(i, count),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    enabled = enabled,
+                    icon = {},
+                ) {
+                    // Plain Text: FitText re-measures itself, and the row sizes segments from their content,
+                    // so the two could keep resizing each other without ever settling.
+                    Text(
+                        choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
             }
-        },
-    ) { items, constraints ->
-        val gap = 8.dp.roundToPx()
-        val width = constraints.maxWidth
-        val widths = items.map { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }
-        val spare = width - widths.sum() - gap * (items.size - 1)
-        val row = spare >= 0
-        val chips = items.mapIndexed { index, item ->
-            val w = if (row) widths[index] + spare / items.size else width
-            item.measure(androidx.compose.ui.unit.Constraints.fixedWidth(w))
         }
-        val height = if (row) chips.maxOfOrNull { it.height } ?: 0
-            else chips.sumOf { it.height } + gap * (chips.size - 1)
-        layout(width, height) {
-            var offset = 0
-            chips.forEach {
-                if (row) it.placeRelative(offset, (height - it.height) / 2)
-                else it.placeRelative(0, offset)
-                offset += (if (row) it.width else it.height) + gap
+        return
+    }
+
+    val index = choices.indexOfFirst { it.value == selected }.coerceAtLeast(0)
+    val current by rememberUpdatedState(index)
+    val select by rememberUpdatedState(onSelect)
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    var drag by remember(enabled, choices) { mutableStateOf<Float?>(null) }
+    val position by animateFloatAsState(
+        drag ?: index.toFloat(),
+        if (drag != null) androidx.compose.animation.core.snap() else spring(dampingRatio = 1f),
+        label = "choice",
+    )
+    val lift by animateFloatAsState(
+        if (pressed || drag != null) 1f else 0f,
+        spring(dampingRatio = 0.62f, stiffness = 420f), label = "choiceLift",
+    )
+    val layer = rememberGraphicsLayer()
+    val backdrop = remember(layer) { GlassBackdrop(layer) }
+    val card = com.wdtt.client.ui.theme.liteCardColor()
+    val track = com.wdtt.client.ui.theme.liteInsetColor()
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    BoxWithConstraints(group) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val padding = with(density) { 2 * 3.dp.roundToPx() }
+        val available = constraints.maxWidth
+        val edges = remember(choices, style, measurer, density, available) {
+            val small = style.copy(fontSize = style.fontSize * 0.85f, fontWeight = FontWeight.SemiBold)
+            val minimum = with(density) { 48.dp.roundToPx() }
+            val whitespace = Regex("\\s+")
+            val minima = choices.map { choice ->
+                val longest = choice.label.split(whitespace).maxOf {
+                    measurer.measure(it, small, softWrap = false).size.width
+                }
+                maxOf(minimum, longest + padding)
+            }
+            val total = minima.sum()
+            // Round cumulative offsets so the segments fill the track exactly.
+            var sum = 0
+            buildList<Int> {
+                add(0)
+                minima.forEachIndexed { i, min ->
+                    sum += min
+                    add(if (total > available) (sum.toDouble() * available / total).roundToInt()
+                        else sum + (available - total) * (i + 1) / count)
+                }
+            }
+        }
+        val widths = edges.zipWithNext { left, right -> right - left }
+        val gestures = if (!enabled) Modifier else Modifier.pointerInput(choices, rtl, haptics, edges) {
+            fun move(x: Float) {
+                val logicalX = if (rtl) size.width - x else x
+                val i = edges.indexOfLast { it <= logicalX }.coerceIn(0, count - 1)
+                // Each boundary is halfway between consecutive animation indices.
+                val next = (i + (logicalX - edges[i]) / widths[i].coerceAtLeast(1) - 0.5f)
+                    .coerceIn(0f, count - 1f)
+                val previous = drag?.roundToInt() ?: current
+                repeat(kotlin.math.abs(next.roundToInt() - previous)) { feelStop(haptics, 1) }
+                drag = next
+            }
+            try {
+                detectHorizontalDragGestures(
+                    onDragStart = { move(it.x) },
+                    onDragCancel = { drag = null },
+                    onDragEnd = {
+                        val target = drag?.roundToInt()
+                        drag = null
+                        if (target != null) select(choices[target].value)
+                    },
+                ) { change, _ -> move(change.position.x) }
+            } finally {
+                drag = null
+            }
+        }
+
+        Box(Modifier.matchParentSize().glassBackdropSource(backdrop, card)
+            .padding(vertical = 2.dp).background(track, RoundedCornerShape(50)))
+        BoxWithConstraints(Modifier.matchParentSize()) {
+            val pos = (drag ?: position).coerceIn(0f, count - 1f)
+            val i = pos.toInt()
+            val j = minOf(i + 1, count - 1)
+            fun interpolate(values: List<Int>) = with(density) {
+                (values[i] + (values[j] - values[i]) * (pos - i)).toDp()
+            }
+            val slot = interpolate(widths)
+            val w = (slot - 3.dp).coerceAtLeast(1.dp) * (1f + 0.12f * lift)
+            val h = maxHeight - 10.dp + 3.dp * lift
+            SliderLens(
+                backdrop, h, lift, 1f, card,
+                Modifier.offset(interpolate(edges) + slot / 2 - w / 2, (maxHeight - h) / 2)
+                    .size(w, h),
+            )
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)) {
+            choices.forEachIndexed { i, choice ->
+                val active = choice.value == selected
+                val weight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                Box(
+                    Modifier.width(with(density) { widths[i].toDp() }).heightIn(min = 48.dp).fillMaxHeight()
+                        .selectable(active, interactions, null, enabled, Role.RadioButton) {
+                            if (!active) feelStop(haptics, 1)
+                            onSelect(choice.value)
+                        }.padding(horizontal = 3.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val minWidth = measurer.measure(
+                        choice.label, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
+                        softWrap = false,
+                    ).size.width
+                    FitText(
+                        choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), fontWeight = weight,
+                        maxLines = if (minWidth > widths[i] - padding) 2 else 1,
+                        color = if (active) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.filledButtonPair
@@ -59,17 +60,66 @@ class SettingsControlsTest {
         row.assertIsOn()
     }
 
-    @Test fun narrowChoicesStack() {
+    @Test fun narrowChoicesWrapInOneRow() {
         val labels = listOf("3", "5", "10", "Без ограничения")
         compose.setContent {
-            Column(Modifier.width(180.dp)) {
+            Column(Modifier.width(260.dp)) {
                 SettingsChoices(labels.map { ArdttChoice(it, it) }, labels.last(), {})
             }
         }
         val bounds = labels.map { compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot() }
-        assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom < b.top })
+        assertTrue(bounds.zipWithNext().all { (a, b) -> a.right <= b.left && a.top == b.top })
         compose.onNodeWithText(labels.last()).assertIsSelected()
+        assertTrue(bounds.last().width > bounds.first().width)
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(labels.last(), useUnmergedTree = true)
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {
+                it(results)
+            }
+        val layout = results.single()
+        assertTrue(layout.lineCount <= 2 && !layout.hasVisualOverflow)
+        assertTrue((0 until layout.lineCount).none { layout.isLineEllipsized(it) })
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_choices_narrow.png")
+    }
+
+    private fun choices(enabled: Boolean = true, simple: Boolean = false) {
+        val selected = mutableStateOf("A")
+        compose.setContent {
+            CompositionLocalProvider(LocalSimpleMode provides simple) {
+                Column(Modifier.width(300.dp)) {
+                    SettingsChoices(listOf("A", "B", "C").map { ArdttChoice(it, it) },
+                        selected.value, { selected.value = it }, enabled)
+                }
+            }
+        }
+    }
+
+    @Test fun tapSelects() {
+        choices()
+        compose.onNodeWithText("B").assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+        compose.onNodeWithText("B").assertIsSelected()
+    }
+
+    @Test fun dragSnapsToNearest() {
+        choices()
+        compose.onNodeWithText("A").performTouchInput {
+            swipe(center, androidx.compose.ui.geometry.Offset(width * 1.8f, center.y))
+        }
+        compose.onNodeWithText("B").assertIsSelected()
+    }
+
+    @Test fun disabledIgnoresTouch() {
+        choices(enabled = false)
+        compose.onNodeWithText("B").assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithText("A").performTouchInput { swipeRight() }
+        compose.onNodeWithText("A").assertIsSelected()
+    }
+
+    @Test fun simpleSegments() {
+        choices(simple = true)
+        compose.onAllNodes(isSelectable()).assertCountEquals(3)
+        compose.onNodeWithText("C").performClick().assertIsSelected()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_segments_simple.png")
     }
 
     @Test fun contentUnderChrome() {

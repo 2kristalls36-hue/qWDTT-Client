@@ -31,7 +31,7 @@ import javax.imageio.ImageIO
 class FadeTopTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun pageFadesOnlyUnderTheTopEdge() {
+    @Test fun pageIsWholeFromEdgeToEdge() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme("light") {
@@ -54,16 +54,10 @@ class FadeTopTest {
             // White page under it: red shows as how much green is gone.
             return (r - g) / 255f
         }
-        // Left of the header plate (it starts 10 dp in).
-        val top = redness(2f, 0.5f)
-        val mid = redness(2f, 7f)
-        val below = redness(2f, 16f)
-        val edge = redness(2f, 14.5f)
-        val page = redness(200f, 500f)
-        assertTrue("top $top", top < 0.15f)
-        assertTrue("mid $mid", mid in 0.25f..0.75f)
-        assertTrue("below $below", below > 0.97f)
-        assertTrue("edge $edge", edge > 0.95f)
-        assertTrue("page $page", page > 0.97f)
+        // Left of the header plate (it starts 10 dp in): no fade at the top or at the bottom.
+        for (y in listOf(0.5f, 7f, 16f, 500f, 740f, 759f)) {
+            val red = redness(2f, y)
+            assertTrue("y=$y red=$red", red > 0.97f)
+        }
     }
 }

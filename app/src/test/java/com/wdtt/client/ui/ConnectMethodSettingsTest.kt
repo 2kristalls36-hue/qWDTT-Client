@@ -44,6 +44,25 @@ class ConnectMethodSettingsTest {
 
     @After fun reset() { runBlocking { LiteSettings(compose.activity).saveConnectMethod(ConnectMethod.Default) } }
 
+    @Test fun settingsInBothModes() {
+        val settings = LiteSettings(compose.activity)
+        val original = runBlocking { settings.simpleMode.first() }
+        compose.mainClock.autoAdvance = false
+        try {
+            step(800)
+            compose.tab("Настройки").performClick()
+            step(1500)
+            for ((simple, name) in listOf(false to "glass", true to "simple")) {
+                runBlocking { settings.saveSimpleMode(simple) }
+                settle()
+                step(1500)
+                compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_$name.png")
+            }
+        } finally {
+            runBlocking { settings.saveSimpleMode(original) }
+        }
+    }
+
     @Test fun teamsByDefaultAndTheCallLinkBringsItsSettings() {
         compose.mainClock.autoAdvance = false
         runBlocking { LiteSettings(compose.activity).saveConnectMethod(ConnectMethod.Default) }

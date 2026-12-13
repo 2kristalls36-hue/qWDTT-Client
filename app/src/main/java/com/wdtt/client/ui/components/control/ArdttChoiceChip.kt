@@ -49,6 +49,8 @@ data class ArdttChoice<T>(
     val onBlocked: (() -> Unit)? = null,
     /** A count shown after the label (how many items the option holds); null — none. */
     val count: Int? = null,
+    /** TalkBack text when [label] is a symbol (∞); the symbol is drawn larger. */
+    val spoken: String? = null,
 )
 
 private object ChoiceChipDefaults {

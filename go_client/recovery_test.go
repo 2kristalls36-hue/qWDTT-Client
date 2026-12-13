@@ -761,3 +761,40 @@ func TestCoordBudgetRefreshRetry(t *testing.T) {
 		t.Fatal("epoch")
 	}
 }
+
+func TestContinuousTxWithOtherStreamRx(t *testing.T) {
+	h := newHarness()
+	tx, rx := h.stream(1), h.stream(2)
+	for ms := 0; ms <= 13000; ms += 10 {
+		h.now = at(ms)
+		tx.noteWrite([]byte{1}, h.now)
+		if ms%200 == 0 {
+			rx.notePacket([]byte{keepaliveByte}, h.now)
+		}
+		if ms%250 == 0 {
+			tx.Duties(h.now, true)
+		}
+		if h.c.m.state != recHealthy {
+			t.Fatalf("suspect at %d ms", ms)
+		}
+	}
+}
+
+func TestContinuousTxWithoutRx(t *testing.T) {
+	h := newHarness()
+	tx, rx := h.stream(1), h.stream(2)
+	for ms := 0; ms <= 3000; ms += 10 {
+		h.now = at(ms)
+		if ms == 990 {
+			rx.noteRx(h.now)
+		}
+		tx.noteWrite([]byte{1}, h.now)
+		tx.Duties(h.now, true)
+		if ms < 2990 && h.c.m.state != recHealthy {
+			t.Fatalf("early suspect at %d ms", ms)
+		}
+		if ms >= 2990 && h.c.m.state != recSuspect {
+			t.Fatalf("expected suspect at %d ms", ms)
+		}
+	}
+}

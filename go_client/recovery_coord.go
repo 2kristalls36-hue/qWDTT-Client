@@ -34,10 +34,10 @@ type streamHandle struct {
 	cancel   context.CancelFunc
 	res      *seatReservation
 
-	txSince     atomic.Int64
-	lastRx      atomic.Int64 // unix ms последнего пакета от сервера
-	userRx      atomic.Int64 // unix ms последнего пользовательского пакета
-	readyAt     atomic.Int64 // unix ms готовности к обмену (после Allocate)
+	txSince     *atomic.Int64 // общий для поколения, UnixNano
+	lastRx      atomic.Int64  // unix ms последнего пакета от сервера
+	userRx      atomic.Int64  // unix ms последнего пользовательского пакета
+	readyAt     atomic.Int64  // unix ms готовности к обмену (после Allocate)
 	allocated   atomic.Bool
 	canceled    atomic.Bool // отменён координатором (эпизод)
 	deadlineHit atomic.Bool // не ответил за 8 с
@@ -60,14 +60,17 @@ type groupRec struct {
 }
 
 type recoveryCoordinator struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	emit    func(string)
-	m       *recoveryMachine
-	handles map[*streamHandle]struct{}
-	groups  map[int]*groupRec
-	control map[int]bool
-	wake    chan struct{}
+	txSince     *atomic.Int64
+	healthyAt   time.Time
+	suspectLogs map[string]time.Time
+	mu          sync.Mutex
+	now         func() time.Time
+	emit        func(string)
+	m           *recoveryMachine
+	handles     map[*streamHandle]struct{}
+	groups      map[int]*groupRec
+	control     map[int]bool
+	wake        chan struct{}
 
 	ledger     *allocLedger
 	ledgerPath string
@@ -175,6 +178,17 @@ func (c *recoveryCoordinator) Silence(reason string) {
 	c.applyLocked(now, c.m.Silence(now, reason))
 }
 
+func (c *recoveryCoordinator) logSuspectLocked(now time.Time, reason string) bool {
+	if last, ok := c.suspectLogs[reason]; ok && now.Sub(last) < 10*time.Second {
+		return false
+	}
+	if c.suspectLogs == nil {
+		c.suspectLogs = make(map[string]time.Time)
+	}
+	c.suspectLogs[reason] = now
+	return true
+}
+
 func (c *recoveryCoordinator) applyLocked(now time.Time, r recResult) {
 	if r.Ignored {
 		return
@@ -190,8 +204,11 @@ func (c *recoveryCoordinator) applyLocked(now time.Time, r recResult) {
 	if r.NewGen {
 		c.startEpisodeLocked(now)
 	}
-	log.Printf("[Восстановление] эпизод %d: причина %s, состояние %s", c.m.epoch, r.Reason, r.To)
+	if r.To != recSuspect || c.logSuspectLocked(now, r.Reason) {
+		log.Printf("[Восстановление] эпизод %d: причина %s, состояние %s", c.m.epoch, r.Reason, r.To)
+	}
 	if r.To == recHealthy {
+		c.healthyAt = now
 		log.Printf("[Восстановление] эпизод %d: первый ответ сервера через %d мс", c.m.epoch, r.Elapsed.Milliseconds())
 		c.firstRespLogd = true
 		c.logStreamsLocked()
@@ -202,6 +219,7 @@ func (c *recoveryCoordinator) applyLocked(now time.Time, r recResult) {
 // startEpisodeLocked — вход в RECOVERING: старые потоки брошены (их аллокации
 // считаются занятыми), отменяются, режим эпизода начинается заново.
 func (c *recoveryCoordinator) startEpisodeLocked(now time.Time) {
+	c.txSince = nil // старые потоки сохраняют прежний таймер
 	abandoned := map[int]int{}
 	for h := range c.handles {
 		if h.gen >= c.m.gen || h.canceled.Swap(true) {
@@ -427,7 +445,10 @@ func (c *recoveryCoordinator) Register(group, id int, credsGen string, cancel co
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	h := &streamHandle{c: c, id: id, group: group, gen: c.m.gen, credsGen: credsGen, cancel: cancel, res: res}
+	if c.txSince == nil {
+		c.txSince = new(atomic.Int64)
+	}
+	h := &streamHandle{txSince: c.txSince, c: c, id: id, group: group, gen: c.m.gen, credsGen: credsGen, cancel: cancel, res: res}
 	c.handles[h] = struct{}{}
 	return h
 }
@@ -552,7 +573,7 @@ func (c *recoveryCoordinator) finishRefresh(group int, req context.Context, gen 
 
 func (h *streamHandle) noteWrite(pkt []byte, now time.Time) {
 	if h != nil && len(pkt) > 0 && pkt[0] != keepaliveByte {
-		h.txSince.CompareAndSwap(0, now.UnixMilli())
+		h.txSince.CompareAndSwap(0, now.UnixNano())
 	}
 }
 func (h *streamHandle) notePacket(pkt []byte, now time.Time) bool {
@@ -622,6 +643,13 @@ func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 	c := h.c
 	c.mu.Lock()
 	state, enteredAt, gen := c.m.state, c.m.enteredAt, c.m.gen
+	if state == recHealthy && h.gen == gen && !h.canceled.Load() && now.Sub(c.healthyAt) >= recControlInterval {
+		if tx := h.txSince.Load(); tx != 0 && now.Sub(time.Unix(0, tx)) >= recControlInterval {
+			c.applyLocked(now, c.m.Silence(now, "исходящий трафик без входящего 2 с"))
+			c.mu.Unlock()
+			return false
+		}
+	}
 	control := c.control[h.id]
 	open := c.episodeOpen
 	c.mu.Unlock()
@@ -643,10 +671,6 @@ func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 		if open && h.allocated.Load() && h.gen == gen && rx < h.readyAt.Load() && now.Sub(h.lastFresh) >= time.Second {
 			h.lastFresh = now
 			return true
-		}
-		if tx := h.txSince.Load(); tx != 0 && now.Sub(time.UnixMilli(tx)) >= recControlInterval {
-			c.Silence("исходящий трафик без входящего 2 с")
-			return false
 		}
 		if !control || screenOff || !c.mobile.Load() {
 			h.probe = controlProbe{}

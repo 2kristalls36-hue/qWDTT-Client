@@ -185,11 +185,14 @@ class BottomAccessoryLineTest {
     private fun check(floating: Boolean) {
         compose.mainClock.autoAdvance = false
         val lite = com.wdtt.client.lite.LiteSettings(compose.activity)
-        kotlinx.coroutines.runBlocking { lite.saveFloatingBar(floating) }
+        kotlinx.coroutines.runBlocking { lite.saveSimpleMode(!floating) }
         settle()
         // The pages beside the main one are made a little after the start.
         compose.mainClock.advanceTimeBy(KEEP_PAGES_AFTER_MS + 4 * KEEP_PAGES_STEP_MS)
         settle()
+        val bar = compose.onNode(androidx.compose.ui.test.hasTestTag("tabBar"), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals("tab bar has a side margin", floating, bar.left > 0f)
         val add = compose.onNode(androidx.compose.ui.test.hasText("Добавить профиль") and androidx.compose.ui.test.hasClickAction())
             .fetchSemanticsNode().boundsInRoot
         val search = compose.onNode(androidx.compose.ui.test.hasContentDescription("Поиск"), useUnmergedTree = true)
@@ -197,7 +200,7 @@ class BottomAccessoryLineTest {
         assertEquals("tops differ", search.top, add.top, 1.5f)
         assertEquals("bottoms differ", search.bottom, add.bottom, 1.5f)
         assertEquals("widths differ", search.width, add.width, 1.5f)
-        kotlinx.coroutines.runBlocking { lite.saveFloatingBar(true) }
+        kotlinx.coroutines.runBlocking { lite.saveSimpleMode(false) }
         settle()
     }
 
@@ -222,7 +225,7 @@ class WhitelistNoticeTest {
         com.wdtt.client.TunnelManager.trustedPause.value = null
     }
 
-    @Test fun clearSheet() = checkSheet(true, "Белые списки не обнаружены", "Белые списки не обнаружены.")
+    @Test fun clearSheet() = checkSheet(true, "Белые списки не обнаружены", "Оператор")
 
     @Test fun unavailableSheet() = checkSheet(false, "Проверка белых списков недоступна", "Мобильная сеть недоступна.")
 
@@ -249,8 +252,12 @@ class WhitelistNoticeTest {
             result.isDisplayed() && checked.isDisplayed()
         }
         result.assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasText(description)).assertIsDisplayed()
         checked.assertIsDisplayed()
-        for (label in listOf("Обнаружены", "Длительность")) {
+        for (label in listOf(
+            "Обнаружены", "Длительность", "Белые списки не обнаружены.",
+            com.wdtt.client.ui.home.WhitelistsText.ABOUT,
+        )) {
             assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(label)).fetchSemanticsNodes().size)
         }
     }
@@ -306,6 +313,8 @@ class WhitelistNoticeTest {
         val sheet = androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)
         compose.onNode(sheet).assertExists()
         listOf(
+            "Обнаружены белые списки в мобильной сети",
+            "Подключение проходит через сервисы VK из белых списков.",
             com.wdtt.client.ui.home.WhitelistsText.NETWORK_OVER_WIFI,
             com.wdtt.client.ui.home.WhitelistsText.LISTED_VALUE,
             com.wdtt.client.ui.home.WhitelistsText.OTHERS_VALUE,

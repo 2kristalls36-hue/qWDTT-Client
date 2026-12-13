@@ -41,7 +41,7 @@ class TabletLayoutTest {
         runBlocking {
             FakeAndroidKeyStore.install()
             LiteSettings(ctx).savePowerLevel(PowerLevel.Balanced)
-            LiteSettings(ctx).saveFloatingBar(true)
+            LiteSettings(ctx).saveSimpleMode(false)
         }
         compose.mainClock.autoAdvance = false
         val scenario = ActivityScenario.launch(MainActivity::class.java)

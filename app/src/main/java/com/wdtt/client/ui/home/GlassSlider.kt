@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +48,8 @@ internal fun TransparencySlider(value: Float, onValueChange: (Float) -> Unit, on
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val dragged by interactions.collectIsDraggedAsState()
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    val lastNotch = remember { androidx.compose.runtime.mutableIntStateOf(-1) }
     val colors = SliderDefaults.colors()
     val card = com.wdtt.client.ui.theme.liteCardColor()
     Box {
@@ -57,11 +59,25 @@ internal fun TransparencySlider(value: Float, onValueChange: (Float) -> Unit, on
             stable = colors.activeTrackColor, balanced = colors.activeTrackColor,
         )
         Slider(
-            value = value, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished,
+            value = value,
+            onValueChange = { next ->
+                if (dragged) {
+                    val notch = (next * NOTCHES).roundToInt()
+                    if (lastNotch.intValue != notch && lastNotch.intValue >= 0) {
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, notchStrength(0.5f))
+                    }
+                    lastNotch.intValue = notch
+                }
+                onValueChange(next)
+            },
+            onValueChangeFinished = {
+                lastNotch.intValue = -1
+                onValueChangeFinished()
+            },
             modifier = Modifier.matchParentSize().testTag("transparency-slider"),
             interactionSource = interactions,
             thumb = { Box(Modifier.size(SliderInset * 2, 52.dp)) },
-            track = { Box(Modifier.fillMaxWidth().height(8.dp)) },
+            track = { Box(Modifier.fillMaxWidth().height(10.dp)) },
         )
     }
 }
@@ -80,18 +96,16 @@ internal fun GlassSlider(
     flow: Float = 0f,
     halo: Float = 1f,
 ) {
-    // Liquid glass on: while held, the thumb swells into a lens that magnifies the track.
-    val glassOn = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current != null &&
-        com.wdtt.client.ui.components.surface.LiquidGlass.refracts
+    val glassOn = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current != null
     val trackLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val trackGlass = remember(trackLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(trackLayer) }
+    // With glass on the thumb is always a glass capsule; holding it lifts and enlarges it.
+    val lens by animateFloatAsState(if (glassOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 420f), label = "lens")
     val lift by animateFloatAsState(
-        if (held) 1f else 0f,
+        if (glassOn && held) 1f else 0f,
         spring(dampingRatio = 0.62f, stiffness = 420f),
         label = "lift",
     )
-    val amount = lift.coerceIn(0f, 1f)
-    val lens = if (glassOn) amount else 0f
     val pad = with(LocalDensity.current) { SliderInset.toPx() }
     BoxWithConstraints(
         modifier.fillMaxWidth().height(52.dp).onGloballyPositioned { trackGlass.origin = it.positionInRoot() },
@@ -103,7 +117,7 @@ internal fun GlassSlider(
             val base = lerp(stable, balanced, g)
             val blended = neon.map { lerp(balanced, it, k) }
             val cy = size.height / 2f
-            val trackH = 8.dp.toPx()
+            val trackH = 10.dp.toPx()
             val left = pad
             val right = size.width - pad
             val x = left + (right - left) * p
@@ -167,25 +181,36 @@ internal fun GlassSlider(
                     48.dp.toPx() * halo, Offset(x, cy),
                 )
             }
-        }
-        // One capsule throughout the gesture, including on devices without refraction.
-        val h = (33f + 17f * amount).dp
-        val w = (50f + 26f * amount).dp
-        val shape = RoundedCornerShape(50)
-        val white = 1f - if (glassOn) lens else 0.55f * amount
-        Box(
-            Modifier
-                .offset {
-                    val track = constraints.maxWidth - 2 * pad
-                    val cx = pad + track * fraction()
-                    IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
+            val solid = 1f - lens
+            if (solid > 0.01f) {
+                drawCircle(Color.Black.copy(alpha = 0.12f * solid), 22.5.dp.toPx(), Offset(x, cy + 2.25.dp.toPx()))
+                // The thumb itself takes the level color: blue → green, then a light core in a neon ring.
+                drawCircle(lerp(base, Neon.NightText, k), 21.dp.toPx(), Offset(x, cy), alpha = solid)
+                drawCircle(Color.White, 18.75.dp.toPx(), Offset(x, cy), alpha = 0.9f * (1f - k) * solid, style = Stroke(3.dp.toPx()))
+                if (k > 0f) {
+                    drawCircle(Brush.sweepGradient(blended + blended.first(), Offset(x, cy)), 18.75.dp.toPx(), Offset(x, cy), alpha = k * solid, style = Stroke(4.5.dp.toPx()))
                 }
-                .size(w, h)
-                .shadow((4f + 4f * amount).dp, shape)
-                .background(Color.White.copy(alpha = white), shape),
-        ) {
-            if (lens > 0.01f) {
-                val dark = com.wdtt.client.ui.theme.isDarkSurface()
+                drawCircle(Color.White, 6.dp.toPx(), Offset(x, cy), alpha = 0.85f * (1f - k) * solid)
+            }
+        }
+        // Liquid glass lens: a capsule that bends the track along its rim (the fill wraps
+        // around the edge, the background is squeezed into a bright band) and magnifies the middle.
+        if (lens > 0.01f) {
+            val dark = com.wdtt.client.ui.theme.isDarkSurface()
+            // 1.5× the former 30 dp capsule. Held, it grows only a little: at the end stops
+            // it must still fit inside the card (track inset + card padding ≈ 42 dp each side).
+            val h = (45f + 3f * lift).dp
+            val w = h * (1.4f + 0.12f * lift)
+            Box(
+                Modifier
+                    .offset {
+                        val track = constraints.maxWidth - 2 * pad
+                        val cx = pad + track * fraction()
+                        IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
+                    }
+                    .size(w, h)
+                    .shadow((2f + 5f * lift).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+            ) {
                 com.wdtt.client.ui.components.surface.LiquidGlassPanel(
                     backdrop = trackGlass,
                     cornerRadius = h / 2,
@@ -196,7 +221,7 @@ internal fun GlassSlider(
                     // up to them as a band; no colour split.
                     bezel = h * 0.22f,
                     depth = h * 0.42f,
-                    zoom = 0f,
+                    zoom = 0.04f,
                     fringe = 0f, steepRim = true, dispersion = 0f,
                     verticalBend = PowerThumbVerticalBend,
                     blur = 0.dp,

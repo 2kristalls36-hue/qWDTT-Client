@@ -42,7 +42,6 @@ class LiteSettings(context: Context) {
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         private val HAPTICS = booleanPreferencesKey("haptics")
-        /** «Парящая панель» (until 1.4 the beta «Форма под экран», key screen_fit, no longer read). */
         private val FLOATING_BAR = booleanPreferencesKey("floating_bar")
         /** «Упрощённый режим» (1.5.0): the glass is off. */
         private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
@@ -81,19 +80,20 @@ class LiteSettings(context: Context) {
         internal fun settleSimpleMode(p: androidx.datastore.preferences.core.MutablePreferences) {
             if (p[TRANSPARENCY_SETTLED] != true) {
                 when (p[GLASS_TRANSPARENCY]) {
-                    0.9f, 0.85f -> p.remove(GLASS_TRANSPARENCY)
+                    0.70f, 0.85f -> p.remove(GLASS_TRANSPARENCY)
                 }
                 p[TRANSPARENCY_SETTLED] = true
             }
             p.remove(MAGNET_REMOVED)
+            p.remove(FLOATING_BAR)
             if (p[SIMPLE_MODE_SETTLED] == true) return
             if (p[LIQUID_GLASS] == false) p[SIMPLE_MODE] = true
             p[SIMPLE_MODE_SETTLED] = true
         }
 
-        const val DEFAULT_GLASS_TRANSPARENCY = 0.70f
-        // Test builds already settled simple mode with the 85% default.
-        private val TRANSPARENCY_SETTLED = booleanPreferencesKey("glass_transparency_settled")
+        const val DEFAULT_GLASS_TRANSPARENCY = 0.90f
+        // Test builds already used glass_transparency_settled for the move to 70%.
+        private val TRANSPARENCY_SETTLED = booleanPreferencesKey("glass_transparency_settled_90")
         const val DEFAULT_WARN_DAYS = 3
         val WARN_DAY_CHOICES = listOf(1, 3, 7)
         const val DEFAULT_RECONNECT_LIMIT = 10
@@ -131,14 +131,6 @@ class LiteSettings(context: Context) {
     /** 0 — frosted, 1 — almost clear. */
     val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
     suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
-
-    /**
-     * «Парящая панель», on by default: the tab bar floats as a capsule and, with the cards and
-     * fields, follows the screen corners. Off: the bar, the search field and the headers lie
-     * flat along the screen edges, everything in its usual shape.
-     */
-    val floatingBar: Flow<Boolean> = store.data.map { it[FLOATING_BAR] ?: true }
-    suspend fun saveFloatingBar(enabled: Boolean) = store.edit { it[FLOATING_BAR] = enabled }
 
     /** See [settleSimpleMode] above. */
     suspend fun settleSimpleMode() = store.edit { settleSimpleMode(it) }

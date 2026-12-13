@@ -289,27 +289,36 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
         if (end != null && left != null && left > 0) CalendarFlip.schedule(end.minusDays(left), end) else emptyList()
     }
     val play = animate && !reduced && steps.isNotEmpty() && end != null && left != null
-    var shown by remember(end, play) { mutableStateOf(if (play && end != null && left != null) end.minusDays(left) else end) }
-    var before by remember(end, play) { mutableStateOf<java.time.LocalDate?>(null) }
-    val turn = remember(end, play) { androidx.compose.animation.core.Animatable(1f) }
+    var shown by remember(end, left, play) { mutableStateOf(if (play && end != null && left != null) end.minusDays(left) else end) }
+    var before by remember(end, left, play) { mutableStateOf<java.time.LocalDate?>(null) }
+    val turn = remember(end, left, play) { androidx.compose.animation.core.Animatable(0f) }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     if (play) {
-        LaunchedEffect(end, true) {
-            val t0 = System.nanoTime()
-            for (step in steps) {
-                val wait = step.startMs - (System.nanoTime() - t0) / 1_000_000
-                if (wait > 0) kotlinx.coroutines.delay(wait)
-                before = shown
-                shown = step.date
-                haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
-                turn.snapTo(0f)
-                turn.animateTo(1f, tween(step.flipMs, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+        LaunchedEffect(end, left, play) {
+            // One clock avoids accumulating frame rounding delays on short turns.
+            var index = -1
+            turn.animateTo(
+                CalendarFlip.TOTAL_MS.toFloat(),
+                tween(CalendarFlip.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing),
+            ) {
+                val current = steps.indexOfLast { it.startMs <= value }
+                if (current != index) {
+                    index = current
+                    before = steps.getOrNull(index - 1)?.date ?: end!!.minusDays(left!!)
+                    shown = steps[index].date
+                    if (steps[index].shouldTick) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
+                }
             }
             before = null
         }
     }
+    val progress = if (before == null) 1f else {
+        val step = steps.last { it.startMs <= turn.value }
+        val fraction = (turn.value - step.startMs) / step.flipMs
+        androidx.compose.animation.core.FastOutLinearInEasing.transform(fraction.coerceIn(0f, 1f))
+    }
     // The count follows the leaf being turned, so the figure and the calendar stop together.
-    val countedDays = if (play) shown?.let { CalendarFlip.countAt(end!!.minusDays(left!!), before, it, turn.value).toLong() } else left
+    val countedDays = if (play) shown?.let { CalendarFlip.countAt(end!!.minusDays(left!!), before, it, progress).toLong() } else left
     val figure = if (view.tone == SubscriptionTone.Normal) MaterialTheme.colorScheme.onSurface else tone
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -343,7 +352,7 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
                 Text(view.period, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        shown?.let { FlippingLeaf(it, before, turn.value, view.untilText, tone) }
+        shown?.let { FlippingLeaf(it, before, progress, view.untilText, tone) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(8.dp).background(tone, CircleShape))

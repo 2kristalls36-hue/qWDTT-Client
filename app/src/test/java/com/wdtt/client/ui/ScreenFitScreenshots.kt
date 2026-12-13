@@ -50,7 +50,7 @@ class ScreenFitScreenshots {
         Thread.sleep(100); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeBy(160)
     }
 
-    private fun run(dir: String, shape: ScreenShape, level: PowerLevel, glass: Boolean, clear: Float = 0.5f, newYear: Boolean = false, theme: String? = null, docked: Boolean = false) {
+    private fun run(dir: String, shape: ScreenShape, level: PowerLevel, glass: Boolean, clear: Float = 0.5f, newYear: Boolean = false, theme: String? = null) {
         screenShapeOverride = shape
         if (newYear) com.wdtt.client.ui.festive.festiveDateOverride = java.time.LocalDate.of(2026, 12, 31)
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -59,7 +59,6 @@ class ScreenFitScreenshots {
             LiteSettings(ctx).savePowerLevel(level)
             LiteSettings(ctx).saveSimpleMode(!glass)
             // The floating bar fits itself to the screen; off, the bar lies on the bottom edge.
-            LiteSettings(ctx).saveFloatingBar(!docked)
             LiteSettings(ctx).saveGlassTransparency(clear)
             if (theme != null) com.wdtt.client.SettingsStore(ctx).saveThemeMode(theme)
         }
@@ -116,10 +115,10 @@ class ScreenFitScreenshots {
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
     fun buttons44() = run("b44", ScreenShape(44.dp, false), PowerLevel.Balanced, glass = true)
 
-    // «Парящая панель» off: the bar, the search strip and the header plate along the edges.
+    // simple mode: the bar, the search strip and the header plate along the edges.
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-night-xxhdpi")
-    fun dockedGlassDark() = run("docked_glass_dark", ScreenShape(44.dp, true), PowerLevel.Balanced, glass = true, clear = 0.9f, docked = true)
+    fun dockedPlainDark() = run("docked_plain_dark", ScreenShape(44.dp, true), PowerLevel.Balanced, glass = false, theme = "dark")
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
-    fun dockedPlainLight() = run("docked_plain_light", ScreenShape(44.dp, true), PowerLevel.Stable, glass = false, docked = true, theme = "light")
+    fun dockedPlainLight() = run("docked_plain_light", ScreenShape(44.dp, true), PowerLevel.Stable, glass = false, theme = "light")
 }

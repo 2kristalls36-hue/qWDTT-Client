@@ -149,7 +149,7 @@ fun PowerCard(
                 },
             ),
     ) {
-        if (k > 0.01f && !festive) NeonAura(colors.neon, k * (if (night.dark) 1f else 0.7f)) { puck.center(pos.value) - cardRoot }
+        if (k > 0.01f && !festive && !com.wdtt.client.ui.LocalSimpleMode.current) NeonAura(colors.neon, k * (if (night.dark) 1f else 0.7f)) { puck.center(pos.value) - cardRoot }
         Column(
             Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -349,6 +349,48 @@ private fun PowerSlider(
     var pressed by remember { mutableStateOf(false) }
     LaunchedEffect(level, dragging) {
         if (!dragging) pos.settleTo(level.ordinal / 2f)
+    }
+    if (com.wdtt.client.ui.LocalSimpleMode.current) {
+        val accent = levelColors(level).accent
+        androidx.compose.material3.Slider(
+            value = level.ordinal.toFloat(),
+            valueRange = 0f..2f,
+            steps = 1,
+            enabled = !locked,
+            onValueChange = { value ->
+                val next = PowerLevel.fromIndex(value.roundToInt())
+                if (!locked && next != level) {
+                    feelStop(haptics, next.ordinal)
+                    onLevelChange(next)
+                }
+            },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = accent, activeTrackColor = accent,
+            ),
+            modifier = Modifier.fillMaxWidth().testTag("power-slider")
+                .semantics { stateDescription = level.title }
+                // Observe movement without consuming Material's gestures.
+                .pointerInput(locked, haptics) {
+                    if (locked) return@pointerInput
+                    awaitPointerEventScope {
+                        var previous = -1
+                        while (true) {
+                            val change = awaitPointerEvent().changes.first()
+                            if (!change.pressed) {
+                                previous = -1
+                                continue
+                            }
+                            val f = (change.position.x / size.width).coerceIn(0f, 1f)
+                            val notch = (f * NOTCHES).roundToInt()
+                            if (previous >= 0 && previous != notch && notch % (NOTCHES / 2) != 0) {
+                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Detent, notchStrength(f))
+                            }
+                            previous = notch
+                        }
+                    }
+                },
+        )
+        return
     }
     val motion = rememberMotionScale()
     val flow by com.wdtt.client.ui.motion.loopWhileShown((2400 / motion).toInt(), "sliderFlow")

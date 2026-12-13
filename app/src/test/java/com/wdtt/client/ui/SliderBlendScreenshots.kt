@@ -46,13 +46,13 @@ class SliderBlendScreenshots {
         compose.mainClock.advanceTimeBy(500)
         val stops = listOf(0f, 0.25f, 0.5f, 0.62f, 0.75f, 0.88f, 1f)
         compose.onNodeWithTag("power-slider").performTouchInput {
-            val pad = 22.dp.toPx()
+            val pad = com.wdtt.client.ui.home.SliderInset.toPx()
             fun x(f: Float) = pad + (width - 2 * pad) * f
             down(Offset(x(0f), centerY))
         }
         stops.forEachIndexed { i, f ->
             compose.onNodeWithTag("power-slider").performTouchInput {
-                val pad = 22.dp.toPx()
+                val pad = com.wdtt.client.ui.home.SliderInset.toPx()
                 moveTo(Offset(pad + (width - 2 * pad) * f, centerY))
             }
             compose.mainClock.advanceTimeBy(400)

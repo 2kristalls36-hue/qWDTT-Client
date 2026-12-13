@@ -199,8 +199,6 @@ class UiTour {
         shot(dir, "11c_settings_vk")
         swipeSheetUp("ИНТЕРФЕЙС", optional = true)
         shot(dir, "11d_settings_interface")
-        swipeSheetUp("БЕТА-ФУНКЦИИ", optional = true)
-        shot(dir, "11e_settings_beta")
         // To the end of the settings: updates, support, the journal.
         repeat(3) {
             compose.onRoot().performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.15f, durationMillis = 300) }

@@ -43,13 +43,13 @@ class SimpleModeSettingsTest {
 
     @Test fun textsForEveryState() {
         assertEquals("Упрощённый режим", SimpleModeText.TITLE)
-        assertEquals("Панель вкладок отображается в виде стекла.", SimpleModeText.hint(false, true, true))
+        assertEquals("Панель вкладок отображается в виде стекла и парит над экраном.", SimpleModeText.hint(false, true, true))
         assertEquals(
-            "Панель вкладок отображается в виде стекла.\nНа этом устройстве стекло отображается в упрощённом виде.",
+            "Панель вкладок отображается в виде стекла и парит над экраном.\nНа этом устройстве стекло отображается в упрощённом виде.",
             SimpleModeText.hint(false, true, false),
         )
         assertEquals(
-            "Панель вкладок отображается без эффекта стекла, вкладки переключаются без анимации.",
+            "Панель вкладок отображается у края экрана без эффекта стекла, вкладки переключаются без анимации.",
             SimpleModeText.hint(true, true, true),
         )
         assertEquals("Эффект стекла доступен на Android 13 и новее.", SimpleModeText.hint(false, false, false))
@@ -71,12 +71,13 @@ class SimpleModeSettingsTest {
         compose.onAllNodesWithText("Прозрачность").assertCountEquals(0)
     }
 
-    @Test fun noMagnetAndOnlyFloatingBarInBeta() {
+    @Test fun noMagnetOrBetaSection() {
         show(simple = false)
-        scrollTo("Парящая панель")
+        scrollTo(SimpleModeText.TITLE)
+        compose.onAllNodesWithText("Бета-функции", ignoreCase = true).assertCountEquals(0)
         compose.onAllNodesWithText("Магнит").assertCountEquals(0)
         compose.onAllNodesWithText("Жидкое стекло").assertCountEquals(0)
-        compose.onNodeWithText("Парящая панель").assertExists()
-        compose.onNodeWithText("Функции в разработке. Их вид и поведение могут измениться.").assertExists()
+        compose.onAllNodesWithText("Парящая панель").assertCountEquals(0)
+        compose.onAllNodesWithText("Функции в разработке. Их вид и поведение могут измениться.").assertCountEquals(0)
     }
 }

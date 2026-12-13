@@ -24,7 +24,7 @@ import com.wdtt.client.ui.components.surface.LocalGlassBackdrop
 import com.wdtt.client.ui.theme.isDarkSurface
 
 /**
- * «Парящая панель» off: the tab bar lies flat along the bottom edge of the screen instead of
+ * simple mode: the tab bar lies flat along the bottom edge of the screen instead of
  * floating as a capsule, the search field (or wide button) above it joins it as a strip, and
  * the header plate of a scrolled page spans the top edge, status bar included.
  */

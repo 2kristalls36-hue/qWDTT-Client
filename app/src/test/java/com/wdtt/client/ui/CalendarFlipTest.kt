@@ -26,7 +26,7 @@ class CalendarFlipTest {
         val end = today.plusDays(350)
         val steps = CalendarFlip.schedule(today, end)
         assertEquals(CalendarFlip.MAX_BETWEEN + 1, steps.size)
-        assertTrue(steps.size - 1 in 5..8)
+        assertEquals(13, steps.size)
         assertEquals(end, steps.last().date)
         // Strictly ahead, evenly spaced (to the day).
         val days = steps.map { java.time.temporal.ChronoUnit.DAYS.between(today, it.date) }
@@ -36,17 +36,22 @@ class CalendarFlipTest {
     }
 
     @Test fun timingStartsQuickSlowsDownAndEndsTogether() {
-        val steps = CalendarFlip.schedule(today, today.plusDays(100))
-        assertEquals(0, steps.first().startMs)
-        val gaps = steps.zipWithNext { a, b -> b.startMs - a.startMs }
-        assertTrue(gaps.zipWithNext().all { (a, b) -> b >= a })
-        assertTrue(gaps.first() < gaps.last())
-        // Every turn ends before the next begins; the last ends at the total, 625 ms.
-        steps.zipWithNext().forEach { (a, b) -> assertTrue(a.startMs + a.flipMs <= b.startMs) }
-        val last = steps.last()
-        assertEquals(CalendarFlip.TOTAL_MS, last.startMs + last.flipMs)
-        assertEquals(625, CalendarFlip.TOTAL_MS)
-        assertEquals(95, CalendarFlip.FLIP_MS)
+        for (days in 1..13) {
+            val steps = CalendarFlip.schedule(today, today.plusDays(days.toLong()))
+            assertEquals(days, steps.size)
+            assertEquals(0, steps.first().startMs)
+            assertEquals(625, steps.sumOf { it.flipMs })
+            steps.zipWithNext().forEach { (a, b) ->
+                assertEquals(a.startMs + a.flipMs, b.startMs)
+                assertTrue(a.flipMs <= b.flipMs)
+            }
+            steps.forEach { assertEquals(it.flipMs >= 35, it.shouldTick) }
+            if (days == 13) {
+                assertTrue(!steps.first().shouldTick)
+                assertTrue(steps.last().flipMs > 3 * steps.first().flipMs)
+                assertTrue(steps.takeLast(3).zipWithNext().all { (a, b) -> b.flipMs > a.flipMs })
+            }
+        }
     }
 
     @Test fun singleDayTurnsOnce() {
@@ -59,6 +64,15 @@ class CalendarFlipTest {
         val today = java.time.LocalDate.of(2026, 12, 12)
         val end = today.plusDays(30)
         val steps = CalendarFlip.schedule(today, end)
+        var previous = today
+        var count = 0
+        for (step in steps) {
+            assertEquals(count, CalendarFlip.countAt(today, previous, step.date, 0f))
+            count = CalendarFlip.countAt(today, previous, step.date, 1f)
+            assertEquals(step.date, today.plusDays(count.toLong()))
+            previous = step.date
+        }
+        assertEquals(30, count)
         // Before the first leaf turns, nothing is counted.
         org.junit.Assert.assertEquals(0, CalendarFlip.countAt(today, null, today, 1f))
         // Halfway through a turn the count is halfway between the two leaves.

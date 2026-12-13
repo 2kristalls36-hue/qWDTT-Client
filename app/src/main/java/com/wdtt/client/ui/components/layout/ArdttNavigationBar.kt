@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.drawBehind
 import com.wdtt.client.ui.festive.SleighTrain
 import com.wdtt.client.ui.festive.drawSleighTab
@@ -354,7 +355,7 @@ fun ArdttNavigationBar(
     // and its corners run concentric with the screen's (radius = screen radius − gap).
     // Otherwise (buttons at the bottom, unknown corners) it keeps its usual place.
     val screen = LocalScreenShape.current
-    // «Парящая панель» off: flat along the bottom edge, edge to edge, over the system
+    // simple mode: flat along the bottom edge, edge to edge, over the system
     // navigation area (its own content kept above it).
     val docked = LocalBarDocked.current
     val navInset = if (docked) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
@@ -375,7 +376,7 @@ fun ArdttNavigationBar(
     val dropletBase = if (docked) NavBarDefaults.GlassCorner else barRadius
     val dropletRadius = (dropletBase - NavBarDefaults.DropletInset)
         .coerceAtLeast(NavBarDefaults.MinDropletCorner)
-    val outer = if (docked) {
+    val outer = (if (docked) {
         modifier.fillMaxWidth().dockedHairline(DockedEdge.Top)
     } else if (fitted) {
         modifier
@@ -390,7 +391,7 @@ fun ArdttNavigationBar(
                 horizontal = NavBarDefaults.OuterPadding,
                 vertical = NavBarDefaults.TrackPadding,
             )
-    }
+    }).testTag("tabBar")
     // Selection droplet: follows the finger when dragged across the bar, then is pulled
     // into the nearest tab and that tab opens. A plain tap works as before.
     val count = items.size

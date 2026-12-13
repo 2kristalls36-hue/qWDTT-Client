@@ -2,7 +2,6 @@ package com.wdtt.client.ui.profiles
 
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -12,16 +11,15 @@ import kotlin.math.roundToInt
  */
 internal object CalendarFlip {
     /** Leaves between today and the end date (fewer when there are fewer days). */
-    const val MAX_BETWEEN = 6
+    const val MAX_BETWEEN = 12
     /** The whole turning and counting, from the first leaf to the last one stopping. */
     const val TOTAL_MS = 625
-    /** The longest turn of one leaf (the last one); earlier ones are shorter. */
-    const val FLIP_MS = 95
-    /** How much later each next leaf comes than the one before. */
-    private const val SLOWING = 1.7f
+    private const val MIN_TICK_MS = 35
 
     /** A leaf showing [date], its turn beginning [startMs] after the start and lasting [flipMs]. */
-    data class Step(val date: LocalDate, val startMs: Int, val flipMs: Int)
+    data class Step(val date: LocalDate, val startMs: Int, val flipMs: Int) {
+        val shouldTick get() = flipMs >= MIN_TICK_MS
+    }
 
     /**
      * The days counted while a leaf turns from [before] to [shown] ([progress] 0 to 1): the count
@@ -39,13 +37,15 @@ internal object CalendarFlip {
         if (days <= 0) return emptyList()
         val between = (days - 1).coerceAtMost(MAX_BETWEEN)
         val dates = (1..between).map { i -> today.plusDays((days.toLong() * i / (between + 1.0)).roundToInt().toLong()) } + end
-        if (dates.size == 1) return listOf(Step(end, 0, FLIP_MS))
-        val last = dates.size - 1
-        val span = TOTAL_MS - FLIP_MS
-        val starts = dates.indices.map { i -> (span * (i.toFloat() / last).pow(SLOWING)).roundToInt() }
-        return dates.mapIndexed { i, d ->
-            val flip = if (i == last) FLIP_MS else (starts[i + 1] - starts[i]).coerceIn(1, FLIP_MS)
-            Step(d, starts[i], flip)
+        // Round cumulative boundaries to keep the total exact. The linear term
+        // gives quick leaves enough time on screen, the cubic term stretches the final turns.
+        fun boundary(i: Int): Int {
+            val x = i.toDouble() / dates.size
+            return (TOTAL_MS * (x + x * x * x) / 2).roundToInt()
+        }
+        return dates.mapIndexed { i, date ->
+            val start = boundary(i)
+            Step(date, start, boundary(i + 1) - start)
         }
     }
 }

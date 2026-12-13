@@ -29,8 +29,6 @@ object StartupSettings {
         private set
     var glassTransparency: Float? by mutableStateOf(null)
         private set
-    var floatingBar: Boolean? by mutableStateOf(null)
-        private set
 
     /** The values as the screens read them now; null leaves a value as it is. */
     fun keep(
@@ -38,13 +36,11 @@ object StartupSettings {
         powerLevel: PowerLevel? = null,
         simpleMode: Boolean? = null,
         glassTransparency: Float? = null,
-        floatingBar: Boolean? = null,
     ) {
         themeMode?.let { if (it != this.themeMode) this.themeMode = it }
         powerLevel?.let { if (it != this.powerLevel) this.powerLevel = it }
         simpleMode?.let { if (it != this.simpleMode) this.simpleMode = it }
         glassTransparency?.let { if (it != this.glassTransparency) this.glassTransparency = it }
-        floatingBar?.let { if (it != this.floatingBar) this.floatingBar = it }
     }
 
     /** Everything is read (or reading failed and the defaults stand). */
@@ -61,7 +57,6 @@ object StartupSettings {
             powerLevel = lite.powerLevel.first()
             simpleMode = lite.simpleMode.first()
             glassTransparency = lite.glassTransparency.first()
-            floatingBar = lite.floatingBar.first()
         } finally {
             ready = true
         }

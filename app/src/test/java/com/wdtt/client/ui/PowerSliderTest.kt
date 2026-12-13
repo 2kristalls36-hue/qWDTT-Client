@@ -3,6 +3,9 @@ package com.wdtt.client.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -26,18 +29,30 @@ class PowerSliderTest {
 
     private var level by mutableStateOf(PowerLevel.Balanced)
 
-    private fun setUp(locked: Boolean = false) {
+    private fun setUp(locked: Boolean = false, simple: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ArdttTheme("dark") { PowerCard(level = level, locked = locked, onLevelChange = { level = it }) }
+            androidx.compose.runtime.CompositionLocalProvider(LocalSimpleMode provides simple) {
+                ArdttTheme("dark") { PowerCard(level = level, locked = locked, onLevelChange = { level = it }) }
+            }
         }
         compose.mainClock.advanceTimeBy(500)
     }
 
-    /** Fraction of the track; the track is inset 14 dp on each side. */
+    @Test fun simpleSliderHasThreePositionsAndRespondsToTap() {
+        setUp(simple = true)
+        val slider = compose.onNodeWithTag("power-slider")
+        slider.assertRangeInfoEquals(ProgressBarRangeInfo(1f, 0f..2f, steps = 1))
+        slider.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.9f, centerY)) }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(PowerLevel.Maximum, level)
+        slider.assertRangeInfoEquals(ProgressBarRangeInfo(2f, 0f..2f, steps = 1))
+    }
+
+    /** Fraction of the track; the track is inset 22 dp on each side. */
     private fun drag(from: Float, to: Float) {
         compose.onNodeWithTag("power-slider").performTouchInput {
-            val pad = 22.dp.toPx()
+            val pad = com.wdtt.client.ui.home.SliderInset.toPx()
             fun x(f: Float) = pad + (width - 2 * pad) * f
             val y = centerY
             down(androidx.compose.ui.geometry.Offset(x(from), y))

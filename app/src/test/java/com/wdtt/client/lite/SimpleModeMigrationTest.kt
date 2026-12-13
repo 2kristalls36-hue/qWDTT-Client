@@ -12,6 +12,16 @@ class SimpleModeMigrationTest {
     private val simple = booleanPreferencesKey("simple_mode")
     private val magnet = booleanPreferencesKey("magnet")
 
+    @Test fun removesFloatingPreferenceEvenAfterMigration() {
+        val key = booleanPreferencesKey("floating_bar")
+        val p = mutablePreferencesOf()
+        LiteSettings.settleSimpleMode(p)
+        p[key] = false
+        LiteSettings.settleSimpleMode(p)
+        assertNull(p[key])
+        assertNull(p[simple])
+    }
+
     @Test fun glassSavedOffBecomesSimpleMode() {
         val p = mutablePreferencesOf(glass to false)
         LiteSettings.settleSimpleMode(p)
@@ -46,18 +56,16 @@ class SimpleModeMigrationTest {
 
     @Test fun oldDefaultTransparencyGivesWayToTheNewOne() {
         val key = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
-        val old = mutablePreferencesOf(key to 0.9f)
-        LiteSettings.settleSimpleMode(old)
-        assertNull(old[key])
-        val beta = mutablePreferencesOf(androidx.datastore.preferences.core.booleanPreferencesKey("simple_mode_settled") to true, key to 0.85f)
-        LiteSettings.settleSimpleMode(beta)
-        assertNull(beta[key])
-        beta[key] = 0.85f
-        LiteSettings.settleSimpleMode(beta)
-        assertEquals(0.85f, beta[key])
-        val chosen = mutablePreferencesOf(key to 0.6f)
-        LiteSettings.settleSimpleMode(chosen)
-        assertEquals(0.6f, chosen[key])
-        assertEquals(0.70f, LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+        val settled = androidx.datastore.preferences.core.booleanPreferencesKey("glass_transparency_settled")
+        val simple = androidx.datastore.preferences.core.booleanPreferencesKey("simple_mode_settled")
+        for (value in listOf(0.85f, 0.70f, 0.90f, 0.7001f, 0.8499f, 0.6f)) {
+            val beta = mutablePreferencesOf(simple to true, settled to true, key to value)
+            LiteSettings.settleSimpleMode(beta)
+            if (value == 0.85f || value == 0.70f) assertNull(beta[key]) else assertEquals(value, beta[key])
+            beta[key] = value
+            LiteSettings.settleSimpleMode(beta)
+            assertEquals(value, beta[key])
+        }
+        assertEquals(0.90f, LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
     }
 }

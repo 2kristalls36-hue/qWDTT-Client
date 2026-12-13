@@ -11,7 +11,7 @@ import com.wdtt.client.ui.theme.ArdttSpacing
 
 /**
  * Bottom-edge geometry shared by the floating tab pill and every sticky CTA.
- * Content scrolls edge-to-edge underneath both. With «Парящая панель» off ([LocalBarDocked])
+ * Content scrolls edge-to-edge underneath both. In simple mode ([LocalBarDocked])
  * the bar lies flat on the bottom edge and what sits above it joins it as a strip.
  */
 object ArdttBottomChrome {

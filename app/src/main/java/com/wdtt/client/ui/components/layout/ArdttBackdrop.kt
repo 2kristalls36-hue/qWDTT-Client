@@ -58,6 +58,8 @@ private fun rememberBackdropBrush(): Brush {
  * cone; share of the radius to share of the colour.
  */
 internal val GLOW_STOPS = floatArrayOf(0f, 0.2f, 0.42f, 0.66f, 0.85f, 1f)
+/** Owner's decision (1.5.0): the glows at half their former strength. */
+internal const val GLOW_STRENGTH = 0.5f
 internal val GLOW_FADE = floatArrayOf(1f, 0.82f, 0.52f, 0.22f, 0.06f, 0f)
 
 /**
@@ -155,8 +157,9 @@ fun ArdttBackdrop(
 
 /** One glow: eased, dithered (no bands in the faint colours of a dark page). */
 private fun DrawScope.glow(c: Color, alpha: Float, center: Offset, radius: Float) {
-    if (alpha <= 0.001f) return
-    val colors = IntArray(GLOW_FADE.size) { c.copy(alpha = alpha * GLOW_FADE[it]).toArgb() }
+    val a = alpha * GLOW_STRENGTH
+    if (a <= 0.001f) return
+    val colors = IntArray(GLOW_FADE.size) { c.copy(alpha = a * GLOW_FADE[it]).toArgb() }
     val paint = android.graphics.Paint().apply {
         isDither = true
         shader = android.graphics.RadialGradient(

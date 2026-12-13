@@ -632,7 +632,7 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
         ) {
             Icon(
                 androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                tint = tone, modifier = Modifier.size(24.dp),
+                tint = tone, modifier = Modifier.size(36.dp),
             )
         }
     }

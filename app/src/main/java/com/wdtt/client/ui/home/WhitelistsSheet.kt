@@ -33,7 +33,12 @@ import androidx.compose.material.icons.rounded.CellTower
 
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
-    const val TITLE = "Белые списки в мобильной сети"
+    fun title(badge: Whitelists.Badge) = when (badge) {
+        Whitelists.Badge.Detected -> "Обнаружены белые списки в мобильной сети"
+        Whitelists.Badge.Clear -> "Белые списки не обнаружены"
+        Whitelists.Badge.Unavailable, Whitelists.Badge.Unknown -> "Проверка белых списков недоступна"
+    }
+
     const val OPERATOR = "Оператор"
     const val OPERATOR_UNKNOWN = "Не определён"
     const val NETWORK = "Сеть"
@@ -46,9 +51,7 @@ internal object WhitelistsText {
     const val DETECTED = "Обнаружены"
     const val DURATION = "Длительность"
     const val CHECKED = "Проверено"
-    const val ABOUT =
-        "Оператор пропускает только сервисы из белых списков.\n" +
-            "Подключение проходит через сервисы VK, они входят в белые списки."
+    const val ABOUT = "Подключение проходит через сервисы VK из белых списков."
 
     /** «только что», «5 минут назад», «сегодня в 14:32», «вчера в 23:10», «2 декабря в 9:05». */
     fun checked(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
@@ -136,7 +139,7 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                 )
             }
             Text(
-                WhitelistsText.TITLE,
+                WhitelistsText.title(notice.badge),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 modifier = Modifier.weight(1f),
             )
@@ -149,13 +152,8 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             val rows = buildList<Triple<String, String, Color?>> {
-                if (detected || notice.badge == Whitelists.Badge.Clear) {
-                    add(Triple(WhitelistsText.OPERATOR, details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, null))
-                    add(Triple(WhitelistsText.NETWORK,
-                        if (notice.overWifi) WhitelistsText.NETWORK_OVER_WIFI else WhitelistsText.NETWORK_MOBILE, null))
-                }
                 when (notice.badge) {
-                    Whitelists.Badge.Clear -> add(Triple("", "Белые списки не обнаружены.", null))
+                    Whitelists.Badge.Clear -> Unit
                     Whitelists.Badge.Unavailable -> add(Triple("", "Мобильная сеть недоступна.", null))
                     Whitelists.Badge.Unknown -> add(Triple("", "Не удалось проверить мобильную сеть.", null))
                     Whitelists.Badge.Detected -> {
@@ -167,12 +165,18 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                         }
                     }
                 }
+                if (detected || notice.badge == Whitelists.Badge.Clear) {
+                    add(Triple(WhitelistsText.OPERATOR, details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, null))
+                    add(Triple(WhitelistsText.NETWORK,
+                        if (notice.overWifi) WhitelistsText.NETWORK_OVER_WIFI else WhitelistsText.NETWORK_MOBILE, null))
+                }
                 if (notice.at > 0L) add(Triple(WhitelistsText.CHECKED, WhitelistsText.checked(notice.at, now), null))
             }
             rows.forEachIndexed { i, (label, value, tint) ->
                 if (i > 0) HorizontalDivider(color = scheme.outline.copy(alpha = 0.18f))
-                if (label.isEmpty()) Text(value, Modifier.padding(vertical = 12.dp))
-                else DetailRow(label, value, tint)
+                if (label.isEmpty()) {
+                    Text(value, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                } else DetailRow(label, value, tint)
             }
         }
         if (detected) Text(
@@ -206,6 +210,7 @@ private fun DetailRow(label: String, value: String, tint: Color?) {
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = tint ?: MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }

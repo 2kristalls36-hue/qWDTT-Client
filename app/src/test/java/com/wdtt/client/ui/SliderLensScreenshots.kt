@@ -51,7 +51,7 @@ class SliderLensScreenshots {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/lens_rest_$name.png")
         val node = compose.onNodeWithTag("power-slider")
         node.performTouchInput {
-            val pad = 22.dp.toPx()
+            val pad = com.wdtt.client.ui.home.SliderInset.toPx()
             down(Offset(pad + (width - 2 * pad) * level.ordinal / 2f, centerY))
         }
         compose.mainClock.advanceTimeBy(700)
@@ -111,7 +111,7 @@ class SliderLensScreenshots {
         compose.mainClock.advanceTimeBy(800)
         val node = compose.onNodeWithTag("power-slider")
         node.performTouchInput {
-            val pad = 22.dp.toPx()
+            val pad = com.wdtt.client.ui.home.SliderInset.toPx()
             val track = width - 2 * pad
             down(Offset(pad, centerY))
             for (k in 1..20) { moveTo(Offset(pad + track * 0.46f * k / 20f, centerY)); }

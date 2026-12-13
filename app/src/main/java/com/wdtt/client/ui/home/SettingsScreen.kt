@@ -388,25 +388,6 @@ fun SettingsScreen() {
             }
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                Section("Бета-функции") {
-                    Hint("Функции в разработке. Их вид и поведение могут измениться.")
-                    val floating by lite.floatingBar.collectAsStateWithLifecycle(true)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Парящая панель", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                        com.wdtt.client.ui.components.control.LiteSwitch(
-                            checked = floating,
-                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveFloatingBar(it) } },
-                        )
-                    }
-                    Hint(
-                        if (floating) "Панель вкладок парит над экраном.\nПанель, карточки и поля повторяют скругление углов экрана."
-                        else "Панель вкладок, поиск и заголовки закреплены у краёв экрана."
-                    )
-                }
-                }
-            }
-            item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
                 UpdateSection()
                 }
             }
@@ -489,9 +470,9 @@ private fun WhitelistWatchSetting(lite: LiteSettings) {
 /** «Работа в фоне»: whether the system's battery optimisation may stop the connection. */
 internal object SimpleModeText {
     const val TITLE = "Упрощённый режим"
-    const val GLASS = "Панель вкладок отображается в виде стекла."
-    const val GLASS_SIMPLIFIED = "Панель вкладок отображается в виде стекла.\nНа этом устройстве стекло отображается в упрощённом виде."
-    const val SIMPLE = "Панель вкладок отображается без эффекта стекла, вкладки переключаются без анимации."
+    const val GLASS = "Панель вкладок отображается в виде стекла и парит над экраном."
+    const val GLASS_SIMPLIFIED = "Панель вкладок отображается в виде стекла и парит над экраном.\nНа этом устройстве стекло отображается в упрощённом виде."
+    const val SIMPLE = "Панель вкладок отображается у края экрана без эффекта стекла, вкладки переключаются без анимации."
     const val UNSUPPORTED = "Эффект стекла доступен на Android 13 и новее."
 
     fun hint(simple: Boolean, supported: Boolean, refracts: Boolean): String = when {

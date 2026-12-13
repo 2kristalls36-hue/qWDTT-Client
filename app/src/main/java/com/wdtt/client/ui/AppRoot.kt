@@ -177,14 +177,9 @@ fun AppRoot(settingsStore: SettingsStore) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
     ) {
-    // «Парящая панель»: the tab bar floats and fits itself to the physical screen (rounded
-    // corners, navigation); off, it lies flat along the bottom edge.
-    val floatingSaved by lite.floatingBar.collectAsState(null)
-    val floatingOn = floatingSaved ?: startup.floatingBar ?: true
-    androidx.compose.runtime.LaunchedEffect(floatingSaved) { startup.keep(floatingBar = floatingSaved) }
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Off: as if the corners were unknown, everything keeps its usual shape.
-    val screenShape = if (floatingOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
+    val screenShape = if (glassOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
     // New Year: wakes up only from 31 December to 2 January.
     // Santa's train goes while the connection is on or being made, not while it is paused.
     val tunnelOn by com.wdtt.client.TunnelManager.running.collectAsState()
@@ -197,7 +192,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     androidx.compose.runtime.CompositionLocalProvider(
         com.wdtt.client.ui.festive.LocalFestive provides festive,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
-        com.wdtt.client.ui.components.layout.LocalBarDocked provides !floatingOn,
+        com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
+        LocalSimpleMode provides !glassOn,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
@@ -287,3 +283,5 @@ fun AppRoot(settingsStore: SettingsStore) {
     }
 }
 }
+
+internal val LocalSimpleMode = androidx.compose.runtime.staticCompositionLocalOf { false }

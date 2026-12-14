@@ -29,6 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -161,13 +164,30 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val c = if (isDarkSurface()) SupportColors.Night else SupportColors.Day
     Section(SupportText.TITLE, modifier, container = c.container, label = c.label, labeled = false) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Cup and text stand as one group in the middle of the card, so no empty strip is left
+        // on the right (owner's choice); on a narrow card the text still takes the rest.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        ) {
             CoffeeCup(c, Modifier.testTag("coffeeCup").size(width = 60.dp, height = 66.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionLabel(SupportText.TITLE, c.label)
                 // Balanced lines: both sentences break into lines of about one length.
+                // A paragraph of several lines takes the whole width it is offered, so the
+                // text reports the width of its widest line: then the group can be centred.
+                var widest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
                 Text(
                     SupportText.BODY,
+                    onTextLayout = { r ->
+                        widest = (0 until r.lineCount).maxOf { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() }
+                    },
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        val w = if (widest in 1..p.width) widest else p.width
+                        layout(w, p.height) { p.place(0, 0) }
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(
                         lineBreak = androidx.compose.ui.text.style.LineBreak(
                             strategy = androidx.compose.ui.text.style.LineBreak.Strategy.Balanced,

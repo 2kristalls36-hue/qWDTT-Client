@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,10 +161,8 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val c = if (isDarkSurface()) SupportColors.Night else SupportColors.Day
     Section(SupportText.TITLE, modifier, container = c.container, label = c.label, labeled = false) {
-        // The name and the text on the left, the cup on the right, halfway between the
-        // top edge of the card and the button (16 dp above the row, 12 dp below it).
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CoffeeCup(c, Modifier.testTag("coffeeCup").offset(y = (-2).dp).size(width = 60.dp, height = 66.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            CoffeeCup(c, Modifier.testTag("coffeeCup").size(width = 60.dp, height = 66.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionLabel(SupportText.TITLE, c.label)
                 // Balanced lines: both sentences break into lines of about one length.

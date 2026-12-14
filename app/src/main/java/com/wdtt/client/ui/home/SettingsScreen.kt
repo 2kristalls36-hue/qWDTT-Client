@@ -67,6 +67,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
@@ -725,6 +729,23 @@ private fun ArdttChoice<*>.symbolModifier(): Modifier =
 private fun ArdttChoice<*>.symbolStyle(style: androidx.compose.ui.text.TextStyle) =
     if (spoken != null) style.copy(fontSize = style.fontSize * 1.45f, lineHeight = style.lineHeight * 1.1f) else style
 
+private fun DrawScope.drawGroove(onSurface: Color, dark: Boolean) {
+    val shade = Color.Black.copy(alpha = if (dark) 0.42f else 0.24f)
+    drawRect(Brush.verticalGradient(
+        listOf(shade, Color.Transparent), endY = 4.dp.toPx(),
+    ))
+
+    val light = Color.White.copy(alpha = if (dark) 0.22f else 0.72f)
+    val edge = onSurface.copy(alpha = if (dark) 0.16f else 0.14f)
+    val width = 1.5.dp.toPx()
+    val inset = width / 2
+    drawRoundRect(
+        Brush.verticalGradient(listOf(edge, edge, light)),
+        Offset(inset, inset), Size(size.width - width, size.height - width),
+        CornerRadius(size.height / 2 - inset), style = Stroke(width),
+    )
+}
+
 @Composable
 internal fun <T> SettingsChoices(
     choices: List<ArdttChoice<T>>,
@@ -779,6 +800,8 @@ internal fun <T> SettingsChoices(
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { GlassBackdrop(layer) }
     val card = com.wdtt.client.ui.theme.liteCardColor()
+    val dark = com.wdtt.client.ui.theme.isDarkSurface()
+    val onSurface = MaterialTheme.colorScheme.onSurface
     val accent = liteSwitchOnColor()
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(group) {
@@ -835,17 +858,6 @@ internal fun <T> SettingsChoices(
             }
         }
 
-        Box(Modifier.matchParentSize().glassBackdropSource(backdrop, card)
-            .padding(vertical = 2.dp).clip(RoundedCornerShape(50)).drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.14f))
-                val inset = 2.dp.toPx().coerceAtMost(size.height / 2)
-                drawRect(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.28f),
-                    inset / size.height to Color.Transparent,
-                    (1f - inset / size.height) to Color.White.copy(alpha = 0f),
-                    1f to Color.White.copy(alpha = 0.32f),
-                ))
-            })
         val pos = (drag ?: position).coerceIn(0f, count - 1f)
         val i = pos.toInt()
         val j = minOf(i + 1, count - 1)
@@ -856,49 +868,56 @@ internal fun <T> SettingsChoices(
         val w = (slot - 3.dp).coerceAtLeast(1.dp) * (1f + 0.12f * lift)
         val start = interpolate(edges) + slot / 2 - w / 2
         val gap = 4.dp
+        // Record the groove and prism-coloured labels together, below the lens.
+        Box(Modifier.glassBackdropSource(backdrop, card)) {
+            Box(Modifier.matchParentSize()
+                .padding(vertical = 2.dp).clip(RoundedCornerShape(50)).drawBehind {
+                    drawGroove(onSurface, dark)
+                })
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val width = w.roundToPx().toFloat()
+                    val offset = start.roundToPx().toFloat()
+                    val left = if (rtl) size.width - offset - width else offset
+                    val top = gap.roundToPx().toFloat()
+                    val bottom = size.height - top
+                    val lens = Path().apply {
+                        addRoundRect(RoundRect(left, top, left + width, bottom, CornerRadius((bottom - top) / 2)))
+                    }
+                    clipPath(lens) { drawRect(accent, blendMode = BlendMode.SrcAtop) }
+                }) {
+                choices.forEachIndexed { i, choice ->
+                    val active = choice.value == selected
+                    val weight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                    Box(
+                        Modifier.width(with(density) { widths[i].toDp() }).heightIn(min = 48.dp).fillMaxHeight()
+                            .selectable(active, interactions, null, enabled, Role.RadioButton) {
+                                if (!active) feelStop(haptics, 1)
+                                onSelect(choice.value)
+                            }.padding(horizontal = 3.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val minWidth = measurer.measure(
+                            choice.label, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
+                            softWrap = false,
+                        ).size.width
+                        FitText(
+                            choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), fontWeight = weight,
+                            maxLines = if (minWidth > widths[i] - padding) 2 else 1,
+                            color = if (active) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
         BoxWithConstraints(Modifier.matchParentSize()) {
             SliderLens(
                 backdrop, maxHeight - gap * 2, lift, 1f, card,
                 Modifier.offset(start, gap).size(w, maxHeight - gap * 2),
             )
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val width = w.roundToPx().toFloat()
-                val offset = start.roundToPx().toFloat()
-                val left = if (rtl) size.width - offset - width else offset
-                val top = gap.roundToPx().toFloat()
-                val bottom = size.height - top
-                val lens = Path().apply {
-                    addRoundRect(RoundRect(left, top, left + width, bottom, CornerRadius((bottom - top) / 2)))
-                }
-                clipPath(lens) { drawRect(accent, blendMode = BlendMode.SrcAtop) }
-            }) {
-            choices.forEachIndexed { i, choice ->
-                val active = choice.value == selected
-                val weight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                Box(
-                    Modifier.width(with(density) { widths[i].toDp() }).heightIn(min = 48.dp).fillMaxHeight()
-                        .selectable(active, interactions, null, enabled, Role.RadioButton) {
-                            if (!active) feelStop(haptics, 1)
-                            onSelect(choice.value)
-                        }.padding(horizontal = 3.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val minWidth = measurer.measure(
-                        choice.label, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
-                        softWrap = false,
-                    ).size.width
-                    FitText(
-                        choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), fontWeight = weight,
-                        maxLines = if (minWidth > widths[i] - padding) 2 else 1,
-                        color = if (active) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 }

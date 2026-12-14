@@ -95,6 +95,33 @@ class SliderLensScreenshots {
     @Test fun switchLight() = switchShot("light", "light")
     @Test fun switchDark() = switchShot("dark", "dark")
 
+    @Test fun settingsGlass() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme(themeMode = "dark") {
+                CompositionLocalProvider(
+                    LocalGlassBackdrop provides GlassBackdrop(rememberGraphicsLayer()),
+                    com.wdtt.client.ui.LocalSimpleMode provides false,
+                ) {
+                    Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp).testTag("choices")) {
+                        val labels = listOf("Светлая", "Системная", "Тёмная")
+                        com.wdtt.client.ui.home.SettingsChoices(
+                            labels.map { com.wdtt.client.ui.components.control.ArdttChoice(it, it) },
+                            labels[1], {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("choices").performTouchInput {
+            down(center)
+            moveTo(Offset(width * 0.64f, centerY))
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_glass.png")
+    }
+
     @Test fun afterRelease() {
         compose.mainClock.autoAdvance = false
         compose.setContent {

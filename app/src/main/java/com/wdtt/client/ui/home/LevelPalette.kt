@@ -83,6 +83,23 @@ internal fun levelColors(level: PowerLevel): LevelColors {
     }
 }
 
+/**
+ * Accent of switches and of the label under the settings lens. As the level accent, except on
+ * «Максимальный» in a light theme: the cyan of the neon is weak on white, so violet (owner's choice).
+ * [festive] is passed in: AppRoot computes this before it provides LocalFestive.
+ */
+@Composable
+internal fun switchAccent(level: PowerLevel, festive: Boolean): Color {
+    // The chosen theme, not the system one: a light theme over a dark system stays violet.
+    val dark = com.wdtt.client.ui.theme.isDarkSurface()
+    return when {
+        level != PowerLevel.Maximum -> levelColors(level).accent
+        festive -> com.wdtt.client.ui.festive.GarlandColors[1]
+        dark -> Neon.Dark[1]
+        else -> Neon.Light[0]
+    }
+}
+
 private fun Color.luminanceIsDark(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
 
 /** Ping quality colors, shared by the home chip, the stats tile and the profile sheet. */

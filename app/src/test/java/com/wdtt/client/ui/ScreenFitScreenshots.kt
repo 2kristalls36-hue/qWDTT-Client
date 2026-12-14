@@ -5,6 +5,7 @@ import com.wdtt.client.testing.tab as roleTab
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -118,6 +119,28 @@ class ScreenFitScreenshots {
     // simple mode: the bar, the search strip and the header plate along the edges.
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun dockedPlainDark() = run("docked_plain_dark", ScreenShape(44.dp, true), PowerLevel.Balanced, glass = false, theme = "dark")
+
+    // A weak phone on a fresh install: simple mode on, the notice under the power card;
+    // «Открыть настройки» leads to «Интерфейс».
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h740dp-xxhdpi")
+    fun autoSimpleModeNotice() {
+        screenShapeOverride = ScreenShape(44.dp, true)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        runBlocking {
+            FakeAndroidKeyStore.install()
+            // The store outlives one test in this process: start from a fresh install.
+            LiteSettings(ctx).forgetSimpleModeChoice()
+            LiteSettings(ctx).settleSimpleMode({ true }, { true })
+        }
+        compose.mainClock.autoAdvance = false
+        ActivityScenario.launch(MainActivity::class.java)
+        settle(10)
+        captureScreenRoboImage("build/outputs/roborazzi/screenfit/auto_simple/home.png")
+        compose.onNodeWithText("Открыть настройки").performClick()
+        settle(10)
+        captureScreenRoboImage("build/outputs/roborazzi/screenfit/auto_simple/settings.png")
+        compose.onNodeWithText("Упрощённый режим").assertExists()
+    }
 
     @Test @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
     fun dockedPlainLight() = run("docked_plain_light", ScreenShape(44.dp, true), PowerLevel.Stable, glass = false, theme = "light")

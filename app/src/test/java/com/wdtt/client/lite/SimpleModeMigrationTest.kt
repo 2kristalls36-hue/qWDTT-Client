@@ -69,3 +69,44 @@ class SimpleModeMigrationTest {
         assertEquals(0.90f, LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
     }
 }
+
+class AutoSimpleModeTest {
+    private val simple = booleanPreferencesKey("simple_mode")
+    private val notice = booleanPreferencesKey("simple_mode_auto_notice")
+
+    @Test fun threshold() {
+        val limit = 7L shl 29
+        assertEquals(true, WeakDevice.isWeak(false, limit - 1))
+        assertEquals(false, WeakDevice.isWeak(false, limit))
+        assertEquals(true, WeakDevice.isWeak(true, limit + 1))
+    }
+
+    @Test fun freshWeakAndManualChoice() {
+        val p = mutablePreferencesOf()
+        LiteSettings.autoSimpleMode(p, true, true)
+        LiteSettings.settleSimpleMode(p)
+        assertEquals(true, p[simple])
+        assertEquals(true, p[notice])
+        LiteSettings.chooseSimpleMode(p, false)
+        assertEquals(false, p[notice])
+        assertEquals(false, p[simple])
+    }
+
+    @Test fun updateIsNeverRechecked() {
+        val p = mutablePreferencesOf()
+        LiteSettings.autoSimpleMode(p, false, true)
+        assertEquals(true, p[booleanPreferencesKey("simple_mode_auto_checked")])
+        LiteSettings.autoSimpleMode(p, true, true)
+        assertNull(p[simple])
+        assertNull(p[notice])
+    }
+
+    @Test fun respectsExistingKeys() {
+        for (key in listOf(simple, booleanPreferencesKey("liquid_glass"), booleanPreferencesKey("simple_mode_settled"))) {
+            val p = mutablePreferencesOf(key to false)
+            LiteSettings.autoSimpleMode(p, true, true)
+            assertEquals(false, p[key])
+            assertNull(p[notice])
+        }
+    }
+}

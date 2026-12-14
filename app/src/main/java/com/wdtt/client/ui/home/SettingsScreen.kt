@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit = {}) {
     var logsOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -68,6 +68,12 @@ fun SettingsScreen() {
     val onBoot by lite.connectOnBoot.collectAsStateWithLifecycle(false)
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(openInterface) {
+        if (openInterface) {
+            listState.scrollToItem(2) // Интерфейс follows account and connection.
+            onInterfaceShown()
+        }
+    }
     // From the update notification: down to «Обновления», near the end of the list.
     val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
     LaunchedEffect(openUpdates) {

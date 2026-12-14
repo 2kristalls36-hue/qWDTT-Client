@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
@@ -43,6 +47,7 @@ internal const val KEEP_PAGES_STEP_MS = 300L
 @Composable
 fun AppRoot(settingsStore: SettingsStore) {
     var route by rememberSaveable { mutableStateOf(Routes.HOME) }
+    var openInterface by rememberSaveable { mutableStateOf(false) }
     val pageOrder = listOf(Routes.HOME, Routes.PROFILES, Routes.APPS, Routes.SETTINGS)
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pageOrder.indexOf(route).coerceAtLeast(0)) { pageOrder.size }
     // Position of the tab bar droplet, in tabs; the page strip is kept at the same place.
@@ -260,7 +265,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 }
                 // Wide windows: lists and settings in one column in the middle (Adaptive).
                 Routes.PROFILES -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore) }
-                Routes.SETTINGS -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.home.SettingsScreen() }
+                Routes.SETTINGS -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.home.SettingsScreen(openInterface) { openInterface = false } }
                 else -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.apps.AppsScreen(settingsStore) }
             }
             }
@@ -269,13 +274,15 @@ fun AppRoot(settingsStore: SettingsStore) {
         }
         val level = power
         val levelColors = com.wdtt.client.ui.home.levelColors(level)
+        // The tab bar's height, for the notice that floats just above it.
+        var barHeight by androidx.compose.runtime.remember { mutableStateOf(0) }
         ArdttNavigationBar(
             items = items,
             selectedRoute = route,
             onSelect = { route = it },
             onPosition = { dropletPos = it },
             onJump = { jumpTo = it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height },
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
@@ -284,6 +291,24 @@ fun AppRoot(settingsStore: SettingsStore) {
                     else com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.neon)
             },
         )
+        // Simple mode turned on for a weak device: told once, on the main screen.
+        val noticePending by lite.simpleModeNotice.collectAsState(false)
+        val noticeScope = androidx.compose.runtime.rememberCoroutineScope()
+        if (noticePending && !glassOn && route == Routes.HOME) {
+            com.wdtt.client.ui.home.SimpleModeNotice(
+                onClose = { noticeScope.launch { lite.dismissSimpleModeNotice() } },
+                onSettings = {
+                    noticeScope.launch { lite.dismissSimpleModeNotice() }
+                    openInterface = true
+                    route = Routes.SETTINGS
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 460.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() } + 8.dp),
+            )
+        }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
     }
     }

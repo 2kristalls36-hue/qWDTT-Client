@@ -39,6 +39,23 @@ class LiteSettings(context: Context) {
         private val HAPTICS = booleanPreferencesKey("haptics")
         private val FLOATING_BAR = booleanPreferencesKey("floating_bar")
         /** «Упрощённый режим» (1.5.0): the glass is off. */
+        private val AUTO_CHECKED = booleanPreferencesKey("simple_mode_auto_checked")
+        private val AUTO_NOTICE = booleanPreferencesKey("simple_mode_auto_notice")
+
+        internal fun autoSimpleMode(p: androidx.datastore.preferences.core.MutablePreferences, freshInstall: Boolean, weak: Boolean): Boolean {
+            if (AUTO_CHECKED in p) return false
+            p[AUTO_CHECKED] = true
+            if (!freshInstall || !weak || SIMPLE_MODE in p || LIQUID_GLASS in p || SIMPLE_MODE_SETTLED in p) return false
+            p[SIMPLE_MODE] = true
+            p[AUTO_NOTICE] = true
+            return true
+        }
+
+        internal fun chooseSimpleMode(p: androidx.datastore.preferences.core.MutablePreferences, enabled: Boolean) {
+            p[SIMPLE_MODE] = enabled
+            p[AUTO_NOTICE] = false
+        }
+
         private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
         /** Set once the glass choice of an older version has been carried over. */
         private val SIMPLE_MODE_SETTLED = booleanPreferencesKey("simple_mode_settled")
@@ -126,13 +143,38 @@ class LiteSettings(context: Context) {
 
     /** «Упрощённый режим»: no glass (the liquid glass tab bar, Android 13+, is the default). */
     val simpleMode: Flow<Boolean> = store.data.map { it[SIMPLE_MODE] ?: false }
-    suspend fun saveSimpleMode(enabled: Boolean) = store.edit { it[SIMPLE_MODE] = enabled }
+    val simpleModeNotice = store.data.map { it[AUTO_NOTICE] == true }
+    suspend fun dismissSimpleModeNotice() { store.edit { it[AUTO_NOTICE] = false } }
+    suspend fun saveSimpleMode(enabled: Boolean) = store.edit { chooseSimpleMode(it, enabled) }
     /** 0 — frosted, 1 — almost clear. */
     val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
     suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
 
     /** See [settleSimpleMode] above. */
-    suspend fun settleSimpleMode() = store.edit { settleSimpleMode(it) }
+    suspend fun settleSimpleMode(context: Context) =
+        settleSimpleMode({ WeakDevice.freshInstall(context) }, { runCatching { WeakDevice.detect(context) }.getOrDefault(false) })
+
+    /** Tests: as on a fresh install, before any choice of the glass or of simple mode. */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun forgetSimpleModeChoice() {
+        store.edit {
+            it.remove(AUTO_CHECKED); it.remove(AUTO_NOTICE); it.remove(SIMPLE_MODE)
+            it.remove(SIMPLE_MODE_SETTLED); it.remove(LIQUID_GLASS)
+        }
+    }
+
+    /** The weak device check (asked only on a fresh install), then the carry-over, in one edit. */
+    internal suspend fun settleSimpleMode(freshInstall: () -> Boolean, weakDevice: () -> Boolean) {
+        var activated = false
+        store.edit {
+            if (AUTO_CHECKED !in it) {
+                val fresh = freshInstall()
+                activated = autoSimpleMode(it, fresh, fresh && weakDevice())
+            }
+            settleSimpleMode(it)
+        }
+        if (activated) RawLog.add("[Интерфейс] упрощённый режим включён автоматически: слабое устройство")
+    }
 
 
     /** Vibration on presses, switches and results; on by default. */

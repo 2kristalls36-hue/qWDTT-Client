@@ -52,7 +52,7 @@ object StartupSettings {
         try {
             val lite = LiteSettings(context)
             // Before anything is read: the glass choice of an older version is carried over (see there).
-            runCatching { lite.settleSimpleMode() }
+            runCatching { lite.settleSimpleMode(context) }
             themeMode = SettingsStore(context).themeMode.first()
             powerLevel = lite.powerLevel.first()
             simpleMode = lite.simpleMode.first()

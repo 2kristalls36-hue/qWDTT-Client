@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
@@ -986,4 +987,44 @@ internal fun logoCharge(spanMs: Long, steps: Int = 12): List<Pair<Long, Float>> 
         val t = i / (steps - 1f)
         (weights[i] * unit).toLong().coerceAtLeast(16L) to (0.12f + 0.88f * t * t)
     }
+}
+
+/**
+ * Once, after simple mode was turned on for a weak device: what happened and where to undo it.
+ * Floats above the tab bar over the main screen, so the layout under it does not move and
+ * it fits short screens; opaque, with a light shadow.
+ */
+@Composable
+internal fun SimpleModeNotice(onClose: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surfaceContainerHigh,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp)) {
+            Row {
+                Text(
+                    SimpleModeNoticeText.BODY,
+                    Modifier.weight(1f).padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                )
+                androidx.compose.material3.IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                    androidx.compose.material3.Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = scheme.onSurfaceVariant)
+                }
+            }
+            androidx.compose.material3.TextButton(
+                onClick = onSettings,
+                modifier = Modifier.align(Alignment.End).sizeIn(minHeight = 48.dp),
+            ) { Text(SimpleModeNoticeText.ACTION) }
+        }
+    }
+}
+
+internal object SimpleModeNoticeText {
+    const val BODY = "Упрощённый режим включён для плавной работы на этом устройстве.\n" +
+        "Выключить его можно в разделе «Настройки» → «Интерфейс»."
+    const val ACTION = "Открыть настройки"
 }

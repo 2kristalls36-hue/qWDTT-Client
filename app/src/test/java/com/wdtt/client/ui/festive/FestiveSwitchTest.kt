@@ -36,7 +36,7 @@ class FestiveSwitchTest {
         compose.mainClock.advanceTimeBy(61_000)
         compose.onNodeWithText("on 2027").assertExists()
 
-        festiveDateOverride = LocalDate.of(2027, 1, 3)
+        festiveDateOverride = LocalDate.of(2027, 1, 9)
         compose.mainClock.advanceTimeBy(61_000)
         compose.onNodeWithText("off").assertExists()
     }

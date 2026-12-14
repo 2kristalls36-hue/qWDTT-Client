@@ -180,7 +180,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     val measuredShape = com.wdtt.client.ui.components.layout.rememberScreenShape()
     // Off: as if the corners were unknown, everything keeps its usual shape.
     val screenShape = if (glassOn) measuredShape else com.wdtt.client.ui.components.layout.ScreenShape.Unknown
-    // New Year: wakes up only from 31 December to 2 January.
+    // New Year: wakes up only from 31 December to 8 January.
     // Santa's train goes while the connection is on or being made, not while it is paused.
     val tunnelOn by com.wdtt.client.TunnelManager.running.collectAsState()
     val tunnelConnecting by com.wdtt.client.TunnelManager.isConnecting.collectAsState()

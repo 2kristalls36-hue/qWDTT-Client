@@ -24,28 +24,31 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * New Year decoration: on from 31 December to 2 January (the phone's own date), in every
+ * New Year decoration: on from 31 December to 8 January (the phone's own date), in every
  * build; outside those days nothing of it is drawn or runs. A preview build
  * (-PfestivePreview=true) shows it on any date.
  */
 object FestiveCalendar {
+    /** The last January day of the decoration. */
+    const val LAST_JANUARY_DAY = 8
+
     fun isActive(date: LocalDate): Boolean =
-        (date.monthValue == 12 && date.dayOfMonth == 31) || (date.monthValue == 1 && date.dayOfMonth <= 2)
+        (date.monthValue == 12 && date.dayOfMonth == 31) || (date.monthValue == 1 && date.dayOfMonth <= LAST_JANUARY_DAY)
 
     /**
-     * The New Year being met, or just met: on 31 December the next year, on 1 and 2 January
+     * The New Year being met, or just met: on 31 December the next year, from 1 to 8 January
      * this one; on any other day (a preview build) the coming one.
      */
     fun year(date: LocalDate): Int =
-        if (date.monthValue == 1 && date.dayOfMonth <= 2) date.year else date.year + 1
+        if (date.monthValue == 1 && date.dayOfMonth <= LAST_JANUARY_DAY) date.year else date.year + 1
 
-    /** The next midnight when the decoration starts (31 December) or ends (3 January). */
+    /** The next midnight when the decoration starts (31 December) or ends (9 January). */
     fun nextChange(now: LocalDateTime): LocalDateTime {
         val today = now.toLocalDate()
         val start = LocalDate.of(if (today.monthValue == 12 && today.dayOfMonth == 31) today.year + 1 else today.year, 12, 31)
             .let { if (!it.isAfter(today)) it.plusYears(1) else it }
         val endYear = if (today.monthValue == 12) today.year + 1 else today.year
-        val end = LocalDate.of(endYear, 1, 3).let { if (!it.isAfter(today)) it.plusYears(1) else it }
+        val end = LocalDate.of(endYear, 1, LAST_JANUARY_DAY + 1).let { if (!it.isAfter(today)) it.plusYears(1) else it }
         return (if (end.isBefore(start)) end else start).atStartOfDay()
     }
 

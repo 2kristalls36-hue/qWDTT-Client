@@ -61,7 +61,7 @@ class SettingsControlsTest {
     }
 
     @Test fun narrowChoicesWrapInOneRow() {
-        val labels = listOf("3", "5", "10", "Без ограничения")
+        val labels = listOf("VK Teams", "Аккаунт VK", "Ссылка")
         compose.setContent {
             Column(Modifier.width(260.dp)) {
                 SettingsChoices(labels.map { ArdttChoice(it, it) }, labels.last(), {})
@@ -70,7 +70,9 @@ class SettingsControlsTest {
         val bounds = labels.map { compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot() }
         assertTrue(bounds.zipWithNext().all { (a, b) -> a.right <= b.left && a.top == b.top })
         compose.onNodeWithText(labels.last()).assertIsSelected()
-        assertTrue(bounds.last().width > bounds.first().width)
+        // Equal segments: label centres are evenly spaced.
+        val steps = bounds.map { (it.left + it.right) / 2 }.zipWithNext { a, b -> b - a }
+        assertTrue(steps.all { kotlin.math.abs(it.value - steps.first().value) <= 1f })
         val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         compose.onNodeWithText(labels.last(), useUnmergedTree = true)
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {

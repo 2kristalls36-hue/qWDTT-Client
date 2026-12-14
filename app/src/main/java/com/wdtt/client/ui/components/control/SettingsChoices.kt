@@ -153,27 +153,10 @@ internal fun <T> SettingsChoices(
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         val padding = with(density) { 2 * 3.dp.roundToPx() }
         val available = constraints.maxWidth
-        val edges = remember(choices, style, measurer, density, available) {
-            val small = style.copy(fontSize = style.fontSize * 0.85f, fontWeight = FontWeight.SemiBold)
-            val minimum = with(density) { 48.dp.roundToPx() }
-            val whitespace = Regex("\\s+")
-            val minima = choices.map { choice ->
-                val longest = choice.label.split(whitespace).maxOf {
-                    measurer.measure(it, small, softWrap = false).size.width
-                }
-                maxOf(minimum, longest + padding)
-            }
-            val total = minima.sum()
-            // Round cumulative offsets so the segments fill the track exactly.
-            var sum = 0
-            buildList<Int> {
-                add(0)
-                minima.forEachIndexed { i, min ->
-                    sum += min
-                    add(if (total > available) (sum.toDouble() * available / total).roundToInt()
-                        else sum + (available - total) * (i + 1) / count)
-                }
-            }
+        // Equal segments: the lens is the groove divided by the number of choices, so it sits
+        // symmetrically around each label's centre.
+        val edges = remember(count, available) {
+            List(count + 1) { (it.toDouble() * available / count).roundToInt() }
         }
         val widths = edges.zipWithNext { left, right -> right - left }
         val gestures = if (!enabled) Modifier else Modifier.pointerInput(choices, rtl, haptics, edges) {
@@ -209,9 +192,11 @@ internal fun <T> SettingsChoices(
             (values[i] + (values[j] - values[i]) * (pos - i)).toDp()
         }
         val slot = interpolate(widths)
-        val w = (slot - 3.dp).coerceAtLeast(1.dp) * 1.1f
-        val start = (interpolate(edges) + slot / 2 - w / 2).coerceIn(2.dp, (maxWidth - w - 2.dp).coerceAtLeast(2.dp))
         val gap = 4.dp
+        // Same clearance from the groove on every side: 2 dp inside its edge, as above and below.
+        val inset = 2.dp
+        val w = (slot - inset * 2).coerceAtLeast(1.dp)
+        val start = interpolate(edges) + inset
         // Record the groove and prism-coloured labels together, below the lens.
         Box(Modifier.glassBackdropSource(backdrop, card)) {
             Box(Modifier.matchParentSize()

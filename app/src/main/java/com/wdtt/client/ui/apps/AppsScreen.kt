@@ -76,7 +76,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.TunnelManager
 import com.wdtt.client.ui.components.control.ArdttChoice
-import com.wdtt.client.ui.components.control.ArdttChoiceChipRow
 import com.wdtt.client.ui.components.control.ArdttSwitchRow
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.ArdttPageHeader
@@ -364,11 +363,12 @@ fun AppsScreen(settingsStore: SettingsStore) {
             } else {
             item(key = "controls") {
                 Column(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = tween(120)).padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ArdttChoiceChipRow(
-                        // Each mode keeps its own list; the count shows how many apps it holds.
+                    // Each mode keeps its own list; the count after the label shows how many apps it holds.
+                    fun withCount(label: String, count: Int) = if (count > 0) "$label $count" else label
+                    com.wdtt.client.ui.components.control.SettingsChoices(
                         choices = listOf(
-                            ArdttChoice(false, "Мимо туннеля", count = countApps(excludedRaw)),
-                            ArdttChoice(true, "Только выбранные", count = countApps(allowedRaw)),
+                            ArdttChoice(false, withCount("Мимо туннеля", countApps(excludedRaw))),
+                            ArdttChoice(true, withCount("Только выбранные", countApps(allowedRaw))),
                         ),
                         selected = onlySelected,
                         onSelect = { scope.launch { settingsStore.saveExceptionsMode(it) } },

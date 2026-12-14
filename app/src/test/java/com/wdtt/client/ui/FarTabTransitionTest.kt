@@ -57,7 +57,7 @@ class FarTabTransitionTest {
     /** Left and right edges of the first node with [text] (or that description), not cut by the screen. */
     private fun span(text: String, description: Boolean = false): ClosedFloatingPointRange<Float> {
         val nodes = (if (description) compose.onAllNodesWithContentDescription(text, useUnmergedTree = true)
-            else compose.onAllNodesWithText(text, useUnmergedTree = true)).fetchSemanticsNodes()
+            else compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true)).fetchSemanticsNodes()
         assertTrue("no «$text»", nodes.isNotEmpty())
         // The topmost: a screen's title, not the tab of the same name at the bottom.
         val n = nodes.minBy { it.positionInRoot.y }

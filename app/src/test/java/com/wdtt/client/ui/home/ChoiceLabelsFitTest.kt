@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.SettingsChoices
 import com.wdtt.client.ui.theme.ArdttTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Every real label of the shared switcher fits inside its lens with 6 dp to spare on each side:
- * on one line on 360 and 320 dp phones, on up to two lines with 1.3x font scale.
+ * on one line on 360 and 320 dp phones; with 1.3x font scale labels of several words may take
+ * two lines, a single word is never broken.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -32,58 +34,56 @@ import org.robolectric.annotation.GraphicsMode
 class ChoiceLabelsFitTest {
     @get:Rule val compose = createComposeRule()
 
-    /** Groove width = screen width minus the paddings around each switcher. */
+    /** Paddings around each switcher (screen width minus groove width) and its labels. */
     private val cases = listOf(
         "settings" to (64 to listOf("VK Teams", "Аккаунт VK", "Ссылка")),
         "theme" to (64 to listOf("Системная", "Светлая", "Тёмная")),
         "apps" to (32 to listOf("Приложения", "Сайты")),
+        "mode" to (32 to listOf("Мимо туннеля 999", "Только выбранные 999")),
         "journal" to (40 to listOf("Ошибки 999", "Все события")),
     )
 
-    private val shown = androidx.compose.runtime.mutableStateOf(Triple(0, listOf<String>(), 1f))
-
-    private fun check(screen: Int, fontScale: Float): List<String> {
+    private fun check(screen: Int, fontScale: Float) {
+        compose.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
+                ArdttTheme("dark") {
+                    Column {
+                        for ((_, case) in cases) {
+                            val (paddings, labels) = case
+                            Column(Modifier.width((screen - paddings).dp)) {
+                                SettingsChoices(labels.map { ArdttChoice(it, it) }, labels.first(), {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val density = compose.density.density
         val report = mutableListOf<String>()
         for ((name, case) in cases) {
             val (paddings, labels) = case
-            val groove = screen - paddings
-            shown.value = Triple(groove, labels, fontScale)
-            compose.waitForIdle()
-            val density = compose.density.density
-            val lens = groove.toFloat() / labels.size - 4f
+            val lens = (screen - paddings).toFloat() / labels.size - 4f
             for (label in labels) {
                 val results = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true)
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                 val layout = results.single()
                 val width = (0 until layout.lineCount).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) } / density
-                val size = layout.layoutInput.style.fontSize.value
                 val oneLine = layout.lineCount == 1 || (fontScale > 1f && ' ' in label)
                 val ok = oneLine && !layout.hasVisualOverflow && width <= lens - 12f + 0.5f &&
                     (0 until layout.lineCount).none { layout.isLineEllipsized(it) }
-                report += "%s %ddp x%.1f %-12s text %.0fdp (%.1fsp, %d lines) lens %.0fdp %s"
-                    .format(name, screen, fontScale, label, width, size, layout.lineCount, lens, if (ok) "OK" else "FAIL")
+                report += "%s %ddp x%.1f %s: text %.0fdp (%.1fsp, %d lines), lens %.0fdp %s".format(
+                    name, screen, fontScale, label, width, layout.layoutInput.style.fontSize.value,
+                    layout.lineCount, lens, if (ok) "OK" else "FAIL",
+                )
             }
         }
-        return report
+        println(report.joinToString("\n"))
+        assertTrue(report.filter { it.endsWith("FAIL") }.joinToString("\n"), report.none { it.endsWith("FAIL") })
     }
 
-    @Test fun labelsFit() {
-        compose.setContent {
-            val (groove, labels, fontScale) = shown.value
-            val d = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
-                ArdttTheme("dark") {
-                    if (labels.isNotEmpty()) androidx.compose.runtime.key(labels, groove) {
-                        Column(Modifier.width(groove.dp)) {
-                            SettingsChoices(labels.map { ArdttChoice(it, it) }, labels.first(), {})
-                        }
-                    }
-                }
-            }
-        }
-        val report = check(360, 1f) + check(320, 1f) + check(360, 1.3f)
-        println(report.joinToString("\n", "CHOICE-FIT\n"))
-        org.junit.Assert.assertTrue(report.filter { it.endsWith("FAIL") }.joinToString("\n"), report.none { it.endsWith("FAIL") })
-    }
+    @Test fun phone360() = check(360, 1f)
+    @Test fun phone320() = check(320, 1f)
+    @Test fun largeFont() = check(360, 1.3f)
 }

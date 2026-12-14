@@ -698,26 +698,7 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
                 } while (continueWhitelistWave(completed, check.isActive))
                 phase.floatValue = 0f
             }
-            Canvas(Modifier.size(36.dp)) {
-                val unit = size.minDimension / 24f
-                fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
-                val hub = point(12f, 10f)
-                drawCircle(tone, 2f * unit, hub)
-                for (x in listOf(8f, 16f)) {
-                    drawLine(tone, hub, point(x, 22f), 2f * unit, StrokeCap.Round)
-                }
-                drawLine(tone, point(10f, 18f), point(14f, 18f), 2f * unit, StrokeCap.Round)
-                fun arcs(radius: Float, peak: Float) {
-                    val pulse = (1f - kotlin.math.abs(phase.floatValue - peak) / 0.33f).coerceAtLeast(0f)
-                    val r = radius * unit
-                    val stroke = Stroke((2f + 1.5f * pulse * pulse * (3f - 2f * pulse)) * unit, cap = StrokeCap.Round)
-                    for (angle in listOf(-45f, 135f)) {
-                        drawArc(tone, angle, 90f, false, hub - Offset(r, r), Size(2 * r, 2 * r), style = stroke)
-                    }
-                }
-                arcs(5f, 0.33f)
-                arcs(9f, 0.67f)
-            }
+            Canvas(Modifier.size(36.dp)) { drawTower(tone, phase.floatValue) }
         }
     }
     if (open) WhitelistsSheet(notice, tone, onDismiss = { open = false })

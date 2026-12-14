@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.lite.Whitelists
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
-import androidx.compose.material.icons.rounded.CellTower
 
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
@@ -133,10 +132,7 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                     .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    androidx.compose.material.icons.Icons.Rounded.CellTower, contentDescription = null,
-                    tint = tone, modifier = Modifier.size(22.dp),
-                )
+                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) { drawTower(tone) }
             }
             Text(
                 WhitelistsText.title(notice.badge),

@@ -62,9 +62,9 @@ fun LogsSheet(onDismiss: () -> Unit) {
 
     ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-        com.wdtt.client.ui.components.control.ArdttChoiceChipRow(
+        com.wdtt.client.ui.components.control.SettingsChoices(
             choices = listOf(
-                com.wdtt.client.ui.components.control.ArdttChoice(true, "Ошибки", count = errorCount),
+                com.wdtt.client.ui.components.control.ArdttChoice(true, if (errorCount > 0) "Ошибки $errorCount" else "Ошибки"),
                 com.wdtt.client.ui.components.control.ArdttChoice(false, "Все события"),
             ),
             selected = errorsOnly,

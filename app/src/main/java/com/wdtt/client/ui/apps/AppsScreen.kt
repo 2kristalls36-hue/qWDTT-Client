@@ -302,16 +302,15 @@ fun AppsScreen(settingsStore: SettingsStore) {
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "panes") {
-                // Tabs, not buttons: the section the actions apply to is always marked.
-                com.wdtt.client.ui.components.control.ArdttTabRow(
-                    tabs = listOf(
-                        com.wdtt.client.ui.components.control.ArdttTab("Приложения"),
-                        com.wdtt.client.ui.components.control.ArdttTab("Сайты"),
+                com.wdtt.client.ui.components.control.SettingsChoices(
+                    choices = listOf(
+                        ArdttChoice(0, "Приложения"),
+                        ArdttChoice(1, "Сайты"),
                     ),
                     selected = if (sitesPane) 1 else 0,
                     onSelect = { sitesPane = it == 1 },
-                    modifier = Modifier.padding(bottom = 6.dp),
                 )
+                androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
             }
             if (sitesPane) {
                 item(key = "sites-hint") {

@@ -1,5 +1,9 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.components.control.GrooveRim
+import com.wdtt.client.ui.components.control.drawGroove
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.abs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,11 +99,14 @@ internal fun GlassSlider(
     neon: List<Color> = emptyList(),
     flow: Float = 0f,
     halo: Float = 1f,
+    growOnPress: Boolean = true,
 ) {
+    val dark = com.wdtt.client.ui.theme.isDarkSurface()
+    val edge = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val glassOn = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current != null
     val trackLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val trackGlass = remember(trackLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(trackLayer) }
-    // With glass on the thumb is always a glass capsule; holding it lifts and enlarges it.
+    // With glass on the thumb is always a glass capsule; holding it activates refraction.
     val lens by animateFloatAsState(if (glassOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 420f), label = "lens")
     val lift by animateFloatAsState(
         if (glassOn && held) 1f else 0f,
@@ -108,7 +115,7 @@ internal fun GlassSlider(
     )
     val pad = with(LocalDensity.current) { SliderInset.toPx() }
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(52.dp).onGloballyPositioned { trackGlass.origin = it.positionInRoot() },
+        modifier.fillMaxWidth().height(54.dp).onGloballyPositioned { trackGlass.origin = it.positionInRoot() },
     ) {
         Canvas(Modifier.matchParentSize()) {
             val p = fraction()
@@ -122,37 +129,54 @@ internal fun GlassSlider(
             val right = size.width - pad
             val x = left + (right - left) * p
             val r = CornerRadius(trackH / 2f)
-            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean) -> Unit = { withStops ->
-                drawRoundRect(trackColor, Offset(left, cy - trackH / 2f), Size(right - left, trackH), r)
-                val fillBrush = if (k > 0f) {
-                    val period = (right - left).coerceAtLeast(1f)
-                    Brush.linearGradient(
-                        blended + blended.first(),
-                        start = Offset(left + flow * period, 0f),
-                        end = Offset(left + flow * period + period, 0f),
-                        tileMode = TileMode.Repeated,
-                    )
-                } else Brush.linearGradient(listOf(base, base))
-                if (k > 0f) {
-                    drawRoundRect(neon[0].copy(alpha = 0.35f * k), Offset(left, cy - trackH), Size(x - left, trackH * 2), CornerRadius(trackH))
+            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean) -> Unit = track@{ withStops ->
+                if (right - left <= trackH) return@track
+                val top = cy - trackH / 2f
+                val outline = androidx.compose.ui.graphics.Path().apply {
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, right, top + trackH, r))
                 }
-                // Exactly up to the thumb: at the first stop there is nothing to fill (a minimum
-                // width used to leave a stub that the glass thumb showed magnified).
-                if (x - left > 0.5f) {
-                    drawRoundRect(fillBrush, Offset(left, cy - trackH / 2f), Size(x - left, trackH), r)
-                }
-                // Balanced: a faint light band running along the fill.
-                val bal = (1f - abs(p - 0.5f) * 2f).coerceIn(0f, 1f)
-                if (neon.isNotEmpty() && bal > 0.01f && x - left > trackH) {
-                    val fillW = x - left
-                    val bx = left + ((flow * 1.6f) % 1.6f - 0.3f) * fillW
-                    drawRoundRect(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.38f * bal), Color.Transparent),
-                            startX = bx - 28.dp.toPx(), endX = bx + 28.dp.toPx(),
-                        ),
-                        Offset(left, cy - trackH / 2f), Size(fillW, trackH), r,
-                    )
+                clipPath(outline) {
+                    drawRect(lerp(surface, panel, k))
+                    val rim = GrooveRim.toPx()
+                    val inner = androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                            left + rim, top + rim, right - rim, top + trackH - rim,
+                            CornerRadius(trackH / 2f - rim),
+                        ))
+                    }
+                    clipPath(inner) {
+                        val fillBrush = if (k > 0f) {
+                            val period = (right - left).coerceAtLeast(1f)
+                            Brush.linearGradient(
+                                blended + blended.first(),
+                                start = Offset(left + flow * period, 0f),
+                                end = Offset(left + flow * period + period, 0f),
+                                tileMode = TileMode.Repeated,
+                            )
+                        } else Brush.linearGradient(listOf(base, base))
+                        if (k > 0f) {
+                            drawRoundRect(neon[0].copy(alpha = 0.35f * k), Offset(left, cy - trackH), Size(x - left, trackH * 2), CornerRadius(trackH))
+                        }
+                        // Exactly up to the thumb: at the first stop there is nothing to fill (a minimum
+                        // width used to leave a stub that the glass thumb showed magnified).
+                        if (x - left > 0.5f) {
+                            drawRoundRect(fillBrush, Offset(left, cy - trackH / 2f), Size(x - left, trackH), r)
+                        }
+                        // Balanced: a faint light band running along the fill.
+                        val bal = (1f - abs(p - 0.5f) * 2f).coerceIn(0f, 1f)
+                        if (neon.isNotEmpty() && bal > 0.01f && x - left > trackH) {
+                            val fillW = x - left
+                            val bx = left + ((flow * 1.6f) % 1.6f - 0.3f) * fillW
+                            drawRoundRect(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.38f * bal), Color.Transparent),
+                                    startX = bx - 28.dp.toPx(), endX = bx + 28.dp.toPx(),
+                                ),
+                                Offset(left, cy - trackH / 2f), Size(fillW, trackH), r,
+                            )
+                        }
+                    }
+                    inset(left, top) { drawGroove(edge, dark) }
                 }
                 if (withStops) for (i in 0..2) {
                     val sx = left + (right - left) * i / 2f
@@ -196,10 +220,9 @@ internal fun GlassSlider(
         // Liquid glass lens: a capsule that bends the track along its rim (the fill wraps
         // around the edge, the background is squeezed into a bright band) and magnifies the middle.
         if (lens > 0.01f) {
-            // 1.5× the former 30 dp capsule. Held, it grows only a little: at the end stops
-            // it must still fit inside the card (track inset + card padding ≈ 42 dp each side).
-            val h = (45f + 3f * lift).dp
-            val w = h * (1.4f + 0.12f * lift)
+            val growth = if (growOnPress) lift else 0f
+            val h = (45f + 3f * growth).dp * 1.1f
+            val w = h * (1.4f + 0.12f * growth)
             SliderLens(
                 trackGlass, h, lift, lens,
                 lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)),
@@ -210,6 +233,7 @@ internal fun GlassSlider(
                         IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
                     }
                     .size(w, h),
+                growOnPress = growOnPress,
             )
         }
     }
@@ -223,10 +247,11 @@ internal fun SliderLens(
     lens: Float,
     surface: Color,
     modifier: Modifier,
+    growOnPress: Boolean = true,
 ) {
     val dark = com.wdtt.client.ui.theme.isDarkSurface()
     Box(
-        modifier.shadow((2f + 5f * lift).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+        modifier.shadow((2f + 5f * (if (growOnPress) lift else 0f)).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
     ) {
         com.wdtt.client.ui.components.surface.LiquidGlassPanel(
             backdrop = trackGlass,

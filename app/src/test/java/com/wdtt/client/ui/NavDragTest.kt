@@ -263,7 +263,7 @@ class NavDragTest {
     }
 
     @Test fun heldDropletCornerIsConcentricWithTheBar() {
-        val base = 28f; val track = 72f; val margin = 8f; val restInset = 8.5f; val min = 10f
+        val base = 28f; val track = 72f; val margin = 1.6f; val restInset = 5.728f; val min = 10f
         // At rest: the same as before (bar corner less the rest inset).
         assertEquals(base - restInset, com.wdtt.client.ui.components.layout.dropletCorner(base, track, margin, restInset, min, 0f), 1e-4f)
         // Held: the bar corner less the new (smaller) distance to the bar edge.

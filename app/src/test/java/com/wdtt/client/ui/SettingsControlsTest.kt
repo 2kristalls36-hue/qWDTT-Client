@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.width
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.filledButtonPair
-import com.wdtt.client.ui.home.SettingsChoices
+import com.wdtt.client.ui.components.control.SettingsChoices
 import com.wdtt.client.ui.home.SwitchLine
 import com.wdtt.client.ui.theme.ArdttDarkColorScheme
 import com.wdtt.client.ui.theme.ArdttLightColorScheme
@@ -96,7 +96,7 @@ class SettingsControlsTest {
 
     @Test fun tapSelects() {
         choices()
-        compose.onNodeWithText("B").assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+        compose.onNodeWithText("B").assertHeightIsAtLeast(52.dp).performTouchInput { click() }
         compose.onNodeWithText("B").assertIsSelected()
     }
 

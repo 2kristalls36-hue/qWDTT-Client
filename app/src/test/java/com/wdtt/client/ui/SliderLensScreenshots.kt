@@ -105,7 +105,7 @@ class SliderLensScreenshots {
                 ) {
                     Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp).testTag("choices")) {
                         val labels = listOf("Светлая", "Системная", "Тёмная")
-                        com.wdtt.client.ui.home.SettingsChoices(
+                        com.wdtt.client.ui.components.control.SettingsChoices(
                             labels.map { com.wdtt.client.ui.components.control.ArdttChoice(it, it) },
                             labels[1], {},
                         )

@@ -3,6 +3,8 @@ package com.wdtt.client.ui.home
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+import com.wdtt.client.ui.components.control.choiceClicks
+
 class SettingsChoicesTest {
     @Test fun clicksAtCentersInBothDirections() {
         assertEquals(0, choiceClicks(0.4f, 0.6f, 3))

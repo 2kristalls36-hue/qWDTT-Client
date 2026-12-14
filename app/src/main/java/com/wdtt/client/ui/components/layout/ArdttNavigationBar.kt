@@ -135,7 +135,7 @@ private object NavBarDefaults {
     /** Fitted bar: corners never sharper than this, whatever the screen. */
     val MinCorner = 14.dp
     /** Distance from the bar edge to the droplet edge (vertically, (track − droplet) / 2). */
-    val DropletInset = 8.5.dp
+    val DropletInset = (ArdttSize.NavTrack - (ArdttSize.NavTrack - DropletMargin) * 0.86f) / 2
     val MinDropletCorner = 10.dp
     val OuterPadding = ArdttSpacing.SmallPlus
     val TrackPadding = ArdttSpacing.Small
@@ -585,7 +585,7 @@ fun ArdttNavigationBar(
             val trackPx = with(densityNow) { ArdttSize.NavTrack.toPx() }
             val inset = (trackPx - lh) / 2f
             DropletSpan(
-                selPos.value, (NavDropletWidth + 0.2f * lens) / 2f, inset,
+                selPos.value, (NavDropletWidth + 0.22f * lens) / 2f, inset,
                 // The droplet's outline in tab coordinates (the tabs start below the track top).
                 top = inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
                 bottom = trackPx - inset - with(densityNow) { ArdttSpacing.Tiny.toPx() },
@@ -714,7 +714,7 @@ fun ArdttNavigationBar(
                             val slot = (constraints.maxWidth - pad * 2) / count
                             val lh = (trackH.toPx() - DropletMargin.toPx()) * (0.86f + 0.14f * lens)
                             // Nearly the slot width: the longest label must fit inside the flat middle.
-                            val lw = slot * (NavDropletWidth + 0.2f * lens)
+                            val lw = slot * (NavDropletWidth + 0.22f * lens)
                             val placeable = measurable.measure(
                                 androidx.compose.ui.unit.Constraints.fixed(lw.roundToInt(), lh.roundToInt())
                             )
@@ -803,7 +803,7 @@ private fun rememberNavAccentClock(accent: NavAccent): () -> Float {
  * much closer its rounded ends come at the height of the label (a capsule narrows away
  * from its middle line; the label sits below it).
  */
-private const val NavDropletWidth = 1.02f
+private const val NavDropletWidth = 1.02f * 1.1f
 private const val NavDropletZoom = 0.08f
 private val NavDropletBezel = 6.dp
 private val NavDropletEndCap = 6.dp
@@ -980,7 +980,7 @@ internal fun dropletCenter(barWidth: Float, pad: Float, slot: Float, pos: Float,
 }
 
 /** Track height minus this is the resting droplet's full height (before the 0.86 scale). */
-private val DropletMargin = 8.dp
+private val DropletMargin = ArdttSize.NavTrack - (ArdttSize.NavTrack - 8.dp) * 1.1f
 
 /**
  * Corner of the glass droplet. At rest it is the bar's corner less [restInset] (as it

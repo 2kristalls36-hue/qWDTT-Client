@@ -47,7 +47,7 @@ internal object SupportText {
     const val TITLE = "Кофе для автора"
     const val BODY = "qWDTT Client бесплатный и делается по вечерам за чашкой кофе.\n" +
         "Если приложение пригодилось, можно налить автору ещё одну."
-    const val ACTION = "Угостить кофе"
+    const val ACTION = "Угостить автора кофе"
 }
 
 /** Coffee colours of the support card: cream and caramel by day, roast by night. */
@@ -155,7 +155,7 @@ internal fun DrawScope.drawCoffeeCup(c: SupportColors.Set, t: Float) {
 /**
  * The support card at the end of the settings: the same section as the others (name in
  * small capitals, two lines, a button across the card), told apart by its coffee colours
- * and the cup beside the text, steam rising over it. «Угостить кофе» opens the support page in the browser; nothing else asks for it.
+ * and the cup beside the text, steam rising over it. «Угостить автора кофе» opens the support page in the browser; nothing else asks for it.
  */
 @Composable
 internal fun SupportCard(modifier: Modifier = Modifier) {

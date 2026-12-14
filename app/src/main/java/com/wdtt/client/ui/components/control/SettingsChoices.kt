@@ -151,7 +151,8 @@ internal fun <T> SettingsChoices(
     BoxWithConstraints(group) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-        val padding = with(density) { 2 * 3.dp.roundToPx() }
+        // A label keeps LabelInLens clear of the lens edge on both sides.
+        val padding = with(density) { 2 * (LensInset + LabelInLens).roundToPx() }
         val available = constraints.maxWidth
         // Equal segments: the lens is the groove divided by the number of choices, so it sits
         // symmetrically around each label's centre.
@@ -194,7 +195,7 @@ internal fun <T> SettingsChoices(
         val slot = interpolate(widths)
         val gap = 4.dp
         // Same clearance from the groove on every side: 2 dp inside its edge, as above and below.
-        val inset = 2.dp
+        val inset = LensInset
         val w = (slot - inset * 2).coerceAtLeast(1.dp)
         val start = interpolate(edges) + inset
         // Record the groove and prism-coloured labels together, below the lens.
@@ -225,7 +226,7 @@ internal fun <T> SettingsChoices(
                             .selectable(active, interactions, null, enabled, Role.RadioButton) {
                                 if (!active) feelStop(haptics, 1)
                                 onSelect(choice.value)
-                            }.padding(horizontal = 3.dp, vertical = 11.dp),
+                            }.padding(horizontal = LensInset + LabelInLens, vertical = 11.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         val minWidth = measurer.measure(
@@ -234,7 +235,9 @@ internal fun <T> SettingsChoices(
                         ).size.width
                         FitText(
                             choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), fontWeight = weight,
-                            maxLines = if (minWidth > widths[i] - padding) 2 else 1,
+                            // Only between words: a single word shrinks further rather than break.
+                            maxLines = if (minWidth > widths[i] - padding && ' ' in choice.label.trim()) 2 else 1,
+                            minScale = if (' ' in choice.label.trim()) 0.85f else 0.7f,
                             color = if (active) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -254,3 +257,9 @@ internal fun <T> SettingsChoices(
 
 internal fun choiceClicks(from: Float, to: Float, count: Int): Int =
     (0 until count).count { passes(from, to, it.toFloat()) }
+
+/** Clearance between the groove edge and the lens, the same on every side. */
+private val LensInset = 2.dp
+
+/** Clearance between a label and the lens edge. */
+private val LabelInLens = 6.dp

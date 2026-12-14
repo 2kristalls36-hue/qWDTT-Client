@@ -1,5 +1,14 @@
 package com.wdtt.client.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import com.wdtt.client.ui.components.control.FitText
+import com.wdtt.client.ui.components.control.LocalFitGroup
+import com.wdtt.client.ui.components.layout.GlassLabelPair
+import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -35,6 +44,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w400dp-h300dp-xhdpi")
 class NavDragTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun glassLabelsDrawWhileFitting() {
+        // The panel can record the tabs before both weights report their size: the labels of
+        // the glass bar must be drawn meanwhile, or the recorded frame has none.
+        var group: com.wdtt.client.ui.components.control.FitGroup? = null
+        compose.setContent { GlassLabelPair { group = LocalFitGroup.current } }
+        compose.runOnIdle { assertTrue(group?.showWhileFitting == true) }
+    }
 
     @Test fun dragAcrossTabsSelectsWhereReleased() {
         var route by mutableStateOf("a")

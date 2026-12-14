@@ -230,12 +230,13 @@ internal fun SliderLens(
     ) {
         com.wdtt.client.ui.components.surface.LiquidGlassPanel(
             backdrop = trackGlass,
+            lensing = com.wdtt.client.ui.components.surface.heldLensing(lift),
             cornerRadius = h / 2,
             tint = (if (dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.10f)),
             dark = dark,
             // A steep rim that bends the track at the rounded ends. Across the top and
             // bottom edges it bends only a little, so the track colour is not pulled
-            // up to them as a band; no colour split.
+            // up to them as a band. Colour splits only while lifted.
             bezel = h * 0.22f,
             depth = h * 0.42f,
             zoom = 0.04f,

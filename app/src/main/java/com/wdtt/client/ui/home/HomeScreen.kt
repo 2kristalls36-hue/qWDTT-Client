@@ -4,6 +4,10 @@ import com.wdtt.client.lite.Whitelists
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.offset
 import android.widget.Toast
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -408,6 +412,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 @Composable
 internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val motion = rememberMotionScale()
+    val press by animateFloatAsState(
+        if (pressed) 1f else 0f, spring(dampingRatio = 1f), label = "chipPress",
+    )
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
         SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
@@ -422,11 +432,18 @@ internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, p
         Modifier
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
-            .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
+            .clickable(
+                interactionSource = interactions, indication = ProfileChipPress.indication,
+                role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick,
+            )
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .wrapContentHeight()
+            .graphicsLayer {
+                scaleX = ProfileChipPress.scale(press, motion)
+                scaleY = scaleX
+            }
             .clip(RoundedCornerShape(50))
-            .background(bg)
+            .background(lerp(bg, scheme.onSurface, 0.08f * press))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -442,6 +459,11 @@ internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, p
         }
         Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
     }
+}
+
+internal object ProfileChipPress {
+    val indication: Indication? = null
+    fun scale(progress: Float, motion: Float) = if (motion > 0f) 1f - 0.04f * progress else 1f
 }
 
 /** Tags for [HomeColumn] children that are not always there. */

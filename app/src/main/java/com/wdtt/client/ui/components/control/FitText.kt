@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.isSpecified
  * Labels that keep one size: in a row of chips, when one label has to shrink to fit, the
  * others shrink with it, so the row does not show the same kind of label in two sizes.
  */
-class FitGroup {
+class FitGroup(val showWhileFitting: Boolean = false) {
     internal val needs = mutableStateMapOf<Any, Float>()
     internal val settled = mutableStateMapOf<Any, Boolean>()
     internal val scale: Float get() = needs.values.minOrNull() ?: 1f
@@ -80,7 +80,7 @@ fun FitText(
     val shown = if (group != null) minOf(scale, group.scale) else scale
     Text(
         text,
-        modifier = modifier.drawWithContent { if (group?.allSettled ?: ready) drawContent() },
+        modifier = modifier.drawWithContent { if (group?.showWhileFitting == true || (group?.allSettled ?: ready)) drawContent() },
         style = style.copy(fontSize = base * shown),
         color = color,
         fontWeight = fontWeight,

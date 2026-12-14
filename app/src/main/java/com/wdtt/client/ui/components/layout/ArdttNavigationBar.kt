@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import com.wdtt.client.ui.components.control.FitGroup
+import com.wdtt.client.ui.components.control.LocalFitGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -728,6 +730,7 @@ fun ArdttNavigationBar(
                     LiquidGlassPanel(
                         backdrop = panelGlass,
                         cornerRadius = dropletCornerNow(),
+                        lensing = com.wdtt.client.ui.components.surface.heldLensing(lens),
                         // The frost is in the picture it bends (background only); a light haze.
                         tint = Color.White.copy(alpha = if (dark) 0.08f else 0.20f),
                         dark = dark,
@@ -1334,7 +1337,7 @@ private fun NavBarTab(
             // keep one size (FitTogether), the bold one is not read out a second time.
             val trackPad = with(androidx.compose.ui.platform.LocalDensity.current) { NavBarDefaults.TrackPadding.toPx() }
             val outsideAlpha = NavBarDefaults.FadedLabelAlpha + (1f - NavBarDefaults.FadedLabelAlpha) * legible
-            com.wdtt.client.ui.components.control.FitTogether {
+            GlassLabelPair {
                 Box(labelFit, contentAlignment = Alignment.Center) {
                     for (bold in booleanArrayOf(false, true)) {
                         com.wdtt.client.ui.components.control.FitText(
@@ -1368,4 +1371,12 @@ private fun NavBarTab(
             }
         }
     }
+}
+
+// The panel can record the tabs before both weights report their final layout.
+// Keep their scale shared, but include the text in every recording.
+@Composable
+internal fun GlassLabelPair(content: @Composable () -> Unit) {
+    val group = remember { FitGroup(showWhileFitting = true) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalFitGroup provides group, content = content)
 }

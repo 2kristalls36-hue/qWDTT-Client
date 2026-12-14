@@ -541,7 +541,9 @@ class UpdateOfferTest {
         compose.mainClock.autoAdvance = false
         step()
         com.wdtt.client.lite.AppUpdate.available.value = release
-        step()
+        // The offer waits for the home screen to settle; on a busy run that takes longer.
+        repeat(10) { if (!offered()) step() }
+        assertTrue("not offered", offered())
         compose.onNode(androidx.compose.ui.test.hasText("Скачать") and androidx.compose.ui.test.hasClickAction()).performClick()
         step(1500)
         assertFalse(offered())

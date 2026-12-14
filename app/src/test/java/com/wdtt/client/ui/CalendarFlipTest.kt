@@ -40,18 +40,23 @@ class CalendarFlipTest {
             val steps = CalendarFlip.schedule(today, today.plusDays(days.toLong()))
             assertEquals(days, steps.size)
             assertEquals(0, steps.first().startMs)
-            assertEquals(625, steps.sumOf { it.flipMs })
+            assertEquals(1125, steps.sumOf { it.flipMs })
             steps.zipWithNext().forEach { (a, b) ->
                 assertEquals(a.startMs + a.flipMs, b.startMs)
                 assertTrue(a.flipMs <= b.flipMs)
             }
             steps.forEach { assertEquals(it.flipMs >= 35, it.shouldTick) }
             if (days == 13) {
-                assertTrue(!steps.first().shouldTick)
+                assertTrue(steps.first().shouldTick)
                 assertTrue(steps.last().flipMs > 3 * steps.first().flipMs)
                 assertTrue(steps.takeLast(3).zipWithNext().all { (a, b) -> b.flipMs > a.flipMs })
             }
         }
+    }
+
+    @Test fun tickStartsAt35ms() {
+        assertTrue(!CalendarFlip.Step(today, 0, 34).shouldTick)
+        assertTrue(CalendarFlip.Step(today, 0, 35).shouldTick)
     }
 
     @Test fun singleDayTurnsOnce() {

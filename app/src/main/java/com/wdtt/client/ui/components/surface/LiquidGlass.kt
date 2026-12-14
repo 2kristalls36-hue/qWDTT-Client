@@ -124,6 +124,7 @@ fun LiquidGlassPanel(
      * Lower keeps a wide lens from pulling what lies under its middle up to those edges.
      */
     verticalBend: Float = 1f,
+    lensing: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var position by remember { mutableStateOf(Offset.Zero) }
@@ -169,6 +170,7 @@ fun LiquidGlassPanel(
                             steep = steepRim,
                             dispersion = dispersion,
                             verticalBend = verticalBend,
+                            lensing = lensing,
                         ).asComposeRenderEffect()
                     }
                 }
@@ -283,10 +285,26 @@ private fun rememberGlassTime(): androidx.compose.runtime.State<Float> =
 private fun glassPhase(): Float =
     (android.os.SystemClock.uptimeMillis() % GLASS_LIGHT_PERIOD_MS) / GLASS_LIGHT_PERIOD_MS.toFloat()
 
+internal fun lensingStrength(
+    lift: Float, simple: Boolean, animationsEnabled: Boolean, powerSave: Boolean, refracts: Boolean,
+): Float = if (simple || !animationsEnabled || powerSave || !refracts) 0f else lift.coerceIn(0f, 1f)
+
+@Composable
+internal fun heldLensing(lift: Float): Float {
+    if (lift <= 0f || !LiquidGlass.refracts) return 0f
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    return lensingStrength(
+        lift, com.wdtt.client.ui.LocalSimpleMode.current,
+        android.animation.ValueAnimator.areAnimatorsEnabled(),
+        power?.isPowerSaveMode == true, LiquidGlass.refracts,
+    )
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private object GlassShader {
+internal object GlassShader {
     // Rounded-rect lens. All lengths in px; `dp` converts design values.
-    private const val SRC = """
+    internal const val SRC = """
         uniform shader content;
         uniform float2 size;
         uniform float radius;
@@ -297,6 +315,7 @@ private object GlassShader {
         uniform float bezelPx;
         uniform float depthPx;
         uniform float zoom;
+        uniform float lensing;
         uniform float fringeK;
         uniform float steep;
         uniform float dispK;
@@ -344,6 +363,13 @@ private object GlassShader {
             // Chromatic split grows toward the edge.
             // A coloured rim keeps the colour split faint, so no rainbow shows at the edge.
             float disp = 0.32 * bend * dispK * (1.0 - 0.8 * rimMix);
+            if (lensing > 0.0) {
+                float edge = 1.0 - smoothstep(0.0, max(0.25 * radius, 0.001), inside);
+                // Replace the existing centre zoom with 1.08x at full lift.
+                off += p * (zoom - (1.0 - 1.0 / 1.08)) * lensing;
+                off -= n * float2(1.0, vBend) * (0.38 * radius * edge * lensing);
+                disp = mix(disp, 0.06 * edge, lensing);
+            }
             half4 cg = content.eval(coord + off);
             half r = content.eval(coord + off * (1.0 + disp)).r;
             half b = content.eval(coord + off * (1.0 - disp)).b;
@@ -392,7 +418,7 @@ private object GlassShader {
         shader: RuntimeShader,
         w: Float, h: Float, radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean,
         bezelPx: Float, depthPx: Float, zoom: Float, blurPx: Float, fringeK: Float, rim: Color?,
-        steep: Boolean, dispersion: Float, verticalBend: Float,
+        steep: Boolean, dispersion: Float, verticalBend: Float, lensing: Float,
     ): RenderEffect {
         shader.setFloatUniform("size", w, h)
         shader.setFloatUniform("radius", radius.coerceAtMost(minOf(w, h) / 2f))
@@ -403,6 +429,7 @@ private object GlassShader {
         shader.setFloatUniform("bezelPx", bezelPx)
         shader.setFloatUniform("depthPx", depthPx)
         shader.setFloatUniform("zoom", zoom)
+        shader.setFloatUniform("lensing", lensing.coerceIn(0f, 1f))
         shader.setFloatUniform("fringeK", fringeK)
         shader.setFloatUniform("steep", if (steep) 1f else 0f)
         shader.setFloatUniform("dispK", dispersion)

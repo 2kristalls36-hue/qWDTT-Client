@@ -60,6 +60,12 @@ class SettingsControlsTest {
         row.assertIsOn()
     }
 
+    @Test fun switchRowFeltAgainOnlyAfterHold() {
+        assertTrue(!com.wdtt.client.ui.home.switchHeld(1_000L, 1_100L))
+        assertTrue(com.wdtt.client.ui.home.switchHeld(1_000L, 1_000L + com.wdtt.client.ui.motion.DROPLET_TAP_MS))
+        assertTrue(!com.wdtt.client.ui.home.switchHeld(0L, 5_000L))
+    }
+
     @Test fun narrowChoicesWrapInOneRow() {
         val labels = listOf("VK Teams", "Аккаунт VK", "Ссылка")
         compose.setContent {

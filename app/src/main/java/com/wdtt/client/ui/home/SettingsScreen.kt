@@ -658,10 +658,28 @@ internal fun SectionLabel(title: String, color: androidx.compose.ui.graphics.Col
 @Composable
 internal fun SwitchLine(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    // No highlight on press: felt like the tab bar droplet instead. A click when the row is
+    // taken and the same when it is let go after a hold; a quick tap is felt once, on the touch.
+    val interactions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    LaunchedEffect(interactions, haptics) {
+        var downAt = 0L
+        interactions.interactions.collect {
+            when (it) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    downAt = android.os.SystemClock.uptimeMillis()
+                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
+                }
+                is androidx.compose.foundation.interaction.PressInteraction.Release ->
+                    if (switchHeld(downAt, android.os.SystemClock.uptimeMillis())) {
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Drop)
+                    }
+                else -> Unit
+            }
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(checked, enabled, role = androidx.compose.ui.semantics.Role.Switch) {
-                haptics.toggle(it)
+            .toggleable(checked, interactions, null, enabled, androidx.compose.ui.semantics.Role.Switch) {
                 onChange(it)
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -675,6 +693,10 @@ internal fun SwitchLine(title: String, checked: Boolean, enabled: Boolean = true
         com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
 }
+
+/** Whether a press of a switch row lasted long enough to be felt again when let go. */
+internal fun switchHeld(downAt: Long, upAt: Long): Boolean =
+    downAt > 0L && upAt - downAt >= com.wdtt.client.ui.motion.DROPLET_TAP_MS
 
 @Composable
 internal fun Hint(text: String) {

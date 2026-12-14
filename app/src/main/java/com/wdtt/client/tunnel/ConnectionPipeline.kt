@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -206,9 +205,7 @@ private fun PipelineNode(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     when (visual) {
-                        StepVisual.Done -> Icon(
-                            Icons.Default.Check,
-                            contentDescription = null,
+                        StepVisual.Done -> com.wdtt.client.ui.components.control.DrawnCheck(
                             tint = doneColor,
                             modifier = Modifier.size(12.dp),
                         )

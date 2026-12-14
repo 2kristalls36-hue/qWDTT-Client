@@ -759,10 +759,7 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
                 FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
                 FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
             }
-            Text(
-                total?.let { formatMb(it) } ?: "—",
-                style = tileValueStyle(), color = scheme.onSurface, maxLines = 1,
-            )
+            TileValue(total?.let { formatMb(it) } ?: "—", scheme.onSurface)
         }
     }
 }
@@ -801,9 +798,16 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
         Text(label, style = tileLabelStyle(), color = scheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (dot != null) Box(Modifier.size(7.dp).background(dot, CircleShape))
-            Text(value, style = tileValueStyle(), color = scheme.onSurface, maxLines = 1)
+            TileValue(value, scheme.onSurface)
         }
     }
+}
+
+@Composable
+private fun TileValue(value: String, color: Color) {
+    val roll = com.wdtt.client.ui.components.control.valueRoll(value)
+    Text(value, modifier = roll.modifier, onTextLayout = roll.layout,
+        style = tileValueStyle().copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1)
 }
 
 // Tile texts without the font's own top and bottom padding: the label sits right on the value.

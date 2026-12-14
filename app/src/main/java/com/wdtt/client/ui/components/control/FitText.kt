@@ -58,6 +58,7 @@ fun FitText(
     fontWeight: FontWeight? = null,
     textAlign: TextAlign = TextAlign.Center,
     minScale: Float = 0.85f,
+    rollingCount: Int? = null,
 ) {
     val base: TextUnit = style.fontSize.takeIf { it.isSpecified } ?: LocalTextStyle.current.fontSize
     // How far this label itself has to shrink; in a group the smallest of them is shown.
@@ -78,9 +79,10 @@ fun FitText(
         }
     }
     val shown = if (group != null) minOf(scale, group.scale) else scale
+    val roll = if (rollingCount != null) valueRoll(text, rollingCount) else null
     Text(
         text,
-        modifier = modifier.drawWithContent { if (group?.showWhileFitting == true || (group?.allSettled ?: ready)) drawContent() },
+        modifier = modifier.drawWithContent { if (group?.showWhileFitting == true || (group?.allSettled ?: ready)) drawContent() }.then(roll?.modifier ?: Modifier),
         style = style.copy(fontSize = base * shown),
         color = color,
         fontWeight = fontWeight,
@@ -88,6 +90,7 @@ fun FitText(
         overflow = TextOverflow.Ellipsis,
         textAlign = textAlign,
         onTextLayout = { layout ->
+            roll?.layout?.invoke(layout)
             if (doesNotFit(layout, text) && shown > minScale) {
                 // One line: straight to the size that fits (text width goes with the font
                 // size), so the label is hidden for a frame, not for one frame per 5% step.

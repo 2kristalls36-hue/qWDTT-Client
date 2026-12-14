@@ -446,23 +446,34 @@ fun ConnectButton(
         ) {
             val glow = k > 0.5f && on
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    if (paused) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
-                    contentDescription = null,
-                    tint = glyph,
-                    modifier = Modifier
-                        .size(46.dp)
-                        // Read in the layer, not in composition: the breath does not make the
-                        // button compose again every frame.
-                        .graphicsLayer {
-                            alpha = when {
-                                state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
-                                // Paused: a slow breath, the session is waiting.
-                                paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
-                                else -> 1f
-                            }
-                        },
-                )
+                val duration = if (com.wdtt.client.ui.components.control.instantValues()) 0 else 250
+                androidx.compose.animation.AnimatedContent(
+                    targetState = paused,
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(tween(duration)) +
+                            androidx.compose.animation.scaleIn(tween(duration), initialScale = 0.9f))
+                            .togetherWith(androidx.compose.animation.fadeOut(tween(duration)))
+                    },
+                    label = "trustedPause",
+                ) { showPause ->
+                    Icon(
+                        if (showPause) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = glyph,
+                        modifier = Modifier
+                            .size(46.dp)
+                            // Read in the layer, not in composition: the breath does not make the
+                            // button compose again every frame.
+                            .graphicsLayer {
+                                alpha = when {
+                                    state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
+                                    // Paused: a slow breath, the session is waiting.
+                                    paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
+                                    else -> 1f
+                                }
+                            },
+                    )
+                }
                 // The label changes with a short fade and rise instead of a jump.
                 androidx.compose.animation.AnimatedContent(
                     targetState = label,

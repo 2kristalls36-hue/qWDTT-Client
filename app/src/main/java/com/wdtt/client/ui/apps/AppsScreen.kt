@@ -364,11 +364,10 @@ fun AppsScreen(settingsStore: SettingsStore) {
             item(key = "controls") {
                 Column(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = tween(120)).padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Each mode keeps its own list; the count after the label shows how many apps it holds.
-                    fun withCount(label: String, count: Int) = if (count > 0) "$label $count" else label
                     com.wdtt.client.ui.components.control.SettingsChoices(
                         choices = listOf(
-                            ArdttChoice(false, withCount("Мимо туннеля", countApps(excludedRaw))),
-                            ArdttChoice(true, withCount("Только выбранные", countApps(allowedRaw))),
+                            ArdttChoice(false, "Мимо туннеля", count = countApps(excludedRaw)),
+                            ArdttChoice(true, "Только выбранные", count = countApps(allowedRaw)),
                         ),
                         selected = onlySelected,
                         onSelect = { scope.launch { settingsStore.saveExceptionsMode(it) } },

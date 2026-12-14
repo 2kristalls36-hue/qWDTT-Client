@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -220,4 +221,11 @@ private fun GlassSwitch(
 }
 
 @Composable
-internal fun liteSwitchOnColor() = if (isDarkSurface()) Color(0xFF4ADE80) else Color(0xFF34C759)
+internal fun liteSwitchOnColor(): Color = LocalLevelAccent.current.takeIf { it.isSpecified }
+    ?: if (isDarkSurface()) Color(0xFF4ADE80) else Color(0xFF34C759)
+
+/**
+ * The accent of the chosen power level (blue, green, neon), given by AppRoot: switches and the
+ * prism under the lens of SettingsChoices take it. Unspecified outside the app: the old green.
+ */
+internal val LocalLevelAccent = androidx.compose.runtime.compositionLocalOf { Color.Unspecified }

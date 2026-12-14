@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,7 +133,19 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                     .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) { drawTower(tone) }
+                // While the sheet is open the waves keep drawing, the same 900 ms cycle as the badge;
+                // still without animations and in power saving.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val moving = remember {
+                    context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true &&
+                        android.provider.Settings.Global.getFloat(
+                            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+                        ) > 0f
+                }
+                val loop = if (moving) com.wdtt.client.ui.motion.loopWhileShown(900, "sheetTower") else null
+                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+                    drawTower(TowerColors(tone, tone, tone), loop?.value)
+                }
             }
             Text(
                 WhitelistsText.title(notice.badge),
@@ -172,7 +185,19 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                 if (i > 0) HorizontalDivider(color = scheme.outline.copy(alpha = 0.18f))
                 if (label.isEmpty()) {
                     Text(value, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                } else DetailRow(label, value, tint)
+                } else if (tint == null) DetailRow(label, value, null)
+                else {
+                    val instant = com.wdtt.client.ui.components.control.instantValues()
+                    val reveal = remember { androidx.compose.animation.core.Animatable(if (instant) 1f else 0f) }
+                    androidx.compose.runtime.LaunchedEffect(instant) {
+                        if (instant) reveal.snapTo(1f)
+                        else reveal.animateTo(1f, androidx.compose.animation.core.tween(300, serviceDelay(i)))
+                    }
+                    DetailRow(label, value, tint, Modifier.graphicsLayer {
+                        alpha = reveal.value
+                        translationY = 4.dp.toPx() * (1f - reveal.value)
+                    })
+                }
             }
         }
         if (detected) Text(
@@ -187,9 +212,9 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
 private val AnswerGreen = Color(0xFF22C55E)
 
 @Composable
-private fun DetailRow(label: String, value: String, tint: Color?) {
+private fun DetailRow(label: String, value: String, tint: Color?, modifier: Modifier = Modifier) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -201,12 +226,17 @@ private fun DetailRow(label: String, value: String, tint: Color?) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = tint ?: MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (tint != null) Box(Modifier.padding(end = 4.dp).size(6.dp).background(tint, CircleShape))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = tint ?: MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.End,
+            )
+        }
     }
 }
+
+internal fun serviceDelay(index: Int) = index * 60

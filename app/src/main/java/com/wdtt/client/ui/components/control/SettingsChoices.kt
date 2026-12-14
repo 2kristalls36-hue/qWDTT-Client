@@ -115,7 +115,7 @@ internal fun <T> SettingsChoices(
                     // Plain Text: FitText re-measures itself, and the row sizes segments from their content,
                     // so the two could keep resizing each other without ever settling.
                     Text(
-                        choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), maxLines = 2,
+                        choice.fullLabel, choice.symbolModifier(), style = choice.symbolStyle(style), maxLines = 2,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -230,14 +230,14 @@ internal fun <T> SettingsChoices(
                         contentAlignment = Alignment.Center,
                     ) {
                         val minWidth = measurer.measure(
-                            choice.label, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
+                            choice.fullLabel, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
                             softWrap = false,
                         ).size.width
                         FitText(
-                            choice.label, choice.symbolModifier(), style = choice.symbolStyle(style), fontWeight = weight,
+                            choice.fullLabel, choice.symbolModifier(), rollingCount = choice.count, style = choice.symbolStyle(style), fontWeight = weight,
                             // Only between words: a single word shrinks further rather than break.
-                            maxLines = if (minWidth > widths[i] - padding && ' ' in choice.label.trim()) 2 else 1,
-                            minScale = if (' ' in choice.label.trim()) 0.85f else 0.7f,
+                            maxLines = if (minWidth > widths[i] - padding && ' ' in choice.fullLabel.trim()) 2 else 1,
+                            minScale = if (' ' in choice.fullLabel.trim()) 0.85f else 0.7f,
                             color = if (active) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -263,3 +263,6 @@ private val LensInset = 2.dp
 
 /** Clearance between a label and the lens edge. */
 private val LabelInLens = 6.dp
+
+internal val ArdttChoice<*>.fullLabel: String
+    get() = if ((count ?: 0) > 0) "$label $count" else label

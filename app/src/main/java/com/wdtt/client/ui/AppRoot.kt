@@ -189,8 +189,16 @@ fun AppRoot(settingsStore: SettingsStore) {
     val travelling = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     travelling.value = tunnelPaused == null && (tunnelOn || tunnelConnecting || tunnelReconnecting)
     val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling)
+    // Switches and the settings lens take the colour of the power level; it flows on a change.
+    val levelAccent by androidx.compose.animation.animateColorAsState(
+        // levelColors reads LocalFestive, which is provided only below: the garland is chosen here.
+        if (festive.active && power == com.wdtt.client.lite.PowerLevel.Maximum) com.wdtt.client.ui.festive.GarlandColors[1]
+        else com.wdtt.client.ui.home.levelColors(power).accent,
+        label = "levelAccent",
+    )
     androidx.compose.runtime.CompositionLocalProvider(
         com.wdtt.client.ui.festive.LocalFestive provides festive,
+        com.wdtt.client.ui.components.control.LocalLevelAccent provides levelAccent,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
         LocalSimpleMode provides !glassOn,

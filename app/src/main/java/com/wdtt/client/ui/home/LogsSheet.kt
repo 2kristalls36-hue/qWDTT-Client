@@ -64,7 +64,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
         Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
         com.wdtt.client.ui.components.control.SettingsChoices(
             choices = listOf(
-                com.wdtt.client.ui.components.control.ArdttChoice(true, if (errorCount > 0) "Ошибки $errorCount" else "Ошибки"),
+                com.wdtt.client.ui.components.control.ArdttChoice(true, "Ошибки", count = errorCount),
                 com.wdtt.client.ui.components.control.ArdttChoice(false, "Все события"),
             ),
             selected = errorsOnly,

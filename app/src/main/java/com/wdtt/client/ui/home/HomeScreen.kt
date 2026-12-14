@@ -698,7 +698,8 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
                 } while (continueWhitelistWave(completed, check.isActive))
                 phase.floatValue = 0f
             }
-            Canvas(Modifier.size(36.dp)) { drawTower(tone, phase.floatValue) }
+            // Same proportions as the sheet header (24 dp in 40 dp): about 0.6 of the circle.
+            Canvas(Modifier.size(26.dp)) { drawTower(tone, phase.floatValue) }
         }
     }
     if (open) WhitelistsSheet(notice, tone, onDismiss = { open = false })

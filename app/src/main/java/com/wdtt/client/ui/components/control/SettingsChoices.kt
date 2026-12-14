@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -113,11 +114,25 @@ internal fun <T> SettingsChoices(
                     icon = {},
                 ) {
                     // Plain Text: FitText re-measures itself, and the row sizes segments from their content,
-                    // so the two could keep resizing each other without ever settling.
+                    // so the two could keep resizing each other without ever settling. A label of several
+                    // words may take two lines; a single word never breaks: it only shrinks, step by step
+                    // down to 70 %, until it fits (one way only, so it settles).
+                    val words = choice.fullLabel.trim().contains(' ')
+                    val base = choice.symbolStyle(style)
+                    var scale by remember(choice.fullLabel) { mutableFloatStateOf(1f) }
                     Text(
-                        choice.fullLabel, choice.symbolModifier(), style = choice.symbolStyle(style), maxLines = 2,
+                        choice.fullLabel, choice.symbolModifier(),
+                        style = if (scale < 1f) base.copy(fontSize = base.fontSize * scale) else base,
+                        maxLines = if (words) 2 else 1,
+                        softWrap = words,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        overflow = if (words) androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            else androidx.compose.ui.text.style.TextOverflow.Clip,
+                        onTextLayout = { r ->
+                            if (!words && r.didOverflowWidth && scale > SingleWordMinScale) {
+                                scale = (scale - 0.05f).coerceAtLeast(SingleWordMinScale)
+                            }
+                        },
                     )
                 }
             }
@@ -266,3 +281,6 @@ private val LabelInLens = 6.dp
 
 internal val ArdttChoice<*>.fullLabel: String
     get() = if ((count ?: 0) > 0) "$label $count" else label
+
+/** A single word in a Material segment shrinks to this share of its size rather than break. */
+private const val SingleWordMinScale = 0.7f

@@ -737,15 +737,15 @@ internal const val MAX_WAVES = 5
 private fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.formatMb(mb)
 
 /**
- * Total session traffic with two arrows. An arrow lights up and keeps drifting in its
- * direction while data moves that way; idle, it fades back.
+ * Total session traffic with two arrows. While data moves one way, its arrow lights up and
+ * draws itself again and again; idle, it fades back to a whole grey arrow.
  */
 @Composable
 private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
     val motion = rememberMotionScale()
-    val drift by com.wdtt.client.ui.motion.loopWhileShown((900 / motion.coerceAtLeast(0.01f)).toInt(), "traffic")
+    val drift by com.wdtt.client.ui.motion.loopWhileShown((1200 / motion.coerceAtLeast(0.01f)).toInt(), "traffic")
     Column(
         modifier
             .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
@@ -768,22 +768,21 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
 private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Float) {
     val idle = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     val on by animateFloatAsState(if (active) 1f else 0f, tween(500), label = "arrow")
-    val color = lerp(idle, accent, on)
-    // Moves a few px in its direction and fades at the end of each stroke, like a stream.
-    val shift = (drift - 0.5f) * 5f * on * (if (down) 1f else -1f)
-    val a = 1f - on * 0.55f * kotlin.math.abs(drift - 0.5f) * 2f
-    Icon(
-        if (down) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
-        contentDescription = if (down) "Загрузка" else "Отдача",
-        tint = color,
-        modifier = Modifier
+    // Drawn style (owner's choice): while data moves, the arrow draws itself shaft first,
+    // then the head, holds and fades; idle, it stands whole and grey. Without animations
+    // it stays drawn in full.
+    val time = if (rememberMotionScale() > 0f) drift else DRAWN_ARROW_WHOLE
+    androidx.compose.foundation.Canvas(
+        Modifier
             .size(15.dp)
-            .graphicsLayer {
-                translationY = shift.dp.toPx()
-                alpha = a
-            },
-    )
+            .semantics { contentDescription = if (down) "Загрузка" else "Отдача" },
+    ) {
+        drawTrafficGlyph(TrafficStyle.Drawn, down, accent, idle, on, time)
+    }
 }
+
+/** The phase where the drawn arrow is complete and fully opaque. */
+private const val DRAWN_ARROW_WHOLE = 0.67f
 
 @Composable
 private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier) {

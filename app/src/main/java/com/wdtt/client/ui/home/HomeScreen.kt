@@ -648,7 +648,6 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
     }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     var open by remember { mutableStateOf(false) }
-    val shape = androidx.compose.foundation.shape.CircleShape
     // A finger-sized place to tap, the badge drawn smaller in its middle.
     Box(
         Modifier
@@ -670,39 +669,58 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(BADGE_SIZE)
-                .liteCard(shape, tone.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
-                .border(1.dp, tone.copy(alpha = 0.45f), shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-            LaunchedEffect(notice.visibleCheck) {
-                phase.floatValue = 0f
-                val check = notice.visibleCheck ?: return@LaunchedEffect
-                val power = context.getSystemService(android.os.PowerManager::class.java)
-                var completed = 0
-                do {
-                    if (power?.isPowerSaveMode == true || android.provider.Settings.Global.getFloat(
-                            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-                        ) <= 0f
-                    ) break
-                    val start = androidx.compose.runtime.withFrameMillis { it }
-                    do {
-                        val elapsed = androidx.compose.runtime.withFrameMillis { it } - start
-                        phase.floatValue = (elapsed / 900f).coerceAtMost(1f)
-                    } while (phase.floatValue < 1f)
-                    completed++
-                } while (continueWhitelistWave(completed, check.isActive))
-                phase.floatValue = 0f
-            }
-            // Same proportions as the sheet header (24 dp in 40 dp): about 0.6 of the circle.
-            Canvas(Modifier.size(26.dp)) { drawTower(tone, phase.floatValue) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        fun motionAllowed() =
+            context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true &&
+                android.provider.Settings.Global.getFloat(
+                    context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+                ) > 0f
+
+        val lastTone = remember { mutableStateOf(tone) }
+        val previous = remember(notice.badge) { lastTone.value }
+        androidx.compose.runtime.SideEffect { lastTone.value = tone }
+        val progress = remember(notice.badge) {
+            val animate = previous != tone && motionAllowed()
+            androidx.compose.animation.core.Animatable(if (animate) 0f else 1f)
         }
+        LaunchedEffect(progress) {
+            if (progress.value < 1f) progress.animateTo(1f, tween(380, easing = LinearEasing))
+        }
+        val colors = towerColors(previous, tone, progress.value)
+        val phase = remember { mutableStateOf<Float?>(null) }
+        LaunchedEffect(notice.visibleCheck) {
+            phase.value = null
+            val check = notice.visibleCheck ?: return@LaunchedEffect
+            var completed = 0
+            do {
+                if (!motionAllowed()) break
+                phase.value = 0f
+                val start = androidx.compose.runtime.withFrameMillis { it }
+                do {
+                    val elapsed = androidx.compose.runtime.withFrameMillis { it } - start
+                    phase.value = (elapsed / 900f).coerceAtMost(1f)
+                } while (elapsed < 900L)
+                completed++
+            } while (continueWhitelistWave(completed, check.isActive))
+            phase.value = null
+        }
+        TowerBadge(colors, phase)
     }
     if (open) WhitelistsSheet(notice, tone, onDismiss = { open = false })
+}
+
+@Composable
+internal fun TowerBadge(colors: TowerColors, phase: androidx.compose.runtime.State<Float?>) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        Modifier
+            .size(BADGE_SIZE)
+            .liteCard(shape, colors.outer.copy(alpha = 0.16f).compositeOver(com.wdtt.client.ui.theme.liteCardColor()))
+            .border(1.dp, colors.outer.copy(alpha = 0.45f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(26.dp)) { drawTower(colors, phase.value) }
+    }
 }
 
 /**

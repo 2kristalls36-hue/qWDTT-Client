@@ -24,11 +24,18 @@ internal fun waveOpacity(phase: Float) = 1f - FastOutSlowInEasing.transform(phas
 
 internal data class TowerColors(val tip: Color, val mast: Color, val outer: Color)
 
-internal fun towerColors(old: Color, new: Color, progress: Float): TowerColors {
-    if (progress >= 1f || old == new) return TowerColors(new, new, new)
-    fun part(start: Float, end: Float) =
-        lerp(old, new, EaseOutCubic.transform(progress.segment(start, end)))
-    return TowerColors(part(0f, 0.4f), part(0.2f, 0.75f), part(0.5f, 1f))
+internal fun towerColors(old: Color, new: Color, progress: Float): TowerColors =
+    towerColors(TowerColors(old, old, old), new, progress)
+
+/**
+ * From the colours on screen ([old], possibly mid-way through a previous change) to [new]:
+ * the tip first, then the mast and near waves, then the far waves and the circle.
+ */
+internal fun towerColors(old: TowerColors, new: Color, progress: Float): TowerColors {
+    if (progress >= 1f) return TowerColors(new, new, new)
+    fun part(from: Color, start: Float, end: Float) =
+        lerp(from, new, EaseOutCubic.transform(progress.segment(start, end)))
+    return TowerColors(part(old.tip, 0f, 0.4f), part(old.mast, 0.2f, 0.75f), part(old.outer, 0.5f, 1f))
 }
 
 internal fun DrawScope.drawTower(tone: Color) = drawTower(TowerColors(tone, tone, tone), null)

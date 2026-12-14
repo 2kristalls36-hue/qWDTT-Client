@@ -676,17 +676,18 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
                     context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
                 ) > 0f
 
-        val lastTone = remember { mutableStateOf(tone) }
-        val previous = remember(notice.badge) { lastTone.value }
-        androidx.compose.runtime.SideEffect { lastTone.value = tone }
+        // A new result starts from the colours on screen, even mid-way through the last change.
+        val shown = remember { mutableStateOf(TowerColors(tone, tone, tone)) }
+        val previous = remember(notice.badge) { shown.value }
         val progress = remember(notice.badge) {
-            val animate = previous != tone && motionAllowed()
+            val animate = previous != TowerColors(tone, tone, tone) && motionAllowed()
             androidx.compose.animation.core.Animatable(if (animate) 0f else 1f)
         }
         LaunchedEffect(progress) {
             if (progress.value < 1f) progress.animateTo(1f, tween(380, easing = LinearEasing))
         }
         val colors = towerColors(previous, tone, progress.value)
+        androidx.compose.runtime.SideEffect { shown.value = colors }
         val phase = remember { mutableStateOf<Float?>(null) }
         LaunchedEffect(notice.visibleCheck) {
             phase.value = null

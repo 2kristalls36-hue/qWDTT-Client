@@ -82,4 +82,14 @@ class TowerAnimationShot {
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/tower_animation.png")
     }
+
+    @Test fun interruptedChangeStartsFromShownColours() {
+        val gray = androidx.compose.ui.graphics.Color.Gray
+        val orange = androidx.compose.ui.graphics.Color(0xFFFF9800)
+        val green = androidx.compose.ui.graphics.Color(0xFF4CAF50)
+        val midway = towerColors(gray, orange, 0.5f)
+        val restarted = towerColors(midway, green, 0f)
+        org.junit.Assert.assertEquals(midway, restarted)
+        org.junit.Assert.assertEquals(TowerColors(green, green, green), towerColors(midway, green, 1f))
+    }
 }

@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.abs
 
-internal enum class TowerStyle { A, B, C, D, E, F }
+internal enum class TowerStyle { A, A2, A3, D, G, H, I, J }
 
 internal fun DrawScope.drawTower(style: TowerStyle, tone: Color, phase: Float) {
     val u = size.minDimension / 24f
@@ -17,15 +17,16 @@ internal fun DrawScope.drawTower(style: TowerStyle, tone: Color, phase: Float) {
         drawLine(tone, point(x, y), point(endX, endY), width * u, StrokeCap.Round)
     }
 
-    val y = when (style) {
-        TowerStyle.B -> 13f
-        TowerStyle.E, TowerStyle.F -> 10f
-        else -> 8f
+    val y = 8f
+    val baseWidth = when (style) {
+        TowerStyle.A, TowerStyle.D -> 2f
+        TowerStyle.A3 -> 1.25f
+        else -> 1.5f
     }
     val hub = point(12f, y)
     fun wave(radius: Float, peak: Float, start: Float, sweep: Float) {
         val pulse = (1f - abs(phase - peak) / 0.33f).coerceAtLeast(0f)
-        val width = 2f + 1.5f * pulse * pulse * (3f - 2f * pulse)
+        val width = baseWidth + baseWidth * 0.75f * pulse * pulse * (3f - 2f * pulse)
         val r = radius * u
         drawArc(
             tone, start, sweep, false, hub - Offset(r, r), Size(2 * r, 2 * r),
@@ -40,25 +41,12 @@ internal fun DrawScope.drawTower(style: TowerStyle, tone: Color, phase: Float) {
     }
 
     when (style) {
-        TowerStyle.A -> {
+        TowerStyle.A, TowerStyle.A2, TowerStyle.A3 -> {
             sides(78f)
             line(12f, y, 6f, 22f)
             line(12f, y, 18f, 22f)
             line(9f, 15f, 17f, 21f, 1.7f)
             line(15f, 15f, 7f, 21f, 1.7f)
-        }
-        TowerStyle.B -> {
-            line(12f, y, 12f, 22f, 1.7f)
-            wave(4.5f, 0.25f, 220f, 100f)
-            wave(8f, 0.5f, 220f, 100f)
-            wave(11.5f, 0.75f, 220f, 100f)
-        }
-        TowerStyle.C -> {
-            wave(4f, 0.33f, 0f, 360f)
-            wave(7f, 0.67f, 0f, 360f)
-            line(12f, 15f, 6f, 22f)
-            line(12f, 15f, 18f, 22f)
-            line(6f, 22f, 18f, 22f)
         }
         TowerStyle.D -> {
             sides(94f)
@@ -66,15 +54,35 @@ internal fun DrawScope.drawTower(style: TowerStyle, tone: Color, phase: Float) {
             line(12f, y, 17f, 22f)
             line(9f, 17f, 15f, 17f)
         }
-        TowerStyle.E -> {
-            sides(120f)
-            line(12f, y, 12f, 21f)
+        TowerStyle.G -> {
+            sides(82f)
+            line(12f, y, 6f, 21f, 1.75f)
+            line(12f, y, 18f, 21f, 1.75f)
+            line(6f, 21f, 18f, 21f, 1.75f)
+            line(9f, 15f, 15f, 15f, 1.5f)
+        }
+        TowerStyle.H -> {
+            sides(88f)
+            line(12f, y, 12f, 12f)
+            line(12f, 12f, 8f, 22f, 1.75f)
+            line(12f, 12f, 16f, 22f, 1.75f)
+            line(9f, 18f, 15f, 18f, 1.5f)
+        }
+        TowerStyle.I -> {
+            sides(76f)
+            line(12f, y, 12f, 16f)
+            line(9f, 16f, 15f, 16f)
+            line(9f, 16f, 6f, 21f)
+            line(15f, 16f, 18f, 21f)
             line(6f, 21f, 18f, 21f)
         }
-        TowerStyle.F -> {
-            sides(60f)
-            line(12f, y, 12f, 20f)
+        TowerStyle.J -> {
+            sides(84f)
+            line(12f, y, 7f, 22f, 1.75f)
+            line(12f, y, 17f, 22f, 1.75f)
+            line(9.5f, 15f, 16.5f, 20.5f, 1.5f)
+            line(16.5f, 20.5f, 7.5f, 20.5f, 1.5f)
         }
     }
-    drawCircle(tone, (if (style == TowerStyle.C) 1.4f else 2f) * u, hub)
+    drawCircle(tone, 2f * u, hub)
 }

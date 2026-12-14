@@ -8,6 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w420dp-h480dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w450dp-h540dp-xxhdpi")
 class TowerVariantsShot {
     @get:Rule val compose = createComposeRule()
 
@@ -43,11 +50,26 @@ class TowerVariantsShot {
         compose.setContent {
             ArdttTheme(themeMode = "dark") {
                 Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    val references = listOf(
+                        Icons.Outlined.VpnKey, Icons.Outlined.FilterList, Icons.Outlined.Folder,
+                        Icons.Outlined.Settings, Icons.Rounded.CellTower,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label("Набор")
+                        references.forEachIndexed { index, icon ->
+                            ArdttTheme(themeMode = if (index < 3) "dark" else "light") {
+                                val tone = when (index % 3) {
+                                    0 -> ToneColors.Warn
+                                    1 -> levelColors(PowerLevel.Balanced).accent
+                                    else -> MaterialTheme.colorScheme.outline
+                                }
+                                Circle(tone) { Icon(icon, null, Modifier.size(36.dp), tint = tone) }
+                            }
+                        }
+                    }
                     for (style in TowerStyle.entries) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(32.dp, 54.dp), contentAlignment = Alignment.Center) {
-                                Text(style.name, color = MaterialTheme.colorScheme.onSurface)
-                            }
+                            Label(style.name)
                             for (theme in listOf("dark", "light")) {
                                 ArdttTheme(themeMode = theme) {
                                     Badge(style, ToneColors.Warn)
@@ -66,6 +88,20 @@ class TowerVariantsShot {
 
     @Composable
     private fun Badge(style: TowerStyle, tone: Color, phase: Float = 0f) {
+        Circle(tone) {
+            Canvas(Modifier.size(36.dp)) { drawTower(style, tone, phase) }
+        }
+    }
+
+    @Composable
+    private fun Label(text: String) {
+        Box(Modifier.size(64.dp, 54.dp), contentAlignment = Alignment.Center) {
+            Text(text, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+
+    @Composable
+    private fun Circle(tone: Color, content: @Composable () -> Unit) {
         val card = liteCardColor()
         Box(Modifier.size(54.dp).background(card), contentAlignment = Alignment.Center) {
             Box(
@@ -74,7 +110,7 @@ class TowerVariantsShot {
                     .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.size(36.dp)) { drawTower(style, tone, phase) }
+                content()
             }
         }
     }

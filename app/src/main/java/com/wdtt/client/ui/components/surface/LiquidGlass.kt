@@ -94,26 +94,6 @@ fun Modifier.glassBackdropSource(backdrop: GlassBackdrop?, fill: Color? = null):
         }
 
 /**
- * Draws a recorded backdrop; with [chroma] under 1 its colours are desaturated (the screen
- * itself is not changed, only what the glass shows).
- */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBackdrop(layer: GraphicsLayer, chroma: Float = 1f) {
-    if (chroma >= 1f) {
-        drawLayer(layer)
-        return
-    }
-    val paint = androidx.compose.ui.graphics.Paint().apply {
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(chroma.coerceIn(0f, 1f)) },
-        )
-    }
-    val canvas = drawContext.canvas
-    canvas.saveLayer(androidx.compose.ui.geometry.Rect(-1e5f, -1e5f, 1e5f, 1e5f), paint)
-    drawLayer(layer)
-    canvas.restore()
-}
-
-/**
  * Glass panel with rounded corners. [content] is drawn on top of the glass.
  * [tint] is a thin veil for legibility (alpha is its strength).
  */
@@ -145,8 +125,6 @@ fun LiquidGlassPanel(
      */
     verticalBend: Float = 1f,
     lensing: Float = 0f,
-    /** Colour of what is seen through the glass, 1 — as is, 0.5 — half the saturation. */
-    chroma: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var position by remember { mutableStateOf(Offset.Zero) }
@@ -203,10 +181,10 @@ fun LiquidGlassPanel(
                         // much as it asks for).
                         val k = 1f + zoom + 0.03f
                         scale(k, k, pivot = center) {
-                            translate(-offset.x, -offset.y) { drawBackdrop(backdrop.layer, chroma) }
+                            translate(-offset.x, -offset.y) { drawLayer(backdrop.layer) }
                         }
                     } else {
-                        translate(-offset.x, -offset.y) { drawBackdrop(backdrop.layer, chroma) }
+                        translate(-offset.x, -offset.y) { drawLayer(backdrop.layer) }
                     }
                 },
         )

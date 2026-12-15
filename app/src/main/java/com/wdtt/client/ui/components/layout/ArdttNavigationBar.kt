@@ -1,6 +1,5 @@
 package com.wdtt.client.ui.components.layout
 
-import com.wdtt.client.ui.components.surface.drawBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -641,15 +640,15 @@ fun ArdttNavigationBar(
         LiquidGlassPanel(
             backdrop = backdrop,
             cornerRadius = barRadius,
-            tint = colors.surface.copy(alpha = backdrop.veil(dark)),
+            // Clearer than the other glass, and its rim takes half the colour of the power
+            // level (owner's decision): the bar reads as clear glass, not tinted.
+            tint = colors.surface.copy(alpha = backdrop.veil(dark) * NavGlassVeil),
             dark = dark,
             blur = backdrop.frost(),
-            // The colour of the power level seen through the bar, at a quarter strength (owner's decision).
-            chroma = NavGlassChroma,
             // Docked: flat glass, frost and veil without the bending rim along the screen edges.
             bezel = if (docked) 0.dp else 16.dp,
             depth = if (docked) 0.dp else 7.dp,
-            fringe = if (docked) 0f else 1f,
+            fringe = if (docked) 0f else NavGlassFringe,
             dispersion = if (docked) 0f else 0.2f,
             modifier = outer
                 .snowCap(barRadius, seed = 1)
@@ -667,7 +666,7 @@ fun ArdttNavigationBar(
                 val panelLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
                 val frostLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
                 val panelGlass = remember(panelLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(panelLayer) }
-                val veil = colors.surface.copy(alpha = backdrop.veil(dark))
+                val veil = colors.surface.copy(alpha = backdrop.veil(dark) * NavGlassVeil)
                 // The inner lens edge is where the light crosses two layers of glass: real
                 // soda-lime glass shows a faint green there (iron traces). Kept faint.
                 panelGlass.rim = GlassEdgeGreen
@@ -686,7 +685,7 @@ fun ArdttNavigationBar(
                             val r = 5.dp.toPx()
                             frostLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp)
                             frostLayer.record {
-                                translate(-offset.x, -offset.y) { drawBackdrop(backdrop.layer, NavGlassChroma) }
+                                translate(-offset.x, -offset.y) { drawLayer(backdrop.layer) }
                                 drawRect(veil)
                             }
                             panelLayer.record {
@@ -811,8 +810,10 @@ private const val NavDropletZoom = 0.08f
 private val NavDropletBezel = 6.dp
 private val NavDropletEndCap = 6.dp
 
-/** Saturation of what the bar glass shows: the level colour of the wallpaper at a quarter strength. */
-internal const val NavGlassChroma = 0.25f
+/** Veil of the bar glass against the other glass: half, the bar is clearer. */
+internal const val NavGlassVeil = 0.5f
+/** Rim colour (the power level) of the bar glass: half the panel default. */
+internal const val NavGlassFringe = 0.5f
 
 private const val NavAccentNeonPeriodMs = 2600
 /** Balanced: one faint pass about every seven seconds. */

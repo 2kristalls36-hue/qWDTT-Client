@@ -1134,17 +1134,20 @@ object TunnelManager {
             val configBuilder = StringBuilder()
             var collectingRawConfig = false
             val rawConfigBuilder = StringBuilder()
+            val echoes = WorkerEchoes()
 
             try {
                 val reader = observedProcess.inputStream.bufferedReader()
                 var lastResetTime = System.currentTimeMillis()
 
                 reader.forEachLine { line ->
+                    val monotonicNow = android.os.SystemClock.elapsedRealtime()
                     val expected = isExpected(
                         line,
                         transitionSnapshot(readerGeneration),
-                        android.os.SystemClock.elapsedRealtime(),
-                    )
+                        monotonicNow,
+                    ) || echoes.isEcho(line, monotonicNow)
+                    echoes.observe(line, expected, monotonicNow)
                     com.wdtt.client.lite.RawLog.add(
                         if (expected) TRANSITION_PREFIX + line else line
                     )

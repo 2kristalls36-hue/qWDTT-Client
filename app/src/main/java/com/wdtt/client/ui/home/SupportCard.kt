@@ -164,39 +164,29 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val c = if (isDarkSurface()) SupportColors.Night else SupportColors.Day
     Section(SupportText.TITLE, modifier, container = c.container, label = c.label, labeled = false) {
-        // Cup and text stand as one group in the middle of the card, so no empty strip is left
-        // on the right (owner's choice); on a narrow card the text still takes the rest.
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-        ) {
-            CoffeeCup(c, Modifier.testTag("coffeeCup").size(width = 60.dp, height = 66.dp))
-            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionLabel(SupportText.TITLE, c.label)
-                // Balanced lines: both sentences break into lines of about one length.
-                // A paragraph of several lines takes the whole width it is offered, so the
-                // text reports the width of its widest line: then the group can be centred.
-                var widest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-                Text(
-                    SupportText.BODY,
-                    onTextLayout = { r ->
-                        widest = (0 until r.lineCount).maxOf { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() }
-                    },
-                    modifier = Modifier.layout { measurable, constraints ->
-                        val p = measurable.measure(constraints)
-                        val w = if (widest in 1..p.width) widest else p.width
-                        layout(w, p.height) { p.place(0, 0) }
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        lineBreak = androidx.compose.ui.text.style.LineBreak(
-                            strategy = androidx.compose.ui.text.style.LineBreak.Strategy.Balanced,
-                            strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
-                            wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Default,
-                        ),
-                    ),
-                    color = c.body,
-                )
+        // The text stands where cup and text centred as one group would put it, so no empty strip
+        // is left on the right; the cup sits in the middle between the card's left edge (the
+        // button's edge) and the text (owner's choice). On a narrow card the text takes the rest.
+        androidx.compose.ui.layout.Layout(
+            content = {
+                CoffeeCup(c, Modifier.testTag("coffeeCup").size(width = 60.dp, height = 66.dp))
+                SupportBody(c)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val gap = 16.dp.roundToPx()
+            val cup = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val text = measurables[1].measure(
+                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (constraints.maxWidth - cup.width - gap).coerceAtLeast(0)),
+            )
+            val width = constraints.maxWidth
+            val height = maxOf(cup.height, text.height)
+            val textX = ((width - cup.width - gap - text.width) / 2 + cup.width + gap)
+                .coerceIn(cup.width + gap, (width - text.width).coerceAtLeast(cup.width + gap))
+            val cupX = (textX / 2 - cup.width / 2).coerceAtLeast(0)
+            layout(width, height) {
+                cup.place(cupX, (height - cup.height) / 2)
+                text.place(textX, (height - text.height) / 2)
             }
         }
         ArdttButton(
@@ -210,6 +200,36 @@ internal fun SupportCard(modifier: Modifier = Modifier) {
                     .onFailure { android.widget.Toast.makeText(context, "Не удалось открыть ссылку.", android.widget.Toast.LENGTH_SHORT).show() }
             },
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun SupportBody(c: SupportColors.Set) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel(SupportText.TITLE, c.label)
+        // Balanced lines: both sentences break into lines of about one length.
+        // A paragraph of several lines takes the whole width it is offered, so the
+        // text reports the width of its widest line: then the group can be centred.
+        var widest by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        Text(
+            SupportText.BODY,
+            onTextLayout = { r ->
+                widest = (0 until r.lineCount).maxOf { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() }
+            },
+            modifier = Modifier.layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                val w = if (widest in 1..p.width) widest else p.width
+                layout(w, p.height) { p.place(0, 0) }
+            },
+            style = MaterialTheme.typography.bodySmall.copy(
+                lineBreak = androidx.compose.ui.text.style.LineBreak(
+                    strategy = androidx.compose.ui.text.style.LineBreak.Strategy.Balanced,
+                    strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
+                    wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Default,
+                ),
+            ),
+            color = c.body,
         )
     }
 }

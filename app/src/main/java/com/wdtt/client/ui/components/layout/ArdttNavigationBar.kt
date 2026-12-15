@@ -644,7 +644,7 @@ fun ArdttNavigationBar(
             tint = colors.surface.copy(alpha = backdrop.veil(dark)),
             dark = dark,
             blur = backdrop.frost(),
-            // The colour of the power level seen through the bar, at half strength (owner's decision).
+            // The colour of the power level seen through the bar, at a quarter strength (owner's decision).
             chroma = NavGlassChroma,
             // Docked: flat glass, frost and veil without the bending rim along the screen edges.
             bezel = if (docked) 0.dp else 16.dp,
@@ -811,8 +811,8 @@ private const val NavDropletZoom = 0.08f
 private val NavDropletBezel = 6.dp
 private val NavDropletEndCap = 6.dp
 
-/** Saturation of what the bar glass shows: the level colour of the wallpaper at half strength. */
-internal const val NavGlassChroma = 0.5f
+/** Saturation of what the bar glass shows: the level colour of the wallpaper at a quarter strength. */
+internal const val NavGlassChroma = 0.25f
 
 private const val NavAccentNeonPeriodMs = 2600
 /** Balanced: one faint pass about every seven seconds. */

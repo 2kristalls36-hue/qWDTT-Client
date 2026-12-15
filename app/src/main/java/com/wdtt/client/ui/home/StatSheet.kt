@@ -154,7 +154,7 @@ internal fun StatSheet(
                     SessionChart("Скорость за 5 минут", end, listOf(
                         Line(accent, down, "Получено", true), Line(secondary, up, "Отправлено", true)))
                     Rule()
-                    DetailRow("За всё время в профиле", lifetime?.let(::formatMb) ?: "—")
+                    DetailRow("За всё время на этом устройстве", lifetime?.let(::formatMb) ?: "—")
                 }
             }
         }

@@ -748,6 +748,7 @@ object TunnelManager {
                     }
                 }
                 if (!dnsProbe.reachable) {
+                    runCatching { com.wdtt.client.lite.RawLog.add("[СЕТЬ] DNS недоступен (${dnsProbe.title})") }
                     updateLog(
                         "go_dns_precheck_fail",
                         "[СЕТЬ] DNS недоступен: ${dnsProbe.statusText}",
@@ -824,6 +825,7 @@ object TunnelManager {
                 isConnecting.value = false
                 trackConnection()
                 waitingNetwork = false
+                softRetryStep = 0
                 markRunning(true)
                 stats.value = "Ожидание данных..."
                 startLogReader()
@@ -1123,6 +1125,37 @@ object TunnelManager {
         trackConnection()
         markRunning(true)
         updateLog("soft_reconnect_fail", "⚠ Мягкое восстановление не удалось: $reason", 99, true)
+        scheduleSoftRestartRetry(reason)
+    }
+
+    private var softRetryJob: Job? = null
+    private var softRetryStep = 0
+
+    /**
+     * The engine is stopped and the new one did not start, while the VPN is kept: nothing
+     * else would bring it back (the watchdog went with the old process). Retry with a
+     * growing pause, after the end of a phone call if one goes on.
+     */
+    private fun scheduleSoftRestartRetry(reason: String) {
+        softRetryJob?.cancel()
+        val pause = SoftRestartRetry.delayMs(softRetryStep++)
+        runCatching { com.wdtt.client.lite.RawLog.add(SoftRestartRetry.failLine(reason, pause)) }
+        softRetryJob = scope.launch {
+            delay(pause)
+            var callNoted = false
+            while (running.value && process == null) {
+                val ctx = lastContext?.get() ?: return@launch
+                if (!com.wdtt.client.lite.Whitelists.inCall(ctx)) break
+                if (!callNoted) {
+                    callNoted = true
+                    runCatching { com.wdtt.client.lite.RawLog.add(SoftRestartRetry.CALL_LINE) }
+                }
+                delay(SoftRestartRetry.CALL_POLL_MS)
+            }
+            if (!running.value || process != null || currentParams == null) return@launch
+            if (waitingNetwork || trustedPause.value != null) return@launch
+            restartTransport(SoftRestartRetry.REASON, force = true)
+        }
     }
 
     @SuppressLint("StaticFieldLeak")
@@ -2342,6 +2375,8 @@ object TunnelManager {
         // в фоновую корутину (stopJob); следующий start() дожидается именно
         // stopJob, а не блокирует вызывающий (обычно главный) поток.
         watchdogJob?.cancel()
+        softRetryJob?.cancel()
+        softRetryStep = 0
         readerJob?.cancel()
         resetVkWait()
         metrics.stop()?.let { logMetrics(it) }

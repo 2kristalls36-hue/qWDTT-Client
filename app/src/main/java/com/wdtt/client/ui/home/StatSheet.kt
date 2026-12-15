@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,7 +96,7 @@ internal fun StatSheet(
                 .border(1.dp, accent.copy(alpha = .45f), CircleShape), contentAlignment = Alignment.Center) {
                 StatIcon(kind, accent)
             }
-            Text(kind.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+            Text(kind.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceVariant)
@@ -107,7 +108,10 @@ internal fun StatSheet(
                     if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
                     Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
                 kind == StatKind.Time -> {
-                    Text(sessionDuration(now - since), Modifier.padding(vertical = 12.dp).align(Alignment.CenterHorizontally),
+                    val duration = sessionDuration(now - since)
+                    Text(duration,
+                        Modifier.padding(vertical = 12.dp).align(Alignment.CenterHorizontally)
+                            .semantics { contentDescription = "Длительность сеанса: $duration" },
                         style = MaterialTheme.typography.displaySmall)
                     val zone = ZoneId.systemDefault()
                     val start = Instant.ofEpochMilli(since).atZone(zone)
@@ -181,29 +185,31 @@ private data class Line(val color: Color, val points: List<Point>, val label: St
         if (!line.legend) line.label else line.label + " " +
             (line.points.maxOfOrNull { it.value }?.let { "до ${rate(it)}" } ?: "—")
     }
-    Text(caption, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
-    Canvas(Modifier.fillMaxWidth().height(120.dp).padding(4.dp).semantics {
-        contentDescription = "$caption: $summary"
-    }) {
-        repeat(4) {
-            val y = size.height * it / 3
-            drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-        }
-        for (line in lines) {
-            val path = Path()
-            var prev: Offset? = null
-            for (point in line.points) {
-                val x = size.width * (1f - (end - point.time) / 300000f)
-                val y = size.height * (1 - point.value / max).toFloat()
-                val a = prev
-                if (a == null) path.moveTo(x, y) else {
-                    val mid = (a.x + x) / 2
-                    path.cubicTo(mid, a.y, mid, y, x, y)
-                }
-                prev = Offset(x, y)
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
+        Text(caption, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
+        Canvas(Modifier.fillMaxWidth().height(120.dp).padding(4.dp).semantics {
+            contentDescription = summary
+        }) {
+            repeat(4) {
+                val y = size.height * it / 3
+                drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
             }
-            drawPath(path, line.color, style = Stroke(2.dp.toPx()))
-            prev?.let { drawCircle(line.points.last().tint ?: line.color, 4.dp.toPx(), it) }
+            for (line in lines) {
+                val path = Path()
+                var prev: Offset? = null
+                for (point in line.points) {
+                    val x = size.width * (1f - (end - point.time) / 300000f)
+                    val y = size.height * (1 - point.value / max).toFloat()
+                    val a = prev
+                    if (a == null) path.moveTo(x, y) else {
+                        val mid = (a.x + x) / 2
+                        path.cubicTo(mid, a.y, mid, y, x, y)
+                    }
+                    prev = Offset(x, y)
+                }
+                drawPath(path, line.color, style = Stroke(2.dp.toPx()))
+                prev?.let { drawCircle(line.points.last().tint ?: line.color, 4.dp.toPx(), it) }
+            }
         }
     }
     if (lines.first().legend) Row(Modifier.padding(vertical = 12.dp),

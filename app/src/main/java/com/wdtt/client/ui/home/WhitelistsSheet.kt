@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -215,6 +216,7 @@ private val AnswerGreen = Color(0xFF22C55E)
 internal fun DetailRow(label: String, value: String, tint: Color? = null, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier
+            .semantics(mergeDescendants = true) {}
             .fillMaxWidth()
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

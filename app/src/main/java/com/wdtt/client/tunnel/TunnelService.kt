@@ -74,8 +74,8 @@ class TunnelService : Service() {
     private var wakeGraceUntilMs = 0L
     private var screenOffAtMs = 0L
     private var deviceWasInteractive = true
-    private val activeNetworks = mutableSetOf<Network>()
-    private val networkFingerprints = mutableMapOf<Network, String>()
+    private val activeNetworks: MutableSet<Network> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val networkFingerprints = java.util.concurrent.ConcurrentHashMap<Network, String>()
     private var lastUnderlyingFingerprint = ""
     // Address sets (NetworkRecovery.addressFingerprint) last evaluated per network; callbacks and the debounce job.
     private val addressBaselines = java.util.concurrent.ConcurrentHashMap<Network, Set<String>>()
@@ -276,7 +276,7 @@ class TunnelService : Service() {
                     diagKey = store.diagKey.first(),
                     diagPorts = diagPortsArg(basePeer, serverDtlsPort, serverDirectPort, serverRawPort)
                 )
-                if (params.peer.isNotEmpty() && params.vkHashes.isNotEmpty()) {
+                if (RestorePolicy.canRestore(params.peer, params.vkHashes, params.vkAuthMode)) {
                     launch(Dispatchers.Main) {
                         startTunnel(params)
                     }
@@ -521,7 +521,8 @@ class TunnelService : Service() {
         if (pauseApplied) return
         pauseApplied = true
         prepareJob?.cancel()
-        com.wdtt.client.lite.RawLog.add("[СЕТЬ] Доверенная сеть Wi‑Fi «$ssid»: подключение приостановлено")
+        // The network name stays out of the journal: users send it to others.
+        com.wdtt.client.lite.RawLog.add("[СЕТЬ] Доверенная сеть Wi‑Fi: подключение приостановлено")
         updateJob?.cancel()
         networkRecoveryJob?.cancel()
         CaptchaWebViewManager.onTunnelStop()

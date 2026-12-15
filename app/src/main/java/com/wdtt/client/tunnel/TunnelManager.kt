@@ -140,6 +140,21 @@ object TunnelManager {
     private val recoveryCounter = ReconnectPolicy.Counter()
     /** The network is gone and the engine is stopped until it returns (pause() .. next start). */
     @Volatile private var waitingNetwork = false
+
+    /**
+     * Connection session: [stop] starts a new one. A restart or a start queued in an
+     * older session must not bring the engine back or mark the connection running.
+     * Changed and compared under [goStdinLock] together with [process].
+     */
+    private val sessionGen = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Guards [sessionGen], [process] and [running] together. Not [goStdinLock]: a write to the
+     * engine's stdin can block, and stop() on the main thread must never wait for it.
+     */
+    private val processLock = Any()
+
+    private fun isCurrent(session: Long) = sessionGen.get() == session
     private val maxRestartBackoffSec = 30
 
     private var activeProfileId = ""
@@ -392,7 +407,8 @@ object TunnelManager {
         }
     }
 
-    fun start(context: Context, params: TunnelParams, isSwitching: Boolean = false, forceStart: Boolean = false) {
+    fun start(context: Context, params: TunnelParams, isSwitching: Boolean = false, forceStart: Boolean = false, session: Long? = null) {
+        val mySession = session ?: sessionGen.get()
         android.util.Log.d("WDTT", "TunnelManager.start() called. isSwitching=$isSwitching, forceStart=$forceStart, running=${running.value}, connecting=${isConnecting.value}")
         synchronized(startGate) {
             if (running.value && !isSwitching) return
@@ -410,6 +426,7 @@ object TunnelManager {
             lastFatalError.value = null
             stopNotice.value = null
             resetVkWait()
+            waitingNetwork = false
             zombieRestarts = 0
             resetEngineRecovery()
             recoveryCounter.reset()
@@ -510,12 +527,12 @@ object TunnelManager {
 
                 if (hashList.isEmpty()) {
                     updateLog("hash_error", "Ошибка: Хеш не указан", 99, true)
-                    abortStart(isSwitching, "Хеш не указан")
+                    abortStart(isSwitching, mySession, "Хеш не указан")
                     return@launch
                 }
                 if (params.connectionPassword.isBlank()) {
                     updateLog("password_error", "Ошибка: пароль подключения не указан", 99, true)
-                    abortStart(isSwitching, "Пароль не указан")
+                    abortStart(isSwitching, mySession, "Пароль не указан")
                     return@launch
                 }
                 if (
@@ -525,7 +542,7 @@ object TunnelManager {
                         params.socksUsername.toByteArray().size > 255 || params.socksPassword.toByteArray().size > 255)
                 ) {
                     updateLog("socks_auth_error", "Ошибка: заполните корректные логин и пароль SOCKS5", 99, true)
-                    abortStart(isSwitching, "Не заполнены данные авторизации SOCKS5")
+                    abortStart(isSwitching, mySession, "Не заполнены данные авторизации SOCKS5")
                     return@launch
                 }
 
@@ -551,7 +568,7 @@ object TunnelManager {
                 
                 if (!binaryFile.exists()) {
                     updateLog("binary_error", "Ошибка: Бинарный файл не найден", 99, true)
-                    abortStart(isSwitching, "Бинарный файл не найден")
+                    abortStart(isSwitching, mySession, "Бинарный файл не найден")
                     return@launch
                 }
 
@@ -762,7 +779,7 @@ object TunnelManager {
                         50,
                         true
                     )
-                    abortStart(isSwitching, "DNS недоступен")
+                    abortStart(isSwitching, mySession, "DNS недоступен")
                     return@launch
                 } else {
                     updateLog("go_dns_precheck_ok", "[СЕТЬ] DNS доступен: ${dnsProbe.statusText}", 1, false)
@@ -787,13 +804,13 @@ object TunnelManager {
                         val msg = e.message ?: e::class.java.simpleName
                         updateLog("vk_auth_fail", "Ошибка авторизации VK: $msg", 99, true)
                         failConnectionPipeline(ConnectionStep.VK)
-                        abortStart(isSwitching, msg)
+                        abortStart(isSwitching, mySession, msg)
                         return@launch
                     }
                 }
 
                 if (!isActive) {
-                    abortStart(isSwitching, "Подключение прервано")
+                    abortStart(isSwitching, mySession, "Подключение прервано")
                     return@launch
                 }
 
@@ -807,26 +824,40 @@ object TunnelManager {
 
                 com.wdtt.client.lite.RawLog.marker("запуск клиента: режим ${params.connectionMode}, потоков ${params.workersPerHash}")
                 val startedProcess = pb.start()
-                synchronized(goStdinLock) {
+                val published = synchronized(processLock) {
+                    if (sessionGen.get() != mySession) return@synchronized false
                     processGeneration.incrementAndGet()
                     process = startedProcess
                     processStartedAtMs = System.currentTimeMillis()
                     downCounter.engineRestarted(); upCounter.engineRestarted(); totalCounter.engineRestarted()
                     resetEngineRecovery()
-                    if (!screenOn) writeGoCommand("SCREEN_OFF")
-                    sendNetMobile()
+                    wrapAuthTimeoutCount = 0
+                    lastActiveAtMs = 0L
+                    lastStatsReceivedAtMs = System.currentTimeMillis()
+                    if (!isSwitching) {
+                        transportRestartInProgress = false
+                    }
+                    isConnecting.value = false
+                    trackConnection()
+                    softRetryStep = 0
+                    // Under the same lock as stop(): a stop between the check and this line
+                    // cannot be followed by running = true.
+                    markRunning(true)
+                    true
                 }
-                wrapAuthTimeoutCount = 0
-                lastActiveAtMs = 0L
-                lastStatsReceivedAtMs = System.currentTimeMillis()
-                if (!isSwitching) {
-                    transportRestartInProgress = false
+                if (!published) {
+                    // stop() came between the checks and the launch: this process is nobody's.
+                    stopGoProcess(startedProcess)
+                    return@launch
                 }
-                isConnecting.value = false
-                trackConnection()
-                waitingNetwork = false
-                softRetryStep = 0
-                markRunning(true)
+                // Outside processLock: a write may block, stop() must not wait for it. The
+                // process is already published, so a setNetMobile() after this reaches it too.
+                synchronized(goStdinLock) {
+                    if (process === startedProcess) {
+                        if (!screenOn) writeGoCommand("SCREEN_OFF")
+                        sendNetMobile()
+                    }
+                }
                 stats.value = "Ожидание данных..."
                 startLogReader()
                 startWatchdog(appContext, params)
@@ -839,7 +870,7 @@ object TunnelManager {
                 throw e
             } catch (e: Exception) {
                 if (isSwitching) {
-                    handleSwitchingStartFailed("Критическая ошибка: ${e.message}")
+                    handleSwitchingStartFailed("Критическая ошибка: ${e.message}", mySession)
                 } else {
                     updateLog("critical_start_error", "Критическая ошибка запуска: ${e.message}", 99, true)
                     e.printStackTrace()
@@ -850,9 +881,9 @@ object TunnelManager {
         }
     }
 
-    private fun abortStart(isSwitching: Boolean, message: String) {
+    private fun abortStart(isSwitching: Boolean, session: Long, message: String) {
         if (isSwitching) {
-            handleSwitchingStartFailed(message)
+            handleSwitchingStartFailed(message, session)
         } else {
             finishConnectingFailed()
         }
@@ -1113,7 +1144,9 @@ object TunnelManager {
         }
     }
 
-    private fun handleSwitchingStartFailed(reason: String) {
+    private fun handleSwitchingStartFailed(reason: String, session: Long) {
+        // The user disconnected meanwhile: a restart of the old session reports nothing.
+        if (!isCurrent(session)) return
         if (!preserveVpnDuringReconnect) {
             handleReconnectFailed(reason)
             return
@@ -1123,9 +1156,14 @@ object TunnelManager {
         trackConnection()
         isConnecting.value = false
         trackConnection()
-        markRunning(true)
+        val kept = synchronized(processLock) {
+            if (!isCurrent(session)) return@synchronized false
+            markRunning(true)
+            true
+        }
+        if (!kept) return
         updateLog("soft_reconnect_fail", "⚠ Мягкое восстановление не удалось: $reason", 99, true)
-        scheduleSoftRestartRetry(reason)
+        scheduleSoftRestartRetry(reason, session)
     }
 
     private var softRetryJob: Job? = null
@@ -1136,7 +1174,7 @@ object TunnelManager {
      * else would bring it back (the watchdog went with the old process). Retry with a
      * growing pause, after the end of a phone call if one goes on.
      */
-    private fun scheduleSoftRestartRetry(reason: String) {
+    private fun scheduleSoftRestartRetry(reason: String, session: Long) {
         softRetryJob?.cancel()
         val pause = SoftRestartRetry.delayMs(softRetryStep++)
         runCatching { com.wdtt.client.lite.RawLog.add(SoftRestartRetry.failLine(reason, pause)) }
@@ -1153,7 +1191,7 @@ object TunnelManager {
                 delay(SoftRestartRetry.CALL_POLL_MS)
             }
             if (!running.value || process != null || currentParams == null) return@launch
-            if (waitingNetwork || trustedPause.value != null) return@launch
+            if (waitingNetwork || trustedPause.value != null || !isCurrent(session)) return@launch
             restartTransport(SoftRestartRetry.REASON, force = true)
         }
     }
@@ -1892,6 +1930,7 @@ object TunnelManager {
         val params = currentParams ?: return
         val context = lastContext?.get() ?: return
         if (SettingsStore.normalizeVkAuthMode(params.vkAuthMode) != SettingsStore.VK_AUTH_TEAMS) return
+        val session = sessionGen.get()
         scope.launch {
             val signedIn = runCatching {
                 withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
@@ -1900,10 +1939,12 @@ object TunnelManager {
                 com.wdtt.client.lite.RawLog.add("[VK Teams] доступ не получен, движок повторяет попытки")
                 return@launch
             }
+            if (!isCurrent(session)) return@launch
             com.wdtt.client.lite.RawLog.add("[VK Teams] доступ не получен — подключение через аккаунт VK")
             updateLog("vk_teams_fallback", "[VK Teams] Доступ не получен. Подключение через аккаунт VK…", 50, true)
             stopOnlyProcess()
             val problem = com.wdtt.client.lite.TunnelActions.prepareAccount(context)
+            if (!isCurrent(session)) return@launch
             if (problem != null) {
                 handleCriticalError(
                     "VK Teams: доступ не получен; аккаунт VK: ${com.wdtt.client.lite.TunnelActions.problemText(problem)}",
@@ -1912,23 +1953,22 @@ object TunnelManager {
                 return@launch
             }
             val store = SettingsStore(context)
-            activeHashIndex = 0
-            start(
-                context,
-                params.copy(
-                    vkAuthMode = SettingsStore.VK_AUTH_ACCOUNT,
-                    vkHashes = store.vkHashes.first(),
-                    secondaryVkHash = "",
-                    workersPerHash = store.workersPerHash.first(),
-                ),
-                isSwitching = true,
+            val accountParams = params.copy(
+                vkAuthMode = SettingsStore.VK_AUTH_ACCOUNT,
+                vkHashes = store.vkHashes.first(),
+                secondaryVkHash = "",
+                workersPerHash = store.workersPerHash.first(),
             )
+            if (!isCurrent(session)) return@launch
+            activeHashIndex = 0
+            start(context, accountParams, isSwitching = true, session = session)
         }
     }
 
     private fun handleHashError() {
         val params = currentParams ?: return
         val context = lastContext?.get() ?: return
+        val session = sessionGen.get()
 
         currentHashErrorCount = 0
         forceRegenerateUA = true // Перегенерируем UA при следующих ошибках
@@ -1937,7 +1977,7 @@ object TunnelManager {
             updateLog("hash_switch", "Основной хеш мертв. Переключение на запасной...", 50, true)
             activeHashIndex = 1
             stopOnlyProcess()
-            start(context, params, isSwitching = true)
+            start(context, params, isSwitching = true, session = session)
         } else {
             val msg = if (activeHashIndex == 1) "Запасной хеш тоже мертв. Отключение." else "Хеш умер, запасного нет. Отключение."
             recreateCallLinkOrStop(context, params, msg)
@@ -1957,6 +1997,7 @@ object TunnelManager {
             handleCriticalError(msg, notice)
             return
         }
+        val session = sessionGen.get()
         scope.launch {
             // With the VK account the app keeps its calls itself: a call gone is always
             // replaced. With a call link it is the switch «Пересоздавать ссылку на звонок».
@@ -1965,6 +2006,7 @@ object TunnelManager {
             val signedIn = on && runCatching {
                 withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
             }.getOrDefault(false)
+            if (!isCurrent(session)) return@launch
             if (!signedIn) {
                 handleCriticalError(msg, notice)
                 return@launch
@@ -1975,13 +2017,14 @@ object TunnelManager {
             stopOnlyProcess()
             val made = com.wdtt.client.lite.TunnelActions.recreateDeadCallLink(context)
             val hashes = runCatching { SettingsStore(context).vkHashes.first() }.getOrDefault("")
+            if (!isCurrent(session)) return@launch
             if (made.isFailure || hashes.isBlank()) {
                 handleCriticalError("$msg Новая ссылка не создана.", "Ссылка на звонок VK не работает, новая ссылка не создана. Подключение остановлено.")
                 return@launch
             }
             com.wdtt.client.lite.RawLog.add("[VK] новая ссылка на звонок создана, подключение повторяется")
             activeHashIndex = 0
-            start(context, params.copy(vkHashes = hashes, secondaryVkHash = ""), isSwitching = true)
+            start(context, params.copy(vkHashes = hashes, secondaryVkHash = ""), isSwitching = true, session = session)
         }
     }
 
@@ -2057,9 +2100,9 @@ object TunnelManager {
                     // Успешная активность — сбрасываем счётчик попыток рестарта
                     restartAttempts = 0
                     // A recovery counts as a success once the streams have lived a minute.
-                    if (aliveSince == 0L) aliveSince = System.currentTimeMillis()
-                    if (ReconnectPolicy.recovered(System.currentTimeMillis() - aliveSince)) recoveryCounter.reset()
                     val now = System.currentTimeMillis()
+                    aliveSince = ReconnectPolicy.aliveSince(aliveSince, now, lastStatsReceivedAtMs)
+                    if (aliveSince > 0L && ReconnectPolicy.recovered(now - aliveSince)) recoveryCounter.reset()
                     if (
                         processStartedAtMs > 0L &&
                         now - processStartedAtMs > HEALTH_CHECK_GRACE_MS &&
@@ -2122,9 +2165,13 @@ object TunnelManager {
     fun reconnectAll(reason: String, force: Boolean = false, preserveVpn: Boolean = false) {
         val params = currentParams ?: return
         val context = lastContext?.get() ?: return
+        val session = sessionGen.get()
 
         scope.launch {
             reconnectMutex.withLock {
+                // Queued behind another restart: the user may have disconnected, or the
+                // network may have gone again (pause()) — then there is nothing to restart.
+                if (!isCurrent(session) || currentParams !== params || waitingNetwork) return@launch
                 val now = System.currentTimeMillis()
                 if (!force && now - lastReconnectAtMs < MIN_RECONNECT_INTERVAL_MS) {
                     updateLog("reconnect_skip", "Переподключение уже выполняется…", 50, false)
@@ -2150,6 +2197,7 @@ object TunnelManager {
                     keepWireGuardOnNextConfig = false
                     preservedWireGuardConfig = null
                     withContext(Dispatchers.IO) {
+                        if (!isCurrent(session)) return@withContext
                         ensureTransportStopped(params.port)
                         if (params.isRawTunMode) {
                             if (preserveVpn) {
@@ -2168,6 +2216,7 @@ object TunnelManager {
                             }
                         }
                     }
+                    if (!isCurrent(session)) return@withLock
                     activeWorkers.value = 0
                     processStartedAtMs = 0L
                     lastActiveAtMs = 0L
@@ -2175,7 +2224,7 @@ object TunnelManager {
                     resetTransportTrafficHealth()
                     markRunning(false)
                     config.value = null
-                    start(context, params, isSwitching = true)
+                    start(context, params, isSwitching = true, session = session)
                     startJob?.join()
                     if (currentParams == null || process == null) return@withLock
                     if (params.isRawTunMode) {
@@ -2187,7 +2236,7 @@ object TunnelManager {
                     transportRestartInProgress = false
                     throw e
                 } catch (e: Exception) {
-                    handleSwitchingStartFailed(e.message ?: e::class.java.simpleName)
+                    handleSwitchingStartFailed(e.message ?: e::class.java.simpleName, session)
                 } finally {
                     preserveVpnDuringReconnect = false
                     transportRestartInProgress = false
@@ -2206,6 +2255,9 @@ object TunnelManager {
     }
 
     fun resume() {
+        // Cleared here, not at the next successful launch: if that launch fails (DNS right
+        // after a call), the retries must not take the connection for still waiting.
+        waitingNetwork = false
         restartTransport("сеть появилась", force = true)
     }
 
@@ -2255,8 +2307,11 @@ object TunnelManager {
     }
 
     private fun stopGoProcessGracefully() {
-        val proc = process
-        process = null
+        val proc = synchronized(processLock) { process.also { process = null } }
+        stopGoProcess(proc)
+    }
+
+    private fun stopGoProcess(proc: Process?) {
         if (proc == null) return
         try {
             proc.outputStream.write("STOP\n".toByteArray(Charsets.UTF_8))
@@ -2361,6 +2416,11 @@ object TunnelManager {
         }
         saveRemainingTraffic()
         retireCurrentGeneration()
+        val procSnapshot = synchronized(processLock) {
+            sessionGen.incrementAndGet()
+            process.also { process = null }
+        }
+        waitingNetwork = false
         startJob?.cancel()
         startJob = null
         try {
@@ -2396,8 +2456,12 @@ object TunnelManager {
         val paramsSnapshot = currentParams
         val wgHelperSnapshot = wgHelper
         currentParams = null
+        // One teardown after another: an earlier one finishing late would otherwise
+        // stop the VPN of a connection started after the later stop().
+        val previousStop = stopJob
         stopJob = scope.launch(Dispatchers.IO) {
-            runCatching { stopGoProcessGracefully() }
+            previousStop?.join()
+            runCatching { stopGoProcess(procSnapshot) }
             if (paramsSnapshot?.isRawTunMode == true) {
                 val ctx = lastContext?.get()
                 if (ctx != null) {

@@ -14,6 +14,23 @@ internal object ReconnectPolicy {
     /** The count of failed recoveries starts over: the streams have been alive [aliveForMs]. */
     fun recovered(aliveForMs: Long): Boolean = aliveForMs >= STABLE_MS
 
+    /** Streams count as alive only while the engine's statistics are this fresh. */
+    const val FRESH_STATS_MS = 15_000L
+
+    /**
+     * Since when the streams have been alive ([prev], 0 — not alive), given the time of the
+     * last statistics: stale statistics break the run, so a hung connection never makes
+     * a failed recovery look like a success (stale statistics are detected only after 90 s).
+     */
+    fun aliveSince(prev: Long, nowMs: Long, lastStatsAtMs: Long): Long {
+        val fresh = lastStatsAtMs > 0L && nowMs - lastStatsAtMs in 0L..FRESH_STATS_MS
+        return when {
+            !fresh -> 0L
+            prev == 0L -> nowMs
+            else -> prev
+        }
+    }
+
     /** A recovery attempt counts only while the connection could have worked. */
     fun counts(networkWait: Boolean, trustedPause: Boolean, vkWait: Boolean): Boolean =
         !networkWait && !trustedPause && !vkWait

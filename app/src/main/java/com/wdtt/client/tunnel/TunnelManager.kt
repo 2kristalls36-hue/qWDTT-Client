@@ -159,6 +159,11 @@ object TunnelManager {
     val upActive = MutableStateFlow(false)
 
     private val history = SessionStats()
+    // Session traffic: the engine's counters start over when its process restarts.
+    private val downCounter = SessionCounter()
+    private val upCounter = SessionCounter()
+    private val totalCounter = SessionCounter()
+    private fun resetCounters() { downCounter.reset(); upCounter.reset(); totalCounter.reset() }
     internal val sessionStats = history.snapshot
     private val mobileNetwork = MutableStateFlow(false)
     internal val mobile: kotlinx.coroutines.flow.StateFlow<Boolean> = mobileNetwork
@@ -170,6 +175,7 @@ object TunnelManager {
 
     fun resetLiveStats() {
         history.reset()
+        resetCounters()
         pingMs.value = 0L
         trafficDownMb.value = null
         trafficUpMb.value = null
@@ -206,7 +212,7 @@ object TunnelManager {
         // A restart of the engine inside a running session (network change, recovery) continues
         // the session: its time and history are kept.
         val continuing = value && running.value && connectedSinceMs.value > 0L
-        if (value && !continuing) history.reset()
+        if (value && !continuing) { history.reset(); resetCounters() }
         running.value = value
         if (!continuing) connectedSinceMs.value = if (value) System.currentTimeMillis() else 0L
         if (!value) {
@@ -789,6 +795,7 @@ object TunnelManager {
                 synchronized(goStdinLock) {
                     process = startedProcess
                     processStartedAtMs = System.currentTimeMillis()
+                    downCounter.engineRestarted(); upCounter.engineRestarted(); totalCounter.engineRestarted()
                     resetEngineRecovery()
                     if (!screenOn) writeGoCommand("SCREEN_OFF")
                     sendNetMobile()
@@ -1292,6 +1299,7 @@ object TunnelManager {
                         // Парсинг и инкрементальное сохранение трафика для активного профиля
                         val matchTraffic = STATS_TRAFFIC.find(msg)
                         val currentTraffic = matchTraffic?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()
+                            ?.let { totalCounter.add(it) }
                         if (currentTraffic != null) {
                             lastSessionTrafficMb = currentTraffic
                             val profId = activeProfileId
@@ -1310,12 +1318,14 @@ object TunnelManager {
                             }
                         }
 
-                        val downlinkMb = STATS_DOWN.find(msg)
+                        val rawDownMb = STATS_DOWN.find(msg)
                             ?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()
                         pingMs.value = STATS_PING.find(msg)
                             ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
-                        val uplinkMb = STATS_UP.find(msg)
+                        val rawUpMb = STATS_UP.find(msg)
                             ?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()
+                        val downlinkMb = rawDownMb?.let { downCounter.add(it) }
+                        val uplinkMb = rawUpMb?.let { upCounter.add(it) }
                         if (downlinkMb != null) {
                             val prev = trafficDownMb.value
                             downActive.value = prev != null && downlinkMb - prev >= ACTIVITY_MB
@@ -1330,11 +1340,12 @@ object TunnelManager {
                             android.os.SystemClock.elapsedRealtime(),
                             trafficDownMb.value ?: 0.0, trafficUpMb.value ?: 0.0, pingMs.value,
                         ))
-                        if (downlinkMb != null && uplinkMb != null) {
-                            if (downlinkMb > lastDownlinkMb) lastDownlinkChangedAtMs = now
-                            if (uplinkMb > lastUplinkMb) lastUplinkChangedAtMs = now
-                            lastDownlinkMb = downlinkMb
-                            lastUplinkMb = uplinkMb
+                        // Transport health compares the engine's own counters (reset with each process).
+                        if (rawDownMb != null && rawUpMb != null) {
+                            if (rawDownMb > lastDownlinkMb) lastDownlinkChangedAtMs = now
+                            if (rawUpMb > lastUplinkMb) lastUplinkChangedAtMs = now
+                            lastDownlinkMb = rawDownMb
+                            lastUplinkMb = rawUpMb
                         }
 
                         updateLog("stats", "[СТАТИСТИКА] $msg", 3, false)

@@ -62,3 +62,26 @@ internal fun pingRange(samples: List<Sample>): PingRange? {
     if (values.isEmpty()) return null
     return PingRange(values.minOrNull()!!, values.average().roundToLong(), values.maxOrNull()!!)
 }
+
+/**
+ * A session counter over the engine's own counter, which starts from zero again whenever the
+ * engine process restarts (network change, recovery). The value keeps growing across restarts.
+ */
+internal class SessionCounter {
+    private var base = 0.0
+    private var last = 0.0
+    private var restarted = false
+
+    /** The engine process was started again: its next value counts from zero. */
+    @Synchronized fun engineRestarted() { restarted = true }
+
+    /** The session value for the engine's [raw] value. A drop also means a restart. */
+    @Synchronized fun add(raw: Double): Double {
+        if (restarted || raw < last) base += last
+        restarted = false
+        last = raw
+        return base + raw
+    }
+
+    @Synchronized fun reset() { base = 0.0; last = 0.0; restarted = false }
+}

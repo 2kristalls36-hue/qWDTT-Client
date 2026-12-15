@@ -48,3 +48,34 @@ class SessionStatsTest {
         assertEquals(3000L, stats.snapshot.value.samples.first().time)
     }
 }
+
+class SessionCounterTest {
+    @Test fun keepsGrowingAcrossAnEngineRestart() {
+        val c = SessionCounter()
+        assertEquals(10.0, c.add(10.0), 1e-9)
+        assertEquals(600.0, c.add(600.0), 1e-9)
+        c.engineRestarted()
+        assertEquals(600.0, c.add(0.0), 1e-9)
+        assertEquals(605.0, c.add(5.0), 1e-9)
+    }
+
+    @Test fun aDropWithoutTheMarkIsARestartToo() {
+        val c = SessionCounter()
+        c.add(0.05)
+        assertEquals(0.08, c.add(0.03), 1e-9)
+    }
+
+    @Test fun theMarkAndTheDropOfOneRestartCountOnce() {
+        val c = SessionCounter()
+        c.add(300.0)
+        c.engineRestarted()
+        assertEquals(301.0, c.add(1.0), 1e-9)
+        assertEquals(302.0, c.add(2.0), 1e-9)
+    }
+
+    @Test fun resetStartsANewSession() {
+        val c = SessionCounter()
+        c.add(300.0); c.engineRestarted(); c.reset()
+        assertEquals(4.0, c.add(4.0), 1e-9)
+    }
+}

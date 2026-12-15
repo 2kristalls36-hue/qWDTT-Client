@@ -743,7 +743,7 @@ object TunnelManager {
                     failConnectionPipeline(ConnectionStep.DNS)
                     updateLog(
                         "go_dns_tip",
-                        "[СЕТЬ] Смените DNS в ⚙️ → Сеть (Операторский / Яндекс / Cloudflare / Google / DoH / Свой)",
+                        "[СЕТЬ] Не удалось определить адрес сервера.",
                         50,
                         true
                     )
@@ -1113,7 +1113,7 @@ object TunnelManager {
                     val lineTrim = msgPrefixReplaced.trim()
 
                     // SOCKS IPv6: туннель только IPv4 — клиент сам уйдёт на A-запись.
-                    if (isBenignSocksIpv6Noise(lineTrim)) {
+                    if (ErrorHints.isBenignSocksIpv6Noise(lineTrim)) {
                         return@forEachLine
                     }
 
@@ -1166,8 +1166,8 @@ object TunnelManager {
                             )
                             updateLog(
                                 "wrap_timeout_hint",
-                                "[ПОДСКАЗКА] Проверьте пароль профиля, IP/порт сервера и что wdtt-server запущен. " +
-                                    "Если VK режет UDP — попробуйте другую сеть или меньше потоков.",
+                                "[ПОДСКАЗКА] " + ErrorHints.hint("WRAP_AUTH_TIMEOUT", com.wdtt.client.lite.Whitelists.shownFor(
+                                    com.wdtt.client.lite.DefaultNetwork.info.value.network)),
                                 50,
                                 true
                             )
@@ -1480,12 +1480,11 @@ object TunnelManager {
                         // Ошибки (в конец). [RAW-DIAG] строки исключены: это диагностика
                         // локальной fd-передачи (recvTunFD и т.п.), не сеть до сервера — их
                         // текст ("connection refused" к unix-сокету go_client<->Android,
-                        // "FAILED") ложно триггерил connectionErrorHint() с подсказкой
-                        // "Сервер отклонил подключение", хотя сервер тут вообще не при чём.
+                        // "FAILED") ложно триггерил ErrorHints с подсказкой
+                        // "Сервер временно недоступен.", хотя сервер тут вообще не при чём.
                         isError && !lineTrim.contains("[RAW-DIAG") -> {
                             val pipeParts = lineTrim.split(" | ", limit = 2)
                             val mainLine = pipeParts[0]
-                            val goHint = pipeParts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
                             // Формируем уникальный ключ ошибки на основе её типа (группируем по типу ошибки)
                             val errorKey = when {
                                 mainLine.contains("lookup login.vk.ru", true) -> "err_vk_dns"
@@ -1499,23 +1498,20 @@ object TunnelManager {
                             }
                             val errorMessage = when (errorKey) {
                                 "err_vk_dns" ->
-                                    "[СЕТЬ] DNS до VK недоступен: login.vk.ru — смените DNS в ⚙️ → Сеть"
+                                    "[СЕТЬ] Не удалось определить адрес VK."
                                 "err_dtls", "err_worker" -> shortenWorkerError(mainLine)
                                 else -> mainLine
                             }
                             updateLog(errorKey, errorMessage, 99, true)
-                            val hint = goHint ?: connectionErrorHint(mainLine)
+                            val restricted = com.wdtt.client.lite.Whitelists.shownFor(
+                                com.wdtt.client.lite.DefaultNetwork.info.value.network
+                            )
+                            val hint = ErrorHints.hint(mainLine, restricted)
                             if (hint != null) {
                                 updateLog("${errorKey}_hint", "[ПОДСКАЗКА] $hint", 99, true)
                             }
                             if (errorKey == "err_vk_dns") {
                                 failConnectionPipeline(ConnectionStep.DNS)
-                                updateLog(
-                                    "go_dns_tip",
-                                    "[СЕТЬ] Откройте ⚙️ → Сеть и выберите другой DNS (Яндекс / Cloudflare / Google / Свой)",
-                                    99,
-                                    true
-                                )
                             } else if (errorKey == "err_dtls" || errorKey == "err_worker" || errorKey == "err_timeout") {
                                 failConnectionPipeline(ConnectionStep.DTLS)
                             }
@@ -2750,8 +2746,7 @@ object TunnelManager {
     }
 
     private fun wrapHandshakeWaitMessage(count: Int): String =
-        "[WRAP] Handshake не подтвердился ($count). " +
-            "Возможно: неверный пароль, сервер недоступен, UDP режет оператор или wdtt-server не запущен"
+        "[СЕТЬ] Подключение не подтверждено ($count)."
 
     private fun shortenWorkerError(line: String): String {
         val attempt = Regex("попытка\\s+(\\d+)", RegexOption.IGNORE_CASE)
@@ -2790,49 +2785,6 @@ object TunnelManager {
         }
     }
 
-    private fun isBenignSocksIpv6Noise(line: String): Boolean {
-        val lower = line.lowercase()
-        if (!lower.contains("socks")) return false
-        if (lower.contains("blocked by rules")) return true
-        if (lower.contains("ipv6 skipped") || lower.contains("ipv6")) return true
-        // Connect to [2001:…] / :: … no route
-        val looksIpv6 = line.contains("::") || (line.contains('[') && line.contains(']') && line.contains(':'))
-        return looksIpv6 && (
-            lower.contains("no route") ||
-                lower.contains("failed to handle") ||
-                lower.contains("connect to")
-            )
-    }
-
-    private fun connectionErrorHint(line: String): String? {
-        val lower = line.lowercase()
-        if (isBenignSocksIpv6Noise(line)) return null
-        return when {
-            lower.contains("wrap_auth_timeout") || lower.contains("dtls timeout") ->
-                "Сервер не ответил на WRAP/DTLS — проверьте пароль профиля, IP/порт VPS и что wdtt-server запущен"
-            lower.contains("context canceled") ->
-                "Соединение прервано до handshake — часто сервер недоступен, UDP режет оператор или сменилась сеть"
-            lower.contains("connection refused") ->
-                "Сервер отклонил подключение — проверьте IP, порт DTLS и что wdtt-server запущен на VPS"
-            lower.contains("connection reset") ->
-                "Сервер сбросил соединение — возможен неверный пароль WRAP или перезапуск wdtt-server"
-            lower.contains("no route") || lower.contains("network is unreachable") ->
-                "Нет маршрута до сервера — проверьте интернет; отключите другие VPN/прокси"
-            lower.contains("lookup") || lower.contains("no such host") ->
-                "DNS не резолвит адрес — смените DNS в ⚙️ → Сеть"
-            lower.contains("turn квота") || lower.contains("quota") || lower.contains("486") ->
-                "VK исчерпал TURN-слоты — уменьшите число потоков или смените VK-хеш"
-            lower.contains("turn allocate") ->
-                "Ошибка TURN relay — VK может резать UDP; попробуйте другой хеш или режим капчи"
-            lower.contains("rate limit") || lower.contains("flood") || lower.contains("error 29") ->
-                "VK временно ограничил запросы — подождите или смените IP/хеш"
-            lower.contains("rtp aead") || lower.contains("auth failed") ->
-                "Ошибка WRAP/RTP — неверный пароль или несовместимая версия сервера"
-            lower.contains("timeout") || lower.contains("deadline") ->
-                "Таймаут — сервер не отвечает, проверьте доступность VPS и пароль"
-            else -> null
-        }
-    }
 }
 
 data class TunnelParams(

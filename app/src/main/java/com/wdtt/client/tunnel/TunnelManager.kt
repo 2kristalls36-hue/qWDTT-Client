@@ -158,8 +158,18 @@ object TunnelManager {
     val downActive = MutableStateFlow(false)
     val upActive = MutableStateFlow(false)
 
-    /** Clears live numbers when the tunnel goes down. */
+    private val history = SessionStats()
+    internal val sessionStats = history.snapshot
+    private val mobileNetwork = MutableStateFlow(false)
+    internal val mobile: kotlinx.coroutines.flow.StateFlow<Boolean> = mobileNetwork
+
+    private fun trackConnection() {
+        if (running.value) history.connected(!isConnecting.value && !isReconnecting.value &&
+            trustedPause.value == null, android.os.SystemClock.elapsedRealtime())
+    }
+
     fun resetLiveStats() {
+        history.reset()
         pingMs.value = 0L
         trafficDownMb.value = null
         trafficUpMb.value = null
@@ -193,8 +203,12 @@ object TunnelManager {
     }
 
     private fun markRunning(value: Boolean) {
+        // A restart of the engine inside a running session (network change, recovery) continues
+        // the session: its time and history are kept.
+        val continuing = value && running.value && connectedSinceMs.value > 0L
+        if (value && !continuing) history.reset()
         running.value = value
-        connectedSinceMs.value = if (value) System.currentTimeMillis() else 0L
+        if (!continuing) connectedSinceMs.value = if (value) System.currentTimeMillis() else 0L
         if (!value) {
             resetLiveStats()
             com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
@@ -232,6 +246,7 @@ object TunnelManager {
         if (running.value) return
         connectingStartedAtMs = System.currentTimeMillis()
         isConnecting.value = true
+        trackConnection()
         stats.value = hint
         val ctx = lastContext?.get()
         if (ctx != null) {
@@ -387,6 +402,7 @@ object TunnelManager {
             config.value = null
             connectingStartedAtMs = System.currentTimeMillis()
             isConnecting.value = true
+            trackConnection()
             stats.value = "Подключение…"
             
             detailedLogsJob?.cancel()
@@ -784,6 +800,7 @@ object TunnelManager {
                     transportRestartInProgress = false
                 }
                 isConnecting.value = false
+                trackConnection()
                 waitingNetwork = false
                 markRunning(true)
                 stats.value = "Ожидание данных..."
@@ -820,6 +837,7 @@ object TunnelManager {
     private fun finishConnectingFailed() {
         transportRestartInProgress = false
         isConnecting.value = false
+        trackConnection()
         markRunning(false)
         interruptDiagnostics()
         if (stats.value == "Подключение…" ||
@@ -1023,6 +1041,7 @@ object TunnelManager {
     private fun handleReconnectFailed(reason: String) {
         transportRestartInProgress = false
         isReconnecting.value = false
+        trackConnection()
         updateLog("reconnect_fail", "❌ Переподключение не удалось: $reason", 99, true)
         scope.launch(Dispatchers.Main) {
             wgHelper?.stopTunnel()
@@ -1037,7 +1056,9 @@ object TunnelManager {
         }
         transportRestartInProgress = false
         isReconnecting.value = false
+        trackConnection()
         isConnecting.value = false
+        trackConnection()
         markRunning(true)
         updateLog("soft_reconnect_fail", "⚠ Мягкое восстановление не удалось: $reason", 99, true)
     }
@@ -1305,6 +1326,10 @@ object TunnelManager {
                             upActive.value = prev != null && uplinkMb - prev >= ACTIVITY_MB
                             trafficUpMb.value = uplinkMb
                         }
+                        history.record(Sample(
+                            android.os.SystemClock.elapsedRealtime(),
+                            trafficDownMb.value ?: 0.0, trafficUpMb.value ?: 0.0, pingMs.value,
+                        ))
                         if (downlinkMb != null && uplinkMb != null) {
                             if (downlinkMb > lastDownlinkMb) lastDownlinkChangedAtMs = now
                             if (uplinkMb > lastUplinkMb) lastUplinkChangedAtMs = now
@@ -1991,6 +2016,7 @@ object TunnelManager {
                 metrics.reconnect(reason)
 
                 isReconnecting.value = true
+                trackConnection()
                 transportRestartInProgress = true
                 preserveVpnDuringReconnect = preserveVpn
                 updateLog("reconnect", "🔄 Переподключение ($reason)...", 50, false)
@@ -2048,6 +2074,7 @@ object TunnelManager {
                     preserveVpnDuringReconnect = false
                     transportRestartInProgress = false
                     isReconnecting.value = false
+                    trackConnection()
                 }
             }
         }
@@ -2198,6 +2225,7 @@ object TunnelManager {
         killProcess()
         markRunning(false)
         isConnecting.value = false
+        trackConnection()
     }
 
     private fun log(message: String) {
@@ -2232,6 +2260,7 @@ object TunnelManager {
         metrics.stop()?.let { logMetrics(it) }
         markRunning(false)
         isConnecting.value = false
+        trackConnection()
         activeWorkers.value = 0
         interruptDiagnostics()
         // При ошибке шага оставляем схему с крестиком; иначе прячем.
@@ -2376,18 +2405,16 @@ object TunnelManager {
     }
 
     /** Одна строка-команда в stdin Go-процесса. false — процесса нет или запись не удалась. */
-    private var netMobile = false
-
     fun setNetMobile(mobile: Boolean) {
         synchronized(goStdinLock) {
-            if (netMobile == mobile) return
-            netMobile = mobile
+            if (mobileNetwork.value == mobile) return
+            mobileNetwork.value = mobile
             sendNetMobile()
         }
     }
 
     private fun sendNetMobile() {
-        writeGoCommand(if (netMobile) "NET_MOBILE|1" else "NET_MOBILE|0")
+        writeGoCommand(if (mobileNetwork.value) "NET_MOBILE|1" else "NET_MOBILE|0")
     }
 
     private fun writeGoCommand(command: String): Boolean {
@@ -2617,6 +2644,7 @@ object TunnelManager {
             killProcess()
             markRunning(false)
             isConnecting.value = false
+            trackConnection()
             activeWorkers.value = 0
             currentParams = null
             runCatching { ManlCaptchaWebViewManager.cancelCaptcha() }

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -158,6 +159,18 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val profileId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
     val profiles by profilesStore.profiles.collectAsStateWithLifecycle(emptyList())
     val profile = profiles.firstOrNull { it.id == profileId }
+    var statSheet by remember { mutableStateOf<StatKind?>(null) }
+    val arrowColor = lerp(
+        lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
+        levelColors(PowerLevel.Maximum).neon[1],
+        ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
+    )
+    statSheet?.let { kind ->
+        val snapshot by TunnelManager.sessionStats.collectAsStateWithLifecycle()
+        val mobile by TunnelManager.mobile.collectAsStateWithLifecycle()
+        StatSheet(kind, state == TunnelUiState.On, snapshot, since, mobile, profile?.trafficMb,
+            arrowColor, onDismiss = { statSheet = null })
+    }
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
     val sub by subFlow.collectAsState(null)
     val subView = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
@@ -319,11 +332,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             visible = state == TunnelUiState.On,
             sinceMs = since,
             traffic = Traffic(downMb, upMb, downActive, upActive),
-            arrowColor = lerp(
-                lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
-                levelColors(PowerLevel.Maximum).neon[1],
-                ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
-            ),
+            arrowColor = arrowColor,
+            onOpen = { statSheet = it },
             ping = ping,
         )
 
@@ -601,12 +611,22 @@ private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Session traffic for the middle tile. */
-private data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
+internal fun sessionDuration(elapsedMs: Long): String {
+        val s = (elapsedMs / 1000).coerceAtLeast(0)
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+}
+
+internal data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long) {
+internal fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long, onOpen: (StatKind) -> Unit) {
+    @Composable fun Modifier.tile(kind: StatKind): Modifier = heightIn(min = 48.dp).then(
+        if (visible) Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+            role = Role.Button, onClickLabel = "Подробнее",
+        ) { onOpen(kind) } else Modifier
+    )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(visible) {
@@ -616,8 +636,7 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
         }
     }
     val uptime = if (visible && sinceMs > 0) {
-        val s = ((now - sinceMs) / 1000).coerceAtLeast(0)
-        if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+        sessionDuration(now - sinceMs)
     } else "00:00"
     Box(
         Modifier
@@ -629,9 +648,9 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
             },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("Время", uptime, null, Modifier.weight(1f))
-            TrafficTile(traffic, arrowColor, Modifier.weight(1f))
-            StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
+            StatTile("Время", uptime, null, Modifier.weight(1f).tile(StatKind.Time))
+            TrafficTile(traffic, arrowColor, Modifier.weight(1f).tile(StatKind.Traffic))
+            StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f).tile(StatKind.Ping))
         }
     }
 }
@@ -735,7 +754,7 @@ internal fun continueWhitelistWave(completed: Int, checking: Boolean): Boolean =
 internal const val MAX_WAVES = 5
 
 /** As in the notification: one way of writing traffic. */
-private fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.formatMb(mb)
+internal fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.formatMb(mb)
 
 /**
  * Total session traffic with two arrows. While data moves one way, its arrow lights up and
@@ -783,7 +802,7 @@ private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Floa
 }
 
 /** The phase where the drawn arrow is complete and fully opaque. */
-private const val DRAWN_ARROW_WHOLE = 0.67f
+internal const val DRAWN_ARROW_WHOLE = 0.67f
 
 @Composable
 private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier) {

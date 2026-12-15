@@ -181,8 +181,14 @@ internal fun GlassSlider(
                 if (withStops) for (i in 0..2) {
                     val sx = left + (right - left) * i / 2f
                     val passed = i / 2f <= p + 0.01f
-                    drawCircle(if (passed) Color.White else trackColor.copy(alpha = 1f), 6.dp.toPx(), Offset(sx, cy), alpha = if (passed) 0.9f else 1f)
-                    if (!passed) drawCircle(Color.Gray, 6.dp.toPx(), Offset(sx, cy), alpha = 0.35f)
+                    // Keep the lens clear, fading marks back in beyond its edge.
+                    val visibility = ((abs(sx - x) - pad) / trackH).coerceIn(0f, 1f)
+                    if (visibility == 0f) continue
+                    val width = 1.5.dp.toPx()
+                    drawLine(
+                        edge, Offset(sx, cy + trackH), Offset(sx, cy + trackH + 5.dp.toPx()),
+                        width, alpha = visibility * if (passed) 0.65f else 0.4f,
+                    )
                 }
             }
             // While held with glass on, the track is also recorded for the lens to refract.
@@ -194,7 +200,6 @@ internal fun GlassSlider(
                 val cardBehind = lerp(surface, panel, k)
                 trackLayer.record(recDensity, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
                     drawRect(cardBehind)
-                    // With the stop dots: the dot under the thumb shows magnified in its centre.
                     drawTrack(neon.isNotEmpty())
                 }
             }

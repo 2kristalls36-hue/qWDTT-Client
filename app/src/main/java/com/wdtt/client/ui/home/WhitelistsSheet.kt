@@ -212,7 +212,7 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
 private val AnswerGreen = Color(0xFF22C55E)
 
 @Composable
-private fun DetailRow(label: String, value: String, tint: Color?, modifier: Modifier = Modifier) {
+internal fun DetailRow(label: String, value: String, tint: Color? = null, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier
             .fillMaxWidth()
@@ -228,6 +228,7 @@ private fun DetailRow(label: String, value: String, tint: Color?, modifier: Modi
         )
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
             if (tint != null) Box(Modifier.padding(end = 4.dp).size(6.dp).background(tint, CircleShape))
             Text(
                 value,

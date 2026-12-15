@@ -1,5 +1,7 @@
 package com.wdtt.client.lite
 
+import com.wdtt.client.TRANSITION_PREFIX
+
 /**
  * Finds the error lines of the connection journal (see [RawLog]) for its «Ошибки» view:
  * lines of the tunnel client and of the app that report a failure, in Russian or in
@@ -20,6 +22,7 @@ object LogErrors {
 
     fun isError(line: String): Boolean {
         if (isMarker(line)) return false
+        if (line.startsWith(TRANSITION_PREFIX)) return false
         val l = line.lowercase()
         return words.any { it in l } || eof.containsMatchIn(line)
     }

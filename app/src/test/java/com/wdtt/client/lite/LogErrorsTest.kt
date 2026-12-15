@@ -1,5 +1,6 @@
 package com.wdtt.client.lite
 
+import com.wdtt.client.TRANSITION_PREFIX
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +29,12 @@ class LogErrorsTest {
             "[VK] call link created for the profile",
             "===== 08:00:00.000 клиент завершился, код 1 =====",
         ).forEach { assertFalse(it, LogErrors.isError(it)) }
+    }
+
+    @Test fun transitionPrefixedLineIsNotAnError() {
+        val line = "[ВОРКЕР #1] read: broken pipe"
+        assertTrue(LogErrors.isError(line))
+        assertFalse(LogErrors.isError(TRANSITION_PREFIX + line))
     }
 
     @Test fun onlyTheErrorsWithTheMarkersOfTheirRuns() {

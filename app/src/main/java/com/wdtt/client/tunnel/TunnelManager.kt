@@ -53,6 +53,17 @@ object TunnelManager {
     private var watchdogJob: Job? = null
     private var detailedLogsJob: Job? = null
     private var wgHelper: WireGuardHelper? = null
+
+    private val processGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val retiringGenerations = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+    private data class GenerationDeadline(val generation: Long = 0L, val untilMs: Long = 0L)
+    private data class RecoveryDeadline(
+        val generation: Long = 0L,
+        val untilMs: Long = 0L,
+        val state: EngineSignals.RecoveryState? = null,
+    )
+    @Volatile private var netChangedUntil = GenerationDeadline()
+    @Volatile private var recoveringUntil = RecoveryDeadline()
     
     @Volatile
     private var isDetailedLogsEnabled = false
@@ -85,6 +96,9 @@ object TunnelManager {
     private const val STALE_STATS_MS = 90_000L
     private const val HEALTH_CHECK_GRACE_MS = 120_000L
     private const val MIN_RECONNECT_INTERVAL_MS = 10_000L
+    private const val NET_CHANGED_NOISE_MS = 3_000L
+    private const val RECOVERING_NOISE_MS = 30_000L
+    private const val RECOVERED_NOISE_MS = 2_000L
     private var activeHashIndex = 0 // 0: primary, 1: secondary
     private var currentParams: TunnelParams? = null
     // Имя unix-сокета (без "@") для передачи TUN fd в go_client в режиме rawtun.
@@ -793,6 +807,7 @@ object TunnelManager {
                 com.wdtt.client.lite.RawLog.marker("запуск клиента: режим ${params.connectionMode}, потоков ${params.workersPerHash}")
                 val startedProcess = pb.start()
                 synchronized(goStdinLock) {
+                    processGeneration.incrementAndGet()
                     process = startedProcess
                     processStartedAtMs = System.currentTimeMillis()
                     downCounter.engineRestarted(); upCounter.engineRestarted(); totalCounter.engineRestarted()
@@ -919,6 +934,10 @@ object TunnelManager {
         recoveryEpoch = epoch
         engineRestartJob?.cancel()
         engineRestartJob = null
+        netChangedUntil = GenerationDeadline(
+            processGeneration.get(),
+            android.os.SystemClock.elapsedRealtime() + NET_CHANGED_NOISE_MS,
+        )
         writeGoCommand(EngineSignals.netChangedCommand(epoch, kind))
         return epoch
     }
@@ -927,11 +946,46 @@ object TunnelManager {
         recoveryEpoch = 0L
         engineRecoveryState = null
         engineRecoverySinceMs = 0L
+        recoveringUntil = RecoveryDeadline()
         engineRestartJob?.cancel()
         engineRestartJob = null
     }
 
-    private fun onEngineRecovery(signal: EngineSignals.RecoverySignal) {
+    private fun retireCurrentGeneration() {
+        val generation = processGeneration.get()
+        if (generation > 0L) retiringGenerations[generation] = true
+    }
+
+    private fun isRetiring(generation: Long): Boolean =
+        generation > 0L && retiringGenerations.containsKey(generation)
+
+    private fun transitionSnapshot(generation: Long): TransitionSnapshot {
+        val net = netChangedUntil
+        val recovering = recoveringUntil
+        return TransitionSnapshot(
+            retiring = isRetiring(generation),
+            netChangedUntilMs = if (net.generation == generation) net.untilMs else 0L,
+            recoveringUntilMs = if (recovering.generation == generation) recovering.untilMs else 0L,
+        )
+    }
+
+    private fun updateRecoveryWindow(state: EngineSignals.RecoveryState, generation: Long) {
+        val current = recoveringUntil
+        if (current.generation > generation) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (state == EngineSignals.RecoveryState.Recovering) {
+            if (current.generation != generation ||
+                current.untilMs <= 0L ||
+                current.state != EngineSignals.RecoveryState.Recovering
+            ) {
+                recoveringUntil = RecoveryDeadline(generation, now + RECOVERING_NOISE_MS, state)
+            }
+        } else {
+            recoveringUntil = RecoveryDeadline(generation, now + RECOVERED_NOISE_MS, state)
+        }
+    }
+
+    private fun onEngineRecovery(signal: EngineSignals.RecoverySignal, generation: Long) {
         val state = signal.state
         if (signal.epoch < recoveryEpoch) return
         if (signal.epoch != recoveryEpoch || state != EngineSignals.RecoveryState.Restart) {
@@ -939,6 +993,7 @@ object TunnelManager {
             engineRestartJob = null
             recoveryEpoch = signal.epoch
         }
+        updateRecoveryWindow(state, generation)
         if (state != engineRecoveryState) {
             com.wdtt.client.lite.RawLog.add("[Восстановление] движок: состояние ${state.wire} (epoch ${signal.epoch})")
         }
@@ -1072,19 +1127,27 @@ object TunnelManager {
 
     @SuppressLint("StaticFieldLeak")
     private fun startLogReader() {
-        readerJob = scope.launch {
-            val observedProcess = process ?: return@launch
-            val reader = observedProcess.inputStream.bufferedReader()
+        val observedProcess = process ?: return
+        val readerGeneration = processGeneration.get()
+        val job = scope.launch {
             var collectingConfig = false
             val configBuilder = StringBuilder()
             var collectingRawConfig = false
             val rawConfigBuilder = StringBuilder()
 
             try {
+                val reader = observedProcess.inputStream.bufferedReader()
                 var lastResetTime = System.currentTimeMillis()
 
                 reader.forEachLine { line ->
-                    com.wdtt.client.lite.RawLog.add(line)
+                    val expected = isExpected(
+                        line,
+                        transitionSnapshot(readerGeneration),
+                        android.os.SystemClock.elapsedRealtime(),
+                    )
+                    com.wdtt.client.lite.RawLog.add(
+                        if (expected) TRANSITION_PREFIX + line else line
+                    )
                     if (line.contains("[API] Запросы к серверу через туннель")) {
                         com.wdtt.client.lite.ProfileStatusClient.tunnelReady = true
                     }
@@ -1125,11 +1188,11 @@ object TunnelManager {
                         return@forEachLine
                     }
                     if (lineTrim.startsWith("[ДИАГ]")) {
-                        logDiagnosticsLine(lineTrim)
+                        logDiagnosticsLine(lineTrim, expected)
                         return@forEachLine
                     }
 
-                    val isError = lineTrim.contains("Ошибка", true) || lineTrim.contains("error", true) || lineTrim.contains("FAIL", true) || lineTrim.contains("timeout", true) || lineTrim.contains("refused", true) || lineTrim.contains("FATAL_AUTH", true)
+                    val isError = !expected && (lineTrim.contains("Ошибка", true) || lineTrim.contains("error", true) || lineTrim.contains("FAIL", true) || lineTrim.contains("timeout", true) || lineTrim.contains("refused", true) || lineTrim.contains("FATAL_AUTH", true))
 
                     // 0. FATAL AUTH — мгновенная остановка (пароль / срок / устройство)
                     if (lineTrim.contains("FATAL_AUTH")) {
@@ -1223,7 +1286,7 @@ object TunnelManager {
                     }
                     // 0e. RECOVERY — состояние координатора восстановления движка.
                     EngineSignals.recovery(lineTrim)?.let { signal ->
-                        onEngineRecovery(signal)
+                        onEngineRecovery(signal, readerGeneration)
                         return@forEachLine
                     }
                     // Настоящий вход в звонок (креды из кэша или прошлого запуска так не пишутся).
@@ -1447,13 +1510,15 @@ object TunnelManager {
                             val turnError = text.contains("Ошибка", true) ||
                                 text.contains("не удалось", true) ||
                                 text.contains("неполный ответ", true)
-                            updateLog("turn_${text.take(32).hashCode()}", "[TURN] $text", 2, turnError)
-                            if (turnError) {
-                                failConnectionPipeline(ConnectionStep.TURN)
-                            } else {
-                                markConnectionPipelineCompleted(ConnectionStep.TURN)
-                                if ((connectionPipeline.value.current?.order ?: 0) <= ConnectionStep.TURN.order) {
-                                    setConnectionPipelineCurrent(ConnectionStep.TURN)
+                            if (!(expected && turnError)) {
+                                updateLog("turn_${text.take(32).hashCode()}", "[TURN] $text", 2, turnError)
+                                if (turnError) {
+                                    failConnectionPipeline(ConnectionStep.TURN)
+                                } else {
+                                    markConnectionPipelineCompleted(ConnectionStep.TURN)
+                                    if ((connectionPipeline.value.current?.order ?: 0) <= ConnectionStep.TURN.order) {
+                                        setConnectionPipelineCurrent(ConnectionStep.TURN)
+                                    }
                                 }
                             }
                         }
@@ -1592,7 +1657,7 @@ object TunnelManager {
                             currentParams?.socksListenAddress?.let { "SOCKS $it" } ?: "SOCKS активен"
                         }
                         return@forEachLine
-                    } else if (lineTrim.contains("[SOCKS] Ошибка") || lineTrim.contains("[SOCKS] Сервер остановлен")) {
+                    } else if (!expected && (lineTrim.contains("[SOCKS] Ошибка") || lineTrim.contains("[SOCKS] Сервер остановлен"))) {
                         failConnectionPipeline(transportPipelineStep())
                         updateLog("socks_error", lineTrim, 99, true)
                         return@forEachLine
@@ -1657,7 +1722,9 @@ object TunnelManager {
                     }
                 }
             } catch (e: Exception) {
-                if (!transportRestartInProgress) {
+                if (isRetiring(readerGeneration)) {
+                    com.wdtt.client.lite.RawLog.add(TRANSITION_PREFIX + "Процесс остановлен: ${e.message}")
+                } else if (!transportRestartInProgress) {
                     updateLog("sys_error", "Процесс остановлен: ${e.message}", -1, true)
                 }
             } finally {
@@ -1668,8 +1735,12 @@ object TunnelManager {
                     // Its local entrances into the tunnel closed with it.
                     com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
                     com.wdtt.client.lite.AppUpdate.tunnelReady = false
-                    if (exitCode != 0 && !transportRestartInProgress) {
-                        updateLog("sys_exit", "Процесс крашнулся с кодом $exitCode", 99, true)
+                    if (exitCode != 0) {
+                        if (isRetiring(readerGeneration)) {
+                            com.wdtt.client.lite.RawLog.add(TRANSITION_PREFIX + "Процесс завершился с кодом $exitCode")
+                        } else if (!transportRestartInProgress) {
+                            updateLog("sys_exit", "Процесс крашнулся с кодом $exitCode", 99, true)
+                        }
                     }
                 } catch (_: IllegalThreadStateException) {
                     if (!transportRestartInProgress) {
@@ -1685,6 +1756,8 @@ object TunnelManager {
                 }
             }
         }
+        readerJob = job
+        job.invokeOnCompletion { retiringGenerations.remove(readerGeneration) }
     }
 
     private fun onDiagnosticsEvent(line: String) {
@@ -1698,15 +1771,17 @@ object TunnelManager {
         }
     }
 
-    private fun logDiagnosticsLine(line: String) {
+    private fun logDiagnosticsLine(line: String, expected: Boolean = false) {
         val text = line.removePrefix("[ДИАГ]").trim()
         val key = when {
             text.startsWith("═") -> "diag_head"
             text.startsWith("Итог:") -> "diag_result"
             else -> "diag_" + text.drop(2).substringBefore(':').trim().hashCode()
         }
-        val isError = text.startsWith("✗") ||
-            (key == "diag_result" && diagnostics.value.verdict?.severity == DiagSeverity.ERROR)
+        val isError = !expected && (
+            text.startsWith("✗") ||
+                (key == "diag_result" && diagnostics.value.verdict?.severity == DiagSeverity.ERROR)
+        )
         updateLog(key, "[ДИАГ] $text", 3, isError)
     }
 
@@ -2137,6 +2212,7 @@ object TunnelManager {
 
     // Убивает процесс без изменения running
     private fun killProcess() {
+        retireCurrentGeneration()
         watchdogJob?.cancel()
         readerJob?.cancel()
         stopGoProcessGracefully()
@@ -2248,6 +2324,7 @@ object TunnelManager {
             }
         }
         saveRemainingTraffic()
+        retireCurrentGeneration()
         startJob?.cancel()
         startJob = null
         try {

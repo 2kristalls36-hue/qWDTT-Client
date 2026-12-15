@@ -129,7 +129,7 @@ internal fun GlassSlider(
             val right = size.width - pad
             val x = left + (right - left) * p
             val r = CornerRadius(trackH / 2f)
-            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean) -> Unit = track@{ withStops ->
+            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean, Boolean) -> Unit = track@{ withStops, forLens ->
                 if (right - left <= trackH) return@track
                 val top = cy - trackH / 2f
                 val outline = androidx.compose.ui.graphics.Path().apply {
@@ -181,13 +181,15 @@ internal fun GlassSlider(
                 if (withStops) for (i in 0..2) {
                     val sx = left + (right - left) * i / 2f
                     val passed = i / 2f <= p + 0.01f
-                    // Keep the lens clear, fading marks back in beyond its edge.
-                    val visibility = ((abs(sx - x) - pad) / trackH).coerceIn(0f, 1f)
+                    // On screen the mark under the lens is covered by the glass. The picture the lens
+                    // bends draws it bolder and fully opaque, so the lens shows it magnified.
+                    val visibility = if (forLens) 1f else ((abs(sx - x) - pad) / trackH).coerceIn(0f, 1f)
                     if (visibility == 0f) continue
-                    val width = 1.5.dp.toPx()
+                    val width = (if (forLens) 2.25 else 1.5).dp.toPx()
+                    val alpha = if (forLens) (if (passed) 0.95f else 0.75f) else if (passed) 0.65f else 0.4f
                     drawLine(
                         edge, Offset(sx, cy + trackH), Offset(sx, cy + trackH + 5.dp.toPx()),
-                        width, alpha = visibility * if (passed) 0.65f else 0.4f,
+                        width, alpha = visibility * alpha,
                     )
                 }
             }
@@ -200,10 +202,10 @@ internal fun GlassSlider(
                 val cardBehind = lerp(surface, panel, k)
                 trackLayer.record(recDensity, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
                     drawRect(cardBehind)
-                    drawTrack(neon.isNotEmpty())
+                    drawTrack(neon.isNotEmpty(), true)
                 }
             }
-            drawTrack(neon.isNotEmpty())
+            drawTrack(neon.isNotEmpty(), false)
             if (k > 0f) {
                 drawCircle(
                     Brush.radialGradient(listOf(neon[0].copy(alpha = 0.55f * k), neon[1].copy(alpha = 0.2f * k), Color.Transparent), Offset(x, cy), 48.dp.toPx() * halo),

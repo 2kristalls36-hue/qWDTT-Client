@@ -116,11 +116,11 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
     val detected = notice.badge == Whitelists.Badge.Detected
     val details = remember(notice) { Whitelists.details(context) }
     // Once a minute while open: the duration and «только что» move on.
-    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(homeTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(60_000L)
-            now = System.currentTimeMillis()
+            now = homeTimeMillis()
         }
     }
     val scheme = MaterialTheme.colorScheme

@@ -628,10 +628,10 @@ internal fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCo
         ) { onOpen(kind) } else Modifier
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(homeTimeMillis()) }
     LaunchedEffect(visible) {
         while (visible) {
-            now = System.currentTimeMillis()
+            now = homeTimeMillis()
             delay(1000)
         }
     }
@@ -1047,3 +1047,7 @@ internal object SimpleModeNoticeText {
         "Выключить его можно в разделе «Настройки» → «Интерфейс»."
     const val ACTION = "Открыть настройки"
 }
+
+// Full-screen screenshot tests also freeze the wall clock used by the session and network details.
+internal var homeTimeOverride: Long? = null
+internal fun homeTimeMillis(): Long = homeTimeOverride ?: System.currentTimeMillis()

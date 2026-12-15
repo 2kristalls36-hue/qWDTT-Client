@@ -29,10 +29,15 @@ class VkConfirmationNoticeTest {
         com.wdtt.client.MainActivity.activeActivities = 0
         @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
         val job = kotlinx.coroutines.GlobalScope.launch {
-            withTimeoutOrNull(500) { runCatching { ManlCaptchaWebViewManager.solveCaptchaAsync(context, "https://example.org/captcha", "t") } }
+            withTimeoutOrNull(10_000) { runCatching { ManlCaptchaWebViewManager.solveCaptchaAsync(context, "https://example.org/captcha", "t") } }
         }
-        Thread.sleep(200)
-        val shown = shadowOf(nm).allNotifications.firstOrNull()
+        // Wait for the notice itself, not a fixed time: under a loaded test run it can take longer.
+        val deadline = System.currentTimeMillis() + 5_000
+        var shown = shadowOf(nm).allNotifications.firstOrNull()
+        while (shown == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            shown = shadowOf(nm).allNotifications.firstOrNull()
+        }
         assertNotNull("a notice", shown)
         val extras = shown!!.extras
         assertEquals("Подтверждение VK", extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())

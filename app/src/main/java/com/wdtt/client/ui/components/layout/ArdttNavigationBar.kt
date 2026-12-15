@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.components.layout
 
+import com.wdtt.client.ui.components.surface.drawBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -643,6 +644,8 @@ fun ArdttNavigationBar(
             tint = colors.surface.copy(alpha = backdrop.veil(dark)),
             dark = dark,
             blur = backdrop.frost(),
+            // The colour of the power level seen through the bar, at half strength (owner's decision).
+            chroma = NavGlassChroma,
             // Docked: flat glass, frost and veil without the bending rim along the screen edges.
             bezel = if (docked) 0.dp else 16.dp,
             depth = if (docked) 0.dp else 7.dp,
@@ -683,7 +686,7 @@ fun ArdttNavigationBar(
                             val r = 5.dp.toPx()
                             frostLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp)
                             frostLayer.record {
-                                translate(-offset.x, -offset.y) { drawLayer(backdrop.layer) }
+                                translate(-offset.x, -offset.y) { drawBackdrop(backdrop.layer, NavGlassChroma) }
                                 drawRect(veil)
                             }
                             panelLayer.record {
@@ -807,6 +810,9 @@ private const val NavDropletWidth = 1.02f * 1.1f
 private const val NavDropletZoom = 0.08f
 private val NavDropletBezel = 6.dp
 private val NavDropletEndCap = 6.dp
+
+/** Saturation of what the bar glass shows: the level colour of the wallpaper at half strength. */
+internal const val NavGlassChroma = 0.5f
 
 private const val NavAccentNeonPeriodMs = 2600
 /** Balanced: one faint pass about every seven seconds. */

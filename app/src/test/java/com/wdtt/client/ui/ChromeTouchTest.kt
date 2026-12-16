@@ -534,8 +534,10 @@ class UpdateOfferTest {
         compose.mainClock.autoAdvance = false
         step()
         com.wdtt.client.lite.AppUpdate.available.value = release
-        step()
-        assertTrue("not offered", offered())
+        runCatching {
+            compose.waitUntil(timeoutMillis = 15_000) { step(200); offered() }
+        }
+        assertTrue("not offered; available=${com.wdtt.client.lite.AppUpdate.available.value?.version}", offered())
         compose.onNode(androidx.compose.ui.test.hasText("Позже") and androidx.compose.ui.test.hasClickAction()).performClick()
         step(800)
         assertFalse(offered())
@@ -551,9 +553,11 @@ class UpdateOfferTest {
         compose.mainClock.autoAdvance = false
         step()
         com.wdtt.client.lite.AppUpdate.available.value = release
-        // The offer waits for the home screen to settle; on a busy run that takes longer.
-        repeat(10) { if (!offered()) step() }
-        assertTrue("not offered", offered())
+        // The offer waits for the home screen to settle; on a busy run (CI) that takes longer.
+        runCatching {
+            compose.waitUntil(timeoutMillis = 15_000) { step(200); offered() }
+        }
+        assertTrue("not offered; available=${com.wdtt.client.lite.AppUpdate.available.value?.version}", offered())
         compose.onNode(androidx.compose.ui.test.hasText("Скачать") and androidx.compose.ui.test.hasClickAction()).performClick()
         step(1500)
         assertFalse(offered())

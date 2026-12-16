@@ -245,6 +245,10 @@ class WhitelistNoticeTest {
         // A stop notice or failed stage takes precedence over the idle status.
         com.wdtt.client.TunnelManager.stopNotice.value = null
         com.wdtt.client.TunnelManager.connectionPipeline.value = com.wdtt.client.ConnectionPipelineState()
+        // Other tests choose a profile; here the header says «Нет профиля».
+        kotlinx.coroutines.runBlocking {
+            com.wdtt.client.SettingsStore(androidx.test.core.app.ApplicationProvider.getApplicationContext()).saveCurrentProfile("", "")
+        }
     }
 
     @Test fun clearSheet() = checkSheet(true, "Белые списки не обнаружены", "Оператор")
@@ -376,6 +380,14 @@ class WhitelistNoticeTest {
         compose.mainClock.advanceTimeBy(800)
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(com.wdtt.client.ui.home.WHITELISTS_NOTICE)).fetchSemanticsNodes().size)
         fun at(text: String) = compose.onNode(androidx.compose.ui.test.hasText(text)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // The profile choice lives in a DataStore kept for the whole test JVM: a profile chosen by
+        // another test is dropped in resetNetworkAndTunnel, and the header is measured once that is
+        // read (off the main thread).
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.mainClock.advanceTimeBy(100)
+            compose.onAllNodes(androidx.compose.ui.test.hasText("Нет профиля")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(400)
         val button = at("Подключиться")
         val card = at("РЕЖИМ")
         val network = org.robolectric.shadows.ShadowNetwork.newInstance(101)

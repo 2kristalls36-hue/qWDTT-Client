@@ -121,6 +121,8 @@ android {
             // Screenshot tests hold whole-screen bitmaps: the default 512 MB ran out on CI (1.5.0).
             it.maxHeapSize = "3g"
             it.systemProperty("roborazzi.test.record", "true")
+            // AppUpdate.NO_AUTO_CHECK: no update check against GitHub from the app's own start.
+            it.systemProperty("qwdtt.noAutoUpdateCheck", "true")
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
         }

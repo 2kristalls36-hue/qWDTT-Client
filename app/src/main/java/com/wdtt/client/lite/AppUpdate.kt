@@ -85,6 +85,7 @@ object AppUpdate {
     @Volatile private var lastAutoCheckOk = false
     private val autoCheckLock = kotlinx.coroutines.sync.Mutex()
 
+    internal const val NO_AUTO_CHECK = "qwdtt.noAutoUpdateCheck"
     private const val REPEAT_AFTER_OK_MS = 6 * 3600_000L
     private const val REPEAT_AFTER_FAIL_MS = 15 * 60_000L
 
@@ -97,6 +98,9 @@ object AppUpdate {
      * so a failure does not block the next try for hours. Null when it is not due yet.
      */
     suspend fun checkIfDue(context: Context): Check? = autoCheckLock.withLock {
+        // Unit tests (build.gradle.kts) never reach GitHub on their own: a real answer would
+        // clear the release a test has set.
+        if (System.getProperty(NO_AUTO_CHECK) == "true") return@withLock null
         if (!checkDue(System.currentTimeMillis(), lastAutoCheckMs, lastAutoCheckOk)) return@withLock null
         val result = check(context)
         lastAutoCheckOk = result !is Check.Failed

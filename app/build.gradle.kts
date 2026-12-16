@@ -118,6 +118,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Screenshot tests hold whole-screen bitmaps: the default 512 MB ran out on CI (1.5.0).
+            it.maxHeapSize = "3g"
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")

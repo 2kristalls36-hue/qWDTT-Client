@@ -22,9 +22,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -100,7 +102,9 @@ internal fun StatSheet(
             delay(1000)
         }
     }
+    val minHeight = sheetBodyMinHeight()
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
+      StretchColumn(minHeight) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = .16f))
                 .border(1.dp, accent.copy(alpha = .45f), CircleShape), contentAlignment = Alignment.Center) {
@@ -109,79 +113,77 @@ internal fun StatSheet(
             Text(kind.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceVariant)
-            .padding(horizontal = 16.dp, vertical = 4.dp)) {
-            val all = data.samples
-            val indices = all.indices.filter { all[it].time in (end - 300_000)..end }
-            when {
-                !connected || all.isEmpty() -> Text(
-                    if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
-                    Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                kind == StatKind.Time -> {
-                    val duration = sessionDuration(now - since)
-                    Text(duration,
-                        Modifier.padding(vertical = 12.dp).align(Alignment.CenterHorizontally)
-                            .semantics { contentDescription = "Длительность сеанса: $duration" },
-                        style = MaterialTheme.typography.displaySmall)
-                    val zone = ZoneId.systemDefault()
-                    val start = Instant.ofEpochMilli(since).atZone(zone)
-                    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-                    val pattern = if (start.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
-                    Rule()
-                    DetailRow("Начало сеанса", start.format(DateTimeFormatter.ofPattern(pattern, Locale("ru"))))
-                    Rule()
-                    DetailRow("Перерывы в подключении", if (data.breaks == 0) "Нет"
-                        else "${data.breaks} · всего ${data.breakMs / 1000} с")
-                    Rule()
-                    DetailRow("Сеть", if (mobile) "Мобильная сеть" else "Wi‑Fi")
+        val all = data.samples
+        val indices = all.indices.filter { all[it].time in (end - 300_000)..end }
+        when {
+            !connected || all.isEmpty() -> HeroTile(
+                if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
+                if (connected) accent else scheme.outline, Modifier.layoutId(SheetStretch), large = false,
+            )
+            kind == StatKind.Time -> TileGroup(Modifier.layoutId(SheetStretch)) {
+                val duration = sessionDuration(now - since)
+                HeroTile(duration, accent, Modifier.weight(1.3f).fillMaxWidth(),
+                    valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
+                val zone = ZoneId.systemDefault()
+                val start = Instant.ofEpochMilli(since).atZone(zone)
+                val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                val pattern = if (start.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
+                TileRow(Modifier.weight(1f)) {
+                    StatTile("Начало сеанса", start.format(DateTimeFormatter.ofPattern(pattern, Locale("ru"))), cell())
+                    StatTile("Сеть", if (mobile) "Мобильная сеть" else "Wi‑Fi", cell())
                 }
-                kind == StatKind.Ping -> {
-                    val recent = indices.map { all[it] }
-                    val range = pingRange(recent)
-                    DetailRow("Сейчас", ms(recent.lastOrNull()?.pingMs))
-                    Rule()
-                    DetailRow("Средняя", ms(range?.avg))
-                    Rule()
-                    DetailRow("Наименьшая", ms(range?.min))
-                    Rule()
-                    DetailRow("Наибольшая", ms(range?.max))
-                    Rule()
-                    PingChart(
-                        caption = "Задержка за 5 минут",
-                        end = end,
-                        points = recent.filter { it.pingMs > 0 }.map { ChartPoint(it.time, it.pingMs.toDouble()) },
-                        summary = range?.let { "от ${it.min} до ${it.max} мс" } ?: "Ожидание данных.",
-                        accent = accent,
-                    )
-                }
-                else -> {
-                    fun series(counter: (Sample) -> Double) = indices.filter { it > 0 }.map {
-                        ChartPoint(all[it].time, speed(all, it, counter))
+                StatTile("Перерывы в подключении", if (data.breaks == 0) "Нет"
+                    else "${data.breaks} · всего ${data.breakMs / 1000} с", Modifier.weight(1f).fillMaxWidth())
+            }
+            kind == StatKind.Ping -> {
+                val recent = indices.map { all[it] }
+                val range = pingRange(recent)
+                TileGroup {
+                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                        StatTile("Сейчас", ms(recent.lastOrNull()?.pingMs), cell())
+                        StatTile("Средняя", ms(range?.avg), cell())
                     }
-                    val down = series(Sample::downMb)
-                    val up = series(Sample::upMb)
-                    val secondary = scheme.secondary
-                    TrafficAmount(true, all.last().downMb, accent)
-                    Rule()
-                    TrafficAmount(false, all.last().upMb, accent)
-                    Rule()
-                    DetailRow("Скорость получения", down.lastOrNull()?.let { rate(it.value) } ?: "—")
-                    Rule()
-                    DetailRow("Скорость отправки", up.lastOrNull()?.let { rate(it.value) } ?: "—")
-                    Rule()
-                    SpeedChart("Скорость за 5 минут", end, down, up, accent, secondary)
-                    Rule()
-                    DetailRow("За всё время на этом устройстве", lifetime?.let(::formatMb) ?: "—")
+                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                        StatTile("Наименьшая", ms(range?.min), cell())
+                        StatTile("Наибольшая", ms(range?.max), cell())
+                    }
                 }
+                PingChart(
+                    caption = "Задержка за 5 минут",
+                    end = end,
+                    points = recent.filter { it.pingMs > 0 }.map { ChartPoint(it.time, it.pingMs.toDouble()) },
+                    summary = range?.let { "от ${it.min} до ${it.max} мс" } ?: "Ожидание данных.",
+                    accent = accent,
+                    modifier = Modifier.layoutId(SheetStretch),
+                )
+            }
+            else -> {
+                fun series(counter: (Sample) -> Double) = indices.filter { it > 0 }.map {
+                    ChartPoint(all[it].time, speed(all, it, counter))
+                }
+                val down = series(Sample::downMb)
+                val up = series(Sample::upMb)
+                val secondary = scheme.secondary
+                TileGroup {
+                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                        TrafficAmount(true, all.last().downMb, accent, cell())
+                        TrafficAmount(false, all.last().upMb, accent, cell())
+                    }
+                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                        StatTile("Скорость получения", down.lastOrNull()?.let { rate(it.value) } ?: "—", cell())
+                        StatTile("Скорость отправки", up.lastOrNull()?.let { rate(it.value) } ?: "—", cell())
+                    }
+                }
+                SpeedChart("Скорость за 5 минут", end, down, up, accent, secondary, Modifier.layoutId(SheetStretch))
+                StatTile("За всё время на этом устройстве", lifetime?.let(::formatMb) ?: "—", Modifier.fillMaxWidth())
             }
         }
+      }
     }
 }
 
-@Composable private fun Rule() = HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .18f))
-
-@Composable private fun TrafficAmount(down: Boolean, amount: Double, accent: Color) {
-    DetailRow(if (down) "Получено" else "Отправлено", formatMb(amount)) {
+@Composable private fun TrafficAmount(down: Boolean, amount: Double, accent: Color, modifier: Modifier) {
+    StatTile(if (down) "Получено" else "Отправлено", formatMb(amount), modifier) {
         Canvas(Modifier.size(15.dp)) {
             drawTrafficGlyph(TrafficStyle.Drawn, down, accent, accent, 1f, DRAWN_ARROW_WHOLE)
         }
@@ -192,7 +194,7 @@ private data class ChartPoint(val time: Long, val value: Double)
 
 @Composable private fun SpeedChart(
     caption: String, end: Long, down: List<ChartPoint>, up: List<ChartPoint>,
-    accent: Color, secondary: Color,
+    accent: Color, secondary: Color, modifier: Modifier = Modifier,
 ) {
     val downMax = down.maxOfOrNull { it.value }
     val upMax = up.maxOfOrNull { it.value }
@@ -208,6 +210,7 @@ private data class ChartPoint(val time: Long, val value: Double)
         summary = summary,
         scale = scale,
         legend = listOf("Получено" to accent, "Отправлено" to secondary),
+        modifier = modifier,
     ) { plot ->
         val downOffsets = down.map { chartOffset(it, end, plot, max) }
         val upOffsets = up.map { chartOffset(it, end, plot, max) }
@@ -224,6 +227,7 @@ private data class ChartPoint(val time: Long, val value: Double)
 
 @Composable private fun PingChart(
     caption: String, end: Long, points: List<ChartPoint>, summary: String, accent: Color,
+    modifier: Modifier = Modifier,
 ) {
     val peak = points.maxOfOrNull { it.value }
     val max = (peak ?: 0.0).coerceAtLeast(.001)
@@ -235,48 +239,50 @@ private data class ChartPoint(val time: Long, val value: Double)
         val index = (offset / 10_000L).toInt().coerceAtMost(buckets.lastIndex)
         buckets[index] = maxOf(buckets[index], point.value.toLong())
     }
-    StatChart(caption = caption, summary = summary, scale = scale) { plot ->
+    StatChart(caption = caption, summary = summary, scale = scale, modifier = modifier) { plot ->
         drawPingBars(buckets, plot, max, accent)
     }
 }
 
-@Composable private fun StatChart(
+@Composable internal fun StatChart(
     caption: String, summary: String, scale: String,
     legend: List<Pair<String, Color>> = emptyList(),
+    modifier: Modifier = Modifier,
     drawPlot: DrawScope.(Rect) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.labelSmall
     val measurer = rememberTextMeasurer()
-    val scaleLayout = remember(measurer, scale, labelStyle) { measurer.measure(scale, labelStyle) }
     val leftLayout = remember(measurer, labelStyle) { measurer.measure("−5 мин", labelStyle) }
     val rightLayout = remember(measurer, labelStyle) { measurer.measure("сейчас", labelStyle) }
     val gap = 6.dp
     val density = LocalDensity.current
-    val topInset = with(density) { scaleLayout.size.height.toDp() } + gap
     val bottomInset = with(density) { maxOf(leftLayout.size.height, rightLayout.size.height).toDp() } + gap
-    Column(Modifier.semantics(mergeDescendants = true) {}) {
-        Text(caption, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
+    // The chart takes the height the sheet leaves (SheetStretch), not less than a small plot.
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
+        .padding(horizontal = 12.dp, vertical = 4.dp)) {
+      Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+        // The scale stands on the caption line; it is not read by TalkBack (the summary is).
+        Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(caption, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(scale, Modifier.clearAndSetSemantics {}, style = labelStyle, color = colors.onSurfaceVariant)
+        }
         Canvas(
             Modifier.fillMaxWidth()
-                .height(120.dp + topInset + bottomInset)
+                .weight(1f)
+                .heightIn(min = 48.dp + gap + bottomInset)
                 .semantics { contentDescription = summary }
         ) {
             val left = 6.dp.toPx()
             val right = size.width - 6.dp.toPx()
-            val top = topInset.toPx()
-            val bottom = top + 120.dp.toPx()
+            val top = gap.toPx()
+            val bottom = size.height - bottomInset.toPx()
             val plot = Rect(left, top, right, bottom)
             val grid = colors.onSurface.copy(alpha = .12f)
             val gridStroke = 1.dp.toPx()
             drawLine(grid, Offset(left, (top + bottom) / 2f), Offset(right, (top + bottom) / 2f), gridStroke)
             drawLine(grid, Offset(left, bottom), Offset(right, bottom), gridStroke)
             drawPlot(plot)
-            drawText(
-                scaleLayout,
-                color = colors.onSurfaceVariant,
-                topLeft = Offset(right - scaleLayout.size.width, 0f),
-            )
             val timeY = bottom + gap.toPx()
             drawText(leftLayout, color = colors.onSurfaceVariant, topLeft = Offset(left, timeY))
             drawText(
@@ -285,13 +291,15 @@ private data class ChartPoint(val time: Long, val value: Double)
                 topLeft = Offset(right - rightLayout.size.width, timeY),
             )
         }
-    }
-    if (legend.isNotEmpty()) Row(Modifier.padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((label, color) in legend) {
-            Box(Modifier.size(8.dp).background(color, CircleShape))
-            Text(label, style = MaterialTheme.typography.bodySmall)
-        }
+      }
+      if (legend.isNotEmpty()) Row(Modifier.padding(top = 2.dp, bottom = 8.dp),
+          verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          for ((label, color) in legend) {
+              Box(Modifier.size(8.dp).background(color, CircleShape))
+              Text(label, style = MaterialTheme.typography.bodySmall)
+          }
+      }
+      if (legend.isEmpty()) Box(Modifier.height(4.dp))
     }
 }
 

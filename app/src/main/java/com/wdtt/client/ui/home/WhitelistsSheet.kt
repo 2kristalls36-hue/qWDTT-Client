@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.collectAsState
 import com.wdtt.client.lite.Whitelists
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 
@@ -44,7 +51,6 @@ internal object WhitelistsText {
     const val OPERATOR_UNKNOWN = "Не определён"
     const val NETWORK = "Сеть"
     const val NETWORK_MOBILE = "Мобильная"
-    const val NETWORK_OVER_WIFI = "Мобильная, проверена при Wi‑Fi"
     const val LISTED = "Сервисы из белых списков"
     const val LISTED_VALUE = "Доступны"
     const val OTHERS = "Остальные сервисы"
@@ -52,7 +58,8 @@ internal object WhitelistsText {
     const val DETECTED = "Обнаружены"
     const val DURATION = "Длительность"
     const val CHECKED = "Проверено"
-    const val ABOUT = "Подключение проходит через сервисы VK из белых списков."
+    /** Checked over Wi‑Fi: the network tile stays «Мобильная», the time says where it was checked. */
+    const val CHECKED_OVER_WIFI = "Проверено при Wi‑Fi"
 
     /** «только что», «5 минут назад», «сегодня в 14:32», «вчера в 23:10», «2 декабря в 9:05». */
     fun checked(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
@@ -124,7 +131,9 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
         }
     }
     val scheme = MaterialTheme.colorScheme
+    val minHeight = sheetBodyMinHeight()
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
+      StretchColumn(minHeight) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
                 Modifier
@@ -134,18 +143,9 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                     .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                // While the sheet is open the waves keep drawing, the same 900 ms cycle as the badge;
-                // still without animations and in power saving.
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val moving = remember {
-                    context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true &&
-                        android.provider.Settings.Global.getFloat(
-                            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-                        ) > 0f
-                }
-                val loop = if (moving) com.wdtt.client.ui.motion.loopWhileShown(900, "sheetTower") else null
+                // Still, as the icons of the other sheets (owner's decision).
                 androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
-                    drawTower(TowerColors(tone, tone, tone), loop?.value)
+                    drawTower(TowerColors(tone, tone, tone), null)
                 }
             }
             Text(
@@ -154,92 +154,124 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                 modifier = Modifier.weight(1f),
             )
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(scheme.surfaceVariant)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            val rows = buildList<Triple<String, String, Color?>> {
-                when (notice.badge) {
-                    Whitelists.Badge.Clear -> Unit
-                    Whitelists.Badge.Unavailable -> add(Triple("", "Мобильная сеть недоступна.", null))
-                    Whitelists.Badge.Unknown -> add(Triple("", "Не удалось проверить мобильную сеть.", null))
-                    Whitelists.Badge.Detected -> {
-                        add(Triple(WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen))
-                        add(Triple(WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn))
+        val checked = if (notice.at > 0L) WhitelistsText.checked(notice.at, now) else null
+        val network = WhitelistsText.NETWORK_MOBILE
+        // A third of a row is too narrow for «при Wi‑Fi»: there the title already names the mobile network.
+        fun checkedLabel(narrow: Boolean) =
+            if (notice.overWifi && !narrow) WhitelistsText.CHECKED_OVER_WIFI else WhitelistsText.CHECKED
+        val operator = details.operator ?: WhitelistsText.OPERATOR_UNKNOWN
+        when (notice.badge) {
+            Whitelists.Badge.Detected -> {
+                TileGroup(Modifier.layoutId(SheetStretch)) {
+                    TileRow(Modifier.weight(1f)) {
+                        RevealedTile(0, WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen, cell())
+                        RevealedTile(1, WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn, cell())
+                    }
+                    // When, for how long and when checked: three short values in one row.
+                    if (details.since > 0L || checked != null) TileRow(Modifier.weight(1f)) {
                         if (details.since > 0L) {
-                            add(Triple(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), null))
-                            add(Triple(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), null))
+                            StatTile(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), cell(), compact = true)
+                            StatTile(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), cell(), compact = true)
                         }
+                        if (checked != null) StatTile(checkedLabel(details.since > 0L), checked, cell(), compact = details.since > 0L)
+                    }
+                    TileRow(Modifier.weight(1f)) {
+                        StatTile(WhitelistsText.OPERATOR, operator, cell())
+                        StatTile(WhitelistsText.NETWORK, network, cell())
                     }
                 }
-                if (detected || notice.badge == Whitelists.Badge.Clear) {
-                    add(Triple(WhitelistsText.OPERATOR, details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, null))
-                    add(Triple(WhitelistsText.NETWORK,
-                        if (notice.overWifi) WhitelistsText.NETWORK_OVER_WIFI else WhitelistsText.NETWORK_MOBILE, null))
-                }
-                if (notice.at > 0L) add(Triple(WhitelistsText.CHECKED, WhitelistsText.checked(notice.at, now), null))
             }
-            rows.forEachIndexed { i, (label, value, tint) ->
-                if (i > 0) HorizontalDivider(color = scheme.outline.copy(alpha = 0.18f))
-                if (label.isEmpty()) {
-                    Text(value, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                } else if (tint == null) DetailRow(label, value, null)
-                else {
-                    val instant = com.wdtt.client.ui.components.control.instantValues()
-                    val reveal = remember { androidx.compose.animation.core.Animatable(if (instant) 1f else 0f) }
-                    androidx.compose.runtime.LaunchedEffect(instant) {
-                        if (instant) reveal.snapTo(1f)
-                        else reveal.animateTo(1f, androidx.compose.animation.core.tween(300, serviceDelay(i)))
-                    }
-                    DetailRow(label, value, tint, Modifier.graphicsLayer {
-                        alpha = reveal.value
-                        translationY = 4.dp.toPx() * (1f - reveal.value)
-                    })
+            Whitelists.Badge.Clear -> {
+                val chart = SignalHistory.supported
+                HeroTile(
+                    operator, tone,
+                    (if (chart) Modifier else Modifier.layoutId(SheetStretch)).fillMaxWidth()
+                        .heightIn(min = 92.dp),
+                    label = WhitelistsText.OPERATOR,
+                    valueStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                TileRow(Modifier.height(IntrinsicSize.Min)) {
+                    StatTile(WhitelistsText.NETWORK, network, cell())
+                    if (checked != null) StatTile(checkedLabel(false), checked, cell())
                 }
+                if (chart) SignalChart(tone, Modifier.layoutId(SheetStretch))
+            }
+            else -> {
+                HeroTile(
+                    if (notice.badge == Whitelists.Badge.Unavailable) "Мобильная сеть недоступна."
+                        else "Не удалось проверить мобильную сеть.",
+                    tone, Modifier.layoutId(SheetStretch).fillMaxWidth(), large = false,
+                )
+                if (checked != null) StatTile(checkedLabel(false), checked, Modifier.fillMaxWidth())
             }
         }
-        if (detected) Text(
-            WhitelistsText.ABOUT,
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-        )
+      }
     }
+}
+
+/** A service tile shown once on opening: fades in and rises 4 dp, 60 ms after the previous. */
+@Composable
+private fun RevealedTile(index: Int, label: String, value: String, tint: Color, modifier: Modifier) {
+    val instant = com.wdtt.client.ui.components.control.instantValues()
+    val reveal = remember { androidx.compose.animation.core.Animatable(if (instant) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(instant) {
+        if (instant) reveal.snapTo(1f)
+        else reveal.animateTo(1f, androidx.compose.animation.core.tween(300, serviceDelay(index)))
+    }
+    StatTile(label, value, modifier.graphicsLayer {
+        alpha = reveal.value
+        translationY = 4.dp.toPx() * (1f - reveal.value)
+    }, tint = tint, dot = true, labelLines = 2)
+}
+
+/**
+ * The signal level of the mobile network over 5 minutes: 30 bars of 10 s, the lowest level
+ * of each; the word for the level now at the top right.
+ */
+@Composable
+private fun SignalChart(tone: Color, modifier: Modifier) {
+    val version by SignalHistory.version.collectAsState()
+    val points = remember(version) { SignalHistory.snapshot() }
+    val end = remember(version) { android.os.SystemClock.elapsedRealtime() }
+    val buckets = remember(points, end) { SignalHistory.buckets(points, end) }
+    val current = points.lastOrNull()?.level
+    Box(modifier) {
+    StatChart(
+        caption = "Уровень сигнала за 5 минут",
+        summary = current?.let { "Сейчас: " + SignalHistory.word(it).lowercase() } ?: "Ожидание данных.",
+        scale = current?.let { SignalHistory.word(it) } ?: "",
+        modifier = Modifier.fillMaxSize(),
+    ) { plot ->
+        val step = plot.width / SignalHistory.BUCKETS
+        val bar = step * 0.65f
+        for (i in buckets.indices) {
+            val level = buckets[i]
+            if (level < 0) continue
+            // Level 0 is still a short bar: «no signal» was read, unlike a gap.
+            val height = plot.height * (level + 1) / (SignalHistory.MAX_LEVEL + 1f)
+            val left = plot.left + step * i + (step - bar) / 2f
+            drawRoundRect(
+                color = signalColor(level, tone),
+                topLeft = androidx.compose.ui.geometry.Offset(left, plot.bottom - height),
+                size = androidx.compose.ui.geometry.Size(bar, height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(bar / 2f, height / 2f)),
+            )
+        }
+    }
+    // No reading yet: say so instead of an empty plot (the summary already tells TalkBack).
+    if (current == null) Text("Ожидание данных.", Modifier.align(Alignment.Center).clearAndSetSemantics {}
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+internal fun signalColor(level: Int, tone: Color): Color = when {
+    level <= 1 -> ToneColors.Critical
+    level == 2 -> ToneColors.Warn
+    else -> tone
 }
 
 /** As the active subscription in the profile card. */
 private val AnswerGreen = Color(0xFF22C55E)
-
-@Composable
-internal fun DetailRow(label: String, value: String, tint: Color? = null, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
-    Row(
-        modifier
-            .semantics(mergeDescendants = true) {}
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically) {
-            leading?.invoke()
-            if (tint != null) Box(Modifier.padding(end = 4.dp).size(6.dp).background(tint, CircleShape))
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = tint ?: MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.End,
-            )
-        }
-    }
-}
 
 internal fun serviceDelay(index: Int) = index * 60

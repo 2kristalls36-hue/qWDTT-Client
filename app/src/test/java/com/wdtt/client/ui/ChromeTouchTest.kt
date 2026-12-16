@@ -278,7 +278,7 @@ class WhitelistNoticeTest {
         checked.assertIsDisplayed()
         for (label in listOf(
             "Обнаружены", "Длительность", "Белые списки не обнаружены.",
-            com.wdtt.client.ui.home.WhitelistsText.ABOUT,
+            "Подключение проходит через сервисы VK из белых списков.",
         )) {
             assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(label)).fetchSemanticsNodes().size)
         }
@@ -332,16 +332,18 @@ class WhitelistNoticeTest {
         compose.mainClock.advanceTimeBy(800)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(800)
-        val sheet = androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)
+        // Checked over Wi‑Fi: the time tile says so, the network stays «Мобильная».
+        val sheet = androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED_OVER_WIFI)
         compose.onNode(sheet).assertExists()
         listOf(
             "Обнаружены белые списки в мобильной сети",
-            "Подключение проходит через сервисы VK из белых списков.",
-            com.wdtt.client.ui.home.WhitelistsText.NETWORK_OVER_WIFI,
+            com.wdtt.client.ui.home.WhitelistsText.NETWORK_MOBILE,
             com.wdtt.client.ui.home.WhitelistsText.LISTED_VALUE,
             com.wdtt.client.ui.home.WhitelistsText.OTHERS_VALUE,
             "5 минут назад",
         ).forEach { compose.onNode(androidx.compose.ui.test.hasText(it)).assertExists() }
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("Подключение проходит через сервисы VK из белых списков."))
+            .fetchSemanticsNodes().size)
         // The sheet is a window of its own: the whole screen is taken.
         compose.mainClock.advanceTimeBy(2000)
         com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/home_whitelists_card.png")
@@ -364,10 +366,6 @@ class WhitelistNoticeTest {
         assertEquals("вчера в 23:05", ago(15 * 60 + 35))
         assertEquals("6 декабря в 9:00", ago(2 * 24 * 60 + 5 * 60 + 40))
         assertEquals("—", com.wdtt.client.ui.home.WhitelistsText.checked(0L, now, zone))
-        listOf(com.wdtt.client.ui.home.WhitelistsText.ABOUT).forEach {
-            assertTrue(it.endsWith("."))
-            assertTrue(!it.contains("!"))
-        }
     }
 
     @Test @Config(sdk = [35], qualifiers = "w400dp-h900dp-night-xxhdpi")

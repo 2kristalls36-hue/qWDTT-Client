@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -668,6 +669,20 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
     }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     var open by remember { mutableStateOf(false) }
+    // The signal level for the chart of the sheet: every 10 s while the home screen is in view
+    // and the app in front.
+    val signalContext = LocalContext.current
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(shown, owner) {
+        if (!shown || !SignalHistory.supported) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                SignalHistory.read(signalContext)?.let { SignalHistory.add(android.os.SystemClock.elapsedRealtime(), it) }
+                kotlinx.coroutines.delay(SignalHistory.STEP_MS)
+            }
+        }
+    }
     // A finger-sized place to tap, the badge drawn smaller in its middle.
     Box(
         Modifier

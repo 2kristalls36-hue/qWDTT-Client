@@ -75,7 +75,10 @@ class SimpleModeSettingsTest {
     }
 
     @Test fun cupIsLeftOfText() {
+        // The steam never stops: with the clock running on its own the test never sees an idle UI.
+        compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { com.wdtt.client.ui.home.SupportCard() } }
+        compose.mainClock.advanceTimeBy(500)
         val cup = compose.onNodeWithTag("coffeeCup", useUnmergedTree = true).fetchSemanticsNode()
         val body = compose.onNodeWithText(com.wdtt.client.ui.home.SupportText.BODY).fetchSemanticsNode()
         org.junit.Assert.assertTrue(cup.boundsInRoot.right < body.boundsInRoot.left)

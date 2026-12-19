@@ -338,7 +338,8 @@ private fun SignalChart(modifier: Modifier) {
             val centerX = left + bar / 2f
             val pivotX = centerX - wordThickness / 2f
             val pivotY = if (inside) plot.bottom - bottomPadding else barTop - aboveGap
-            val color = if (inside) signalLabelColor(signalColor(level)) else scheme.onSurfaceVariant
+            // White in the bar on every colour (owner's choice); above a short bar, the text colour.
+            val color = if (inside) Color.White else scheme.onSurface
             rotate(-90f, Offset(pivotX, pivotY)) {
                 drawText(
                     textLayoutResult = layout,
@@ -404,15 +405,6 @@ private val SignalBarColors = listOf(
 
 internal fun signalColor(level: Int): Color =
     SignalBarColors[level.coerceIn(0, SignalHistory.MAX_LEVEL)]
-
-private val SignalWordInk = Color(0xFF111111)
-
-private fun signalLabelColor(background: Color): Color {
-    val luminance = background.luminance()
-    val lightContrast = 1.05f / (luminance + 0.05f)
-    val darkContrast = (luminance + 0.05f) / (SignalWordInk.luminance() + 0.05f)
-    return if (lightContrast >= darkContrast) Color.White else SignalWordInk
-}
 
 /** As the active subscription in the profile card. */
 private val AnswerGreen = Color(0xFF22C55E)

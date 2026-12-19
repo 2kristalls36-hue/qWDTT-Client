@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
@@ -45,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.collectAsState
@@ -59,6 +61,8 @@ import androidx.compose.ui.Modifier
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Size
@@ -130,6 +134,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val scope = rememberCoroutineScope()
     val lite = remember { LiteSettings(context) }
     val profilesStore = remember { ProfilesStore(context) }
+    DisposableEffect(Unit) {
+        onDispose { SheetAnchor.bottomPx = null }
+    }
 
     val running by TunnelManager.running.collectAsStateWithLifecycle()
     val connecting by TunnelManager.isConnecting.collectAsStateWithLifecycle()
@@ -254,11 +261,14 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
     ) {
         // A wide window: as wide as what is under it (HomeColumn).
-        Row(Modifier.then(if (wideWindow) Modifier else Modifier.widthIn(max = 460.dp)).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.then(if (wideWindow) Modifier else Modifier.widthIn(max = 460.dp)).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             BrandTitle(
                 blend = powerPos.value,
                 modifier = Modifier
-                    .weight(1f)
                     // A little air between the logo and the screen edge.
                     .padding(start = 6.dp, end = 8.dp)
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -276,6 +286,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     else -> 0L
                 },
                 onClick = { if (profile == null) onOpenProfiles() else sheetOpen = true },
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
 
@@ -336,6 +347,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             arrowColor = arrowColor,
             onOpen = { statSheet = it },
             ping = ping,
+            modifier = Modifier.onGloballyPositioned {
+                SheetAnchor.bottomPx = it.boundsInWindow().bottom
+            },
         )
 
         PowerCard(
@@ -422,7 +436,14 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 }
 
 @Composable
-internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
+internal fun ProfileChip(
+    name: String,
+    value: String?,
+    tone: SubscriptionTone,
+    ping: Long,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
@@ -441,7 +462,7 @@ internal fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, p
     )
     val dot by animateColorAsState(PingColors.of(ping) ?: scheme.outline.copy(alpha = 0.5f), tween(300), label = "dot")
     Row(
-        Modifier
+        modifier
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
             .clickable(
@@ -600,10 +621,11 @@ private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
                 )
             }
         }
-    // The logo of the brandbook, in two lines as on the app icon, 50 dp tall. New Year:
-    // «Client» becomes a candy cane and the year stands under «qWDTT».
+    // The logo of the brandbook, in two lines as on the app icon, 50 dp tall. Its size is
+    // fixed and does not shrink. New Year: «Client» becomes a candy cane and the year stands
+    // under «qWDTT».
     Box(modifier.clearAndSetSemantics { contentDescription = "qWDTT Client" }) {
-        val logo = Modifier.size(
+        val logo = Modifier.requiredSize(
             width = (50f * com.wdtt.client.ui.theme.Brand.LOGO_WIDTH / com.wdtt.client.ui.theme.Brand.LOGO_HEIGHT).dp,
             height = 50.dp,
         )
@@ -621,7 +643,15 @@ internal data class Traffic(val downMb: Double?, val upMb: Double?, val downActi
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-internal fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long, onOpen: (StatKind) -> Unit) {
+internal fun StatsRow(
+    visible: Boolean,
+    sinceMs: Long,
+    traffic: Traffic,
+    arrowColor: Color,
+    ping: Long,
+    modifier: Modifier = Modifier,
+    onOpen: (StatKind) -> Unit,
+) {
     @Composable fun Modifier.tile(kind: StatKind): Modifier = heightIn(min = 48.dp).then(
         if (visible) Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null,
@@ -640,7 +670,7 @@ internal fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCo
         sessionDuration(now - sinceMs)
     } else "00:00"
     Box(
-        Modifier
+        modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()
             .graphicsLayer {

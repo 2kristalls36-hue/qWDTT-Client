@@ -38,8 +38,10 @@ func (s recState) String() string {
 
 // Временные пороги (до журнала из поездки).
 const (
-	// recSuspectNoAnswer — столько SUSPECT ждёт хоть одного ответа.
+	// recSuspectNoAnswer — столько SUSPECT после caps ждёт хоть одного ответа.
 	recSuspectNoAnswer = 3 * time.Second
+	// recSilenceNoAnswer — столько SUSPECT после Silence ждёт хоть одного ответа.
+	recSilenceNoAnswer = 8 * time.Second
 	// recRestartDeadline — рестарт процесса, если за это время от входа в
 	// RECOVERING не появилось ни одного рабочего потока.
 	recRestartDeadline = 10 * time.Second
@@ -64,8 +66,12 @@ const (
 	abandonedTTL = 10 * time.Minute
 )
 
-// recSuspectProbeOffsets — когда после входа в SUSPECT слать keepalive.
+// recSuspectProbeOffsets — когда после входа в SUSPECT по caps слать keepalive.
 var recSuspectProbeOffsets = []time.Duration{0, 500 * time.Millisecond, 1500 * time.Millisecond}
+
+// recSilenceProbeOffsets — когда после входа в SUSPECT из Silence слать keepalive:
+// проверки идут, пока не истечёт recSilenceNoAnswer.
+var recSilenceProbeOffsets = []time.Duration{0, 500 * time.Millisecond, 1500 * time.Millisecond, 3 * time.Second, 5 * time.Second}
 
 // recResult — итог одного вызова машины.
 type recResult struct {
@@ -89,6 +95,8 @@ type recoveryMachine struct {
 	gen       int64 // поколение потоков; растёт при каждом входе в RECOVERING
 	enteredAt time.Time
 	episodeAt time.Time // вход в RECOVERING
+	// suspectFromSilence — SUSPECT начат по Silence, а не по подтверждённой смене параметров сети.
+	suspectFromSilence bool
 	// restartSent — рестарт по дедлайну уже объявлен в этом эпизоде.
 	restartSent bool
 }
@@ -99,6 +107,9 @@ func (m *recoveryMachine) enter(now time.Time, to recState, reason string) recRe
 	r := recResult{Changed: m.state != to, From: m.state, To: to, Reason: reason}
 	m.state = to
 	m.enteredAt = now
+	if to != recSuspect {
+		m.suspectFromSilence = false
+	}
 	if to == recRecovering {
 		m.gen++
 		m.episodeAt = now
@@ -126,6 +137,7 @@ func (m *recoveryMachine) NetChanged(now time.Time, epoch int64, kind string) re
 			return recResult{From: m.state, To: m.state}
 		}
 		r := m.enter(now, recSuspect, "смена параметров сети")
+		m.suspectFromSilence = false
 		r.Changed = true // перезапуск проверки с новым расписанием
 		return r
 	}
@@ -133,11 +145,13 @@ func (m *recoveryMachine) NetChanged(now time.Time, epoch int64, kind string) re
 }
 
 // Silence — вход в SUSPECT из HEALTHY: исходящий трафик без входящего,
-// пропущенные контрольные ответы. В других состояниях ничего не делает.
+// пропущенные контрольные ответы. Без подтверждённой смены сети SUSPECT ждёт
+// ответа дольше (recSilenceNoAnswer). В других состояниях ничего не делает.
 func (m *recoveryMachine) Silence(now time.Time, reason string) recResult {
 	if m.state != recHealthy {
 		return recResult{Ignored: true, From: m.state, To: m.state}
 	}
+	m.suspectFromSilence = true
 	return m.enter(now, recSuspect, reason)
 }
 
@@ -154,6 +168,7 @@ func (m *recoveryMachine) Response(now time.Time, gen int64) recResult {
 	from := m.state
 	m.state = recHealthy
 	m.enteredAt = now
+	m.suspectFromSilence = false
 	return recResult{Changed: true, From: from, To: recHealthy, Reason: "первый ответ сервера", Elapsed: now.Sub(since)}
 }
 
@@ -162,8 +177,12 @@ func (m *recoveryMachine) Response(now time.Time, gen int64) recResult {
 func (m *recoveryMachine) Tick(now time.Time, working int, had486, budgetOut bool) recResult {
 	switch m.state {
 	case recSuspect:
-		if now.Sub(m.enteredAt) >= recSuspectNoAnswer {
-			return m.enter(now, recRecovering, fmt.Sprintf("нет ответов %d с", int(recSuspectNoAnswer.Seconds())))
+		deadline := recSuspectNoAnswer
+		if m.suspectFromSilence {
+			deadline = recSilenceNoAnswer
+		}
+		if now.Sub(m.enteredAt) >= deadline {
+			return m.enter(now, recRecovering, fmt.Sprintf("нет ответов %d с", int(deadline.Seconds())))
 		}
 	case recRecovering:
 		if !m.restartSent && now.Sub(m.episodeAt) >= recRestartDeadline &&
@@ -176,19 +195,25 @@ func (m *recoveryMachine) Tick(now time.Time, working int, had486, budgetOut boo
 	return recResult{From: m.state, To: m.state}
 }
 
-// probeSchedule — расписание keepalive потока в SUSPECT (0 / 0,5 / 1,5 с).
+// probeSchedule — расписание keepalive потока в SUSPECT (по caps: 0 / 0,5 / 1,5 с;
+// по Silence: 0 / 0,5 / 1,5 / 3 / 5 с).
 type probeSchedule struct {
-	since time.Time
-	sent  int
+	since       time.Time
+	sent        int
+	fromSilence bool
 }
 
 // Due — пора ли слать очередной проверочный keepalive. since — вход в SUSPECT;
-// новое значение сбрасывает расписание.
-func (p *probeSchedule) Due(since, now time.Time) bool {
-	if !since.Equal(p.since) {
-		p.since, p.sent = since, 0
+// новое значение или причина входа сбрасывает расписание.
+func (p *probeSchedule) Due(since, now time.Time, fromSilence bool) bool {
+	if !since.Equal(p.since) || p.fromSilence != fromSilence {
+		p.since, p.sent, p.fromSilence = since, 0, fromSilence
 	}
-	if p.sent < len(recSuspectProbeOffsets) && now.Sub(since) >= recSuspectProbeOffsets[p.sent] {
+	offsets := recSuspectProbeOffsets
+	if fromSilence {
+		offsets = recSilenceProbeOffsets
+	}
+	if p.sent < len(offsets) && now.Sub(since) >= offsets[p.sent] {
 		p.sent++
 		return true
 	}

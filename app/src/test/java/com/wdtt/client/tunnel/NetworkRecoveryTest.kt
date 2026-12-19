@@ -15,6 +15,22 @@ class NetworkRecoveryTest {
         assertFalse(NetworkRecovery.isMobile(cellular = true, wifi = false, vpn = true))
     }
 
+    @Test fun mobileForIgnoresVpnCallback() {
+        assertTrue(NetworkRecovery.mobileFor(cellular = true, wifi = false, vpn = true, isUnderlying = true, previous = true))
+        assertFalse(NetworkRecovery.mobileFor(cellular = true, wifi = false, vpn = true, isUnderlying = true, previous = false))
+    }
+
+    @Test fun mobileForKeepsPreviousForNonUnderlyingLost() {
+        assertTrue(NetworkRecovery.mobileFor(cellular = false, wifi = false, vpn = false, isUnderlying = false, previous = true))
+        assertFalse(NetworkRecovery.mobileFor(cellular = true, wifi = false, vpn = false, isUnderlying = false, previous = false))
+    }
+
+    @Test fun mobileForFollowsUnderlyingTransportCapabilities() {
+        assertTrue(NetworkRecovery.mobileFor(cellular = true, wifi = false, vpn = false, isUnderlying = true, previous = false))
+        assertFalse(NetworkRecovery.mobileFor(cellular = false, wifi = true, vpn = false, isUnderlying = true, previous = true))
+        assertFalse(NetworkRecovery.mobileFor(cellular = false, wifi = false, vpn = false, isUnderlying = true, previous = true))
+    }
+
     private fun v4(s: String) = InetAddress.getByAddress(s.split('.').map { it.toInt().toByte() }.toByteArray())
     private fun v6(s: String) = InetAddress.getByName(s)
 

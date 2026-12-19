@@ -13,6 +13,17 @@ internal object NetworkRecovery {
     fun isMobile(cellular: Boolean, wifi: Boolean, vpn: Boolean): Boolean =
         cellular && !wifi && !vpn
 
+    fun mobileFor(
+        cellular: Boolean,
+        wifi: Boolean,
+        vpn: Boolean,
+        isUnderlying: Boolean,
+        previous: Boolean,
+    ): Boolean = when {
+        vpn || !isUnderlying -> previous
+        else -> isMobile(cellular, wifi, vpn)
+    }
+
     /** Link properties of a network arrive in bursts; the address set is read after this quiet. */
     const val ADDRESS_DEBOUNCE_MS = 2_000L
 

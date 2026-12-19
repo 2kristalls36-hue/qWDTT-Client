@@ -14,38 +14,49 @@ func at(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) 
 
 func TestMachineTransitions(t *testing.T) {
 	type step struct {
-		name string
-		do   func(m *recoveryMachine) recResult
-		want recState
-		chg  bool
+		name   string
+		do     func(m *recoveryMachine) recResult
+		want   recState
+		chg    bool
+		reason string
 	}
 	cases := []struct {
 		name  string
 		steps []step
 	}{
 		{"caps → suspect → ответ → healthy", []step{
-			{"caps", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "caps") }, recSuspect, true},
-			{"ответ", func(m *recoveryMachine) recResult { return m.Response(at(400), 0) }, recHealthy, true},
+			{"caps", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "caps") }, recSuspect, true, ""},
+			{"ответ", func(m *recoveryMachine) recResult { return m.Response(at(400), 0) }, recHealthy, true, ""},
 		}},
-		{"suspect 3 с без ответа → recovering", []step{
-			{"silence", func(m *recoveryMachine) recResult { return m.Silence(at(0), "тишина") }, recSuspect, true},
-			{"2,9 с", func(m *recoveryMachine) recResult { return m.Tick(at(2900), 0, false, false) }, recSuspect, false},
-			{"3 с", func(m *recoveryMachine) recResult { return m.Tick(at(3000), 0, false, false) }, recRecovering, true},
+		{"caps suspect 3 с без ответа → recovering", []step{
+			{"caps", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "caps") }, recSuspect, true, ""},
+			{"2,9 с", func(m *recoveryMachine) recResult { return m.Tick(at(2900), 0, false, false) }, recSuspect, false, ""},
+			{"3 с", func(m *recoveryMachine) recResult { return m.Tick(at(3000), 0, false, false) }, recRecovering, true, "нет ответов 3 с"},
+		}},
+		{"silence suspect 8 с без ответа → recovering", []step{
+			{"silence", func(m *recoveryMachine) recResult { return m.Silence(at(0), "тишина") }, recSuspect, true, ""},
+			{"3 с", func(m *recoveryMachine) recResult { return m.Tick(at(3000), 0, false, false) }, recSuspect, false, ""},
+			{"7,9 с", func(m *recoveryMachine) recResult { return m.Tick(at(7900), 0, false, false) }, recSuspect, false, ""},
+			{"8 с", func(m *recoveryMachine) recResult { return m.Tick(at(8000), 0, false, false) }, recRecovering, true, "нет ответов 8 с"},
+		}},
+		{"ответ в silence suspect через 5 с → healthy", []step{
+			{"silence", func(m *recoveryMachine) recResult { return m.Silence(at(0), "тишина") }, recSuspect, true, ""},
+			{"ответ через 5 с", func(m *recoveryMachine) recResult { return m.Response(at(5000), 0) }, recHealthy, true, ""},
 		}},
 		{"address сразу recovering", []step{
-			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 5, "address") }, recRecovering, true},
+			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 5, "address") }, recRecovering, true, ""},
 		}},
 		{"silence вне healthy игнорируется", []step{
-			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true},
-			{"silence", func(m *recoveryMachine) recResult { return m.Silence(at(100), "x") }, recRecovering, false},
+			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true, ""},
+			{"silence", func(m *recoveryMachine) recResult { return m.Silence(at(100), "x") }, recRecovering, false, ""},
 		}},
 		{"ответ в recovering → healthy", []step{
-			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true},
-			{"ответ нового поколения", func(m *recoveryMachine) recResult { return m.Response(at(1200), 1) }, recHealthy, true},
+			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true, ""},
+			{"ответ нового поколения", func(m *recoveryMachine) recResult { return m.Response(at(1200), 1) }, recHealthy, true, ""},
 		}},
 		{"caps в recovering — сохраняет эпизод", []step{
-			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true},
-			{"caps", func(m *recoveryMachine) recResult { return m.NetChanged(at(2000), 2, "caps") }, recRecovering, false},
+			{"address", func(m *recoveryMachine) recResult { return m.NetChanged(at(0), 1, "address") }, recRecovering, true, ""},
+			{"caps", func(m *recoveryMachine) recResult { return m.NetChanged(at(2000), 2, "caps") }, recRecovering, false, ""},
 		}},
 	}
 	for _, c := range cases {
@@ -55,6 +66,9 @@ func TestMachineTransitions(t *testing.T) {
 				r := s.do(m)
 				if m.state != s.want || r.Changed != s.chg {
 					t.Fatalf("%s: state=%v changed=%v, want %v %v", s.name, m.state, r.Changed, s.want, s.chg)
+				}
+				if s.reason != "" && r.Reason != s.reason {
+					t.Fatalf("%s: reason=%q, want %q", s.name, r.Reason, s.reason)
 				}
 			}
 		})
@@ -122,34 +136,55 @@ func TestMachineRestartDeadline(t *testing.T) {
 func TestMachineRestartMeasuredFromRecoveringEntry(t *testing.T) {
 	m := newRecoveryMachine()
 	m.Silence(at(0), "x")
-	m.Tick(at(3000), 0, false, false) // → recovering
+	m.Tick(at(8000), 0, false, false) // → recovering
 	if m.state != recRecovering {
 		t.Fatal("ожидался recovering")
 	}
-	if r := m.Tick(at(12900), 0, false, false); r.Restart {
-		t.Fatal("10 с считаются от входа в RECOVERING (3 с), а не от SUSPECT")
+	if r := m.Tick(at(17900), 0, false, false); r.Restart {
+		t.Fatal("10 с считаются от входа в RECOVERING (8 с), а не от SUSPECT")
 	}
-	if r := m.Tick(at(13000), 0, false, false); !r.Restart {
+	if r := m.Tick(at(18000), 0, false, false); !r.Restart {
 		t.Fatal("рестарт должен сработать через 10 с после входа в RECOVERING")
 	}
 }
 
 func TestProbeSchedule(t *testing.T) {
-	var p probeSchedule
-	since := at(0)
-	var fired []int
-	for ms := 0; ms <= 3000; ms += 250 {
-		if p.Due(since, at(ms)) {
-			fired = append(fired, ms)
-		}
+	cases := []struct {
+		name        string
+		fromSilence bool
+		until       int
+		want        []int
+	}{
+		{"caps: 0 / 0,5 / 1,5 с", false, 3000, []int{0, 500, 1500}},
+		{"silence: 0 / 0,5 / 1,5 / 3 / 5 с", true, 8000, []int{0, 500, 1500, 3000, 5000}},
 	}
-	want := []int{0, 500, 1500}
-	if len(fired) != 3 || fired[0] != want[0] || fired[1] != want[1] || fired[2] != want[2] {
-		t.Fatalf("fired=%v, want %v", fired, want)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var p probeSchedule
+			since := at(0)
+			var fired []int
+			for ms := 0; ms <= c.until; ms += 250 {
+				if p.Due(since, at(ms), c.fromSilence) {
+					fired = append(fired, ms)
+				}
+			}
+			if len(fired) != len(c.want) {
+				t.Fatalf("fired=%v, want %v", fired, c.want)
+			}
+			for i := range fired {
+				if fired[i] != c.want[i] {
+					t.Fatalf("fired=%v, want %v", fired, c.want)
+				}
+			}
+		})
 	}
 	// Новый SUSPECT сбрасывает расписание.
-	if !p.Due(at(5000), at(5000)) {
+	var p probeSchedule
+	if !p.Due(at(5000), at(5000), false) {
 		t.Fatal("новое расписание должно начаться с 0 с")
+	}
+	if !p.Due(at(5000), at(5000), true) {
+		t.Fatal("смена причины входа в SUSPECT должна сбросить расписание")
 	}
 }
 
@@ -528,6 +563,48 @@ func TestCoordinatorSuspectRecoveryAndRestart(t *testing.T) {
 	}
 }
 
+func TestCoordinatorSilenceSuspectDeadline(t *testing.T) {
+	h := newHarness()
+	s := h.stream(1)
+	h.c.Silence("тишина")
+	if len(h.out) != 1 || h.out[0] != "RECOVERY|0|suspect" {
+		t.Fatalf("out=%v", h.out)
+	}
+	h.advance(3 * time.Second)
+	if h.c.m.state != recSuspect || s.RecoveryCancelled() || h.canc != 0 {
+		t.Fatal("на 3 с тишина ещё не должна пересоздавать потоки")
+	}
+	h.advance(4900 * time.Millisecond)
+	if h.c.m.state != recSuspect || s.RecoveryCancelled() || h.canc != 0 {
+		t.Fatal("на 7,9 с тишина ещё не должна пересоздавать потоки")
+	}
+	h.advance(100 * time.Millisecond)
+	if h.c.m.state != recRecovering || !s.RecoveryCancelled() || h.canc != 1 {
+		t.Fatal("на 8 с тишина должна перейти в recovering")
+	}
+	if last := h.out[len(h.out)-1]; last != "RECOVERY|0|recovering" {
+		t.Fatalf("out=%v", h.out)
+	}
+}
+
+func TestCoordinatorSilenceSuspectResponseAt5s(t *testing.T) {
+	h := newHarness()
+	s := h.stream(1)
+	h.c.Silence("тишина")
+	h.advance(5 * time.Second)
+	if h.c.m.state != recSuspect || s.RecoveryCancelled() {
+		t.Fatal("на 5 с ещё ожидается suspect")
+	}
+	s.noteRx(h.now)
+	h.advance(100 * time.Millisecond)
+	if h.c.m.state != recHealthy || s.RecoveryCancelled() || h.canc != 0 {
+		t.Fatal("ответ на 5 с должен вернуть healthy без отмены потока")
+	}
+	if last := h.out[len(h.out)-1]; last != "RECOVERY|0|healthy" {
+		t.Fatalf("out=%v", h.out)
+	}
+}
+
 func TestCoordinatorNoRestartAfter486OrBudgetOut(t *testing.T) {
 	for _, mode := range []string{"486", "budget"} {
 		t.Run(mode, func(t *testing.T) {
@@ -646,18 +723,36 @@ func TestCoordinatorStaleEpochIgnored(t *testing.T) {
 }
 
 func TestDutiesSuspectSchedule(t *testing.T) {
-	h := newHarness()
-	s := h.stream(1)
-	h.c.NetChanged(1, "caps")
-	var fired []int
-	for ms := 0; ms <= 2500; ms += 250 {
-		h.now = t0.Add(time.Duration(ms) * time.Millisecond)
-		if s.Duties(h.now, false) {
-			fired = append(fired, ms)
-		}
+	cases := []struct {
+		name  string
+		start func(h *coordHarness)
+		until int
+		want  []int
+	}{
+		{"caps", func(h *coordHarness) { h.c.NetChanged(1, "caps") }, 2500, []int{0, 500, 1500}},
+		{"silence", func(h *coordHarness) { h.c.Silence("тишина") }, 6000, []int{0, 500, 1500, 3000, 5000}},
 	}
-	if len(fired) != 3 || fired[0] != 0 || fired[1] != 500 || fired[2] != 1500 {
-		t.Fatalf("fired=%v", fired)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness()
+			s := h.stream(1)
+			c.start(h)
+			var fired []int
+			for ms := 0; ms <= c.until; ms += 250 {
+				h.now = t0.Add(time.Duration(ms) * time.Millisecond)
+				if s.Duties(h.now, false) {
+					fired = append(fired, ms)
+				}
+			}
+			if len(fired) != len(c.want) {
+				t.Fatalf("fired=%v, want %v", fired, c.want)
+			}
+			for i := range fired {
+				if fired[i] != c.want[i] {
+					t.Fatalf("fired=%v, want %v", fired, c.want)
+				}
+			}
+		})
 	}
 }
 

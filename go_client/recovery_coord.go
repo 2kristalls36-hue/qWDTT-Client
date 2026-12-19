@@ -634,8 +634,9 @@ func (h *streamHandle) watchFirstReply(ctx context.Context, sessCancel context.C
 }
 
 // Duties — нужно ли потоку отправить служебный keepalive сейчас: проверка в
-// SUSPECT (0 / 0,5 / 1,5 с), контрольный в HEALTHY (раз в 2 с, экран включён,
-// сотовая сеть), частый у нового потока эпизода, пока от сервера ничего нет.
+// SUSPECT (по caps 0 / 0,5 / 1,5 с; по Silence 0 / 0,5 / 1,5 / 3 / 5 с),
+// контрольный в HEALTHY (раз в 2 с, экран включён, сотовая сеть), частый у
+// нового потока эпизода, пока от сервера ничего нет.
 func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 	if h == nil {
 		return false
@@ -643,6 +644,7 @@ func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 	c := h.c
 	c.mu.Lock()
 	state, enteredAt, gen := c.m.state, c.m.enteredAt, c.m.gen
+	suspectFromSilence := c.m.suspectFromSilence
 	if state == recHealthy && h.gen == gen && !h.canceled.Load() && now.Sub(c.healthyAt) >= recControlInterval {
 		if tx := h.txSince.Load(); tx != 0 && now.Sub(time.Unix(0, tx)) >= recControlInterval {
 			c.applyLocked(now, c.m.Silence(now, "исходящий трафик без входящего 2 с"))
@@ -660,7 +662,7 @@ func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 	rx := h.lastRx.Load()
 	switch state {
 	case recSuspect:
-		return h.sched.Due(enteredAt, now)
+		return h.sched.Due(enteredAt, now, suspectFromSilence)
 	case recRecovering:
 		// Новый поток ждёт первого ответа: keepalive раз в секунду.
 		if h.allocated.Load() && h.gen == gen && rx < h.readyAt.Load() && now.Sub(h.lastFresh) >= time.Second {

@@ -87,6 +87,7 @@ class TunnelService : Service() {
     private var lastDefaultSwitchRecoveryMs = 0L
     /** The network the transport runs on: the default one when it last (re)started. */
     @Volatile private var transportNetwork: Network? = null
+    @Volatile private var mobileUnderlyingNetwork: Network? = null
     private var isTunnelPaused = false
     // Trusted Wi‑Fi: a Wi‑Fi watcher, a settings watcher and one pending evaluation.
     private var trustedCallback: ConnectivityManager.NetworkCallback? = null
@@ -567,6 +568,7 @@ class TunnelService : Service() {
                 activeNetworks.add(network)
                 rememberNetworkFingerprint(network)
                 readAddresses(network)?.let { addressBaselines[network] = it }
+                refreshMobileUnderlying()
                 checkWifiStopOnTransition()
                 if (wasEmpty) {
                     if (isTunnelPaused) {
@@ -589,6 +591,11 @@ class TunnelService : Service() {
                 activeNetworks.remove(network)
                 networkFingerprints.remove(network)
                 addressBaselines.remove(network)
+                val wasMobileUnderlying = network == mobileUnderlyingNetwork
+                if (wasMobileUnderlying || activeNetworks.isEmpty()) {
+                    if (wasMobileUnderlying) mobileUnderlyingNetwork = null
+                    refreshMobileUnderlying(excluding = network)
+                }
                 checkWifiStopOnTransition()
                 if (activeNetworks.isEmpty() && TunnelManager.running.value && !isTunnelPaused) {
                     isTunnelPaused = true
@@ -611,6 +618,7 @@ class TunnelService : Service() {
                 if (network !in activeNetworks) return
                 val prev = networkFingerprints[network]
                 val next = rememberNetworkFingerprint(network)
+                if (prev == null || prev != next) refreshMobileUnderlying()
                 checkWifiStopOnTransition()
                 if (prev != null && prev != next) {
                     noteUnderlyingNetworkChange()
@@ -840,40 +848,118 @@ class TunnelService : Service() {
     private fun defaultSwitchHandled(): Boolean =
         defaultSwitchJob?.isActive == true || System.currentTimeMillis() - lastDefaultSwitchRecoveryMs < 15_000L
 
+    private fun nonVpnCaps(network: Network?): NetworkCapabilities? {
+        val cm = connectivityManager ?: return null
+        val n = network ?: return null
+        val caps = runCatching { cm.getNetworkCapabilities(n) }.getOrNull() ?: return null
+        return caps.takeUnless { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+    }
+
+    private fun chooseUnderlyingNetwork(preferred: Network? = null, excluding: Network? = null): Network? {
+        val cm = connectivityManager ?: return null
+        fun caps(n: Network?): NetworkCapabilities? {
+            if (n == null || n == excluding) return null
+            val c = runCatching { cm.getNetworkCapabilities(n) }.getOrNull() ?: return null
+            return c.takeUnless { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        }
+        if (preferred != null && caps(preferred) != null) return preferred
+        val default = runCatching { cm.activeNetwork }.getOrNull()
+        if (default != null && caps(default) != null) return default
+        transportNetwork?.let { if (it in activeNetworks && caps(it) != null) return it }
+        val candidates = activeNetworks.filter { it != excluding }
+        val ranked = candidates.mapNotNull { n -> caps(n)?.let { n to it } }.sortedWith(
+            compareByDescending<Pair<Network, NetworkCapabilities>> {
+                it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }.thenBy { pair ->
+                when {
+                    pair.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        pair.second.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
+                    pair.second.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                    else -> 2
+                }
+            }
+        )
+        return ranked.firstOrNull()?.first ?: candidates.firstOrNull()
+    }
+
+    @Synchronized
+    private fun setMobileFromCaps(caps: NetworkCapabilities?, isUnderlying: Boolean) {
+        val cellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val previous = TunnelManager.mobile.value
+        val next = NetworkRecovery.mobileFor(cellular, wifi, vpn, isUnderlying, previous)
+        if (next == previous) return
+        TunnelManager.setNetMobile(next)
+        fun word(on: Boolean) = if (on) "да" else "нет"
+        TunnelManager.addNetworkLog(
+            "[СЕТЬ] сотовая сеть: ${word(next)}; флаги: cellular=${word(cellular)}, wifi=${word(wifi)}, vpn=${word(vpn)}"
+        )
+    }
+
+    @Synchronized
+    private fun refreshMobileUnderlying(
+        preferred: Network? = null,
+        excluding: Network? = null,
+        clearWhenNone: Boolean = true,
+    ) {
+        val network = chooseUnderlyingNetwork(preferred, excluding)
+        if (network == null) {
+            if (clearWhenNone) {
+                mobileUnderlyingNetwork = null
+                setMobileFromCaps(null, isUnderlying = true)
+            }
+            return
+        }
+        val caps = nonVpnCaps(network) ?: return
+        mobileUnderlyingNetwork = network
+        setMobileFromCaps(caps, isUnderlying = true)
+    }
+
+    @Synchronized
+    private fun applyUnderlyingNetwork(network: Network, caps: NetworkCapabilities) {
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+        mobileUnderlyingNetwork = network
+        setMobileFromCaps(caps, isUnderlying = true)
+    }
+
+    @Synchronized
+    private fun onDefaultNetworkLost(network: Network) {
+        if (network != mobileUnderlyingNetwork) return
+        val caps = nonVpnCaps(network)
+        if (caps != null) {
+            setMobileFromCaps(caps, isUnderlying = true)
+            return
+        }
+        if (network in activeNetworks) return
+        mobileUnderlyingNetwork = null
+        refreshMobileUnderlying(excluding = network)
+    }
+
     /** Follows the default network of the app: its real network, as it is left out of its VPN. */
     private fun setupDefaultNetworkCallback() {
         val cm = connectivityManager ?: return
-        fun updateMobile(caps: NetworkCapabilities?) {
-            TunnelManager.setNetMobile(caps != null && NetworkRecovery.isMobile(
-                cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-                wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-                vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            ))
-        }
-
-        updateMobile(cm.activeNetwork?.let { cm.getNetworkCapabilities(it) })
+        refreshMobileUnderlying(clearWhenNone = false)
         val callback = object : ConnectivityManager.NetworkCallback() {
-            private var current: Network? = null
-
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (network == current) updateMobile(caps)
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                applyUnderlyingNetwork(network, caps)
             }
 
             override fun onAvailable(network: Network) {
-                current = network
-                if (!FAST_NETWORK_SWITCH) return
-                when (val event = defaultWatch.available(network)) {
-                    is DefaultNetworkWatch.Event.First -> if (transportNetwork == null) transportNetwork = network
-                    is DefaultNetworkWatch.Event.Switched -> onDefaultNetworkSwitched(event.from, event.to)
-                    else -> Unit
+                if (FAST_NETWORK_SWITCH) {
+                    when (val event = defaultWatch.available(network)) {
+                        is DefaultNetworkWatch.Event.First -> if (transportNetwork == null) transportNetwork = network
+                        is DefaultNetworkWatch.Event.Switched -> onDefaultNetworkSwitched(event.from, event.to)
+                        else -> Unit
+                    }
                 }
+                val caps = nonVpnCaps(network) ?: return
+                applyUnderlyingNetwork(network, caps)
             }
 
             override fun onLost(network: Network) {
-                if (network == current) {
-                    current = null
-                    updateMobile(null)
-                }
+                onDefaultNetworkLost(network)
                 if (FAST_NETWORK_SWITCH) defaultWatch.lost(network)
             }
         }

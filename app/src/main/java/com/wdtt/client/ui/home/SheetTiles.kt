@@ -71,7 +71,7 @@ import com.wdtt.client.ui.components.surface.ArdttSheetDefaults
  * (tests, other screens). A short sheet does not leave a gap at the bottom: the part marked
  * [SheetStretch] (tiles or a chart) takes the rest. When the other content is taller (large
  * font, landscape), the stretch part shrinks towards the remaining space, but not below the
- * smaller of its minimum intrinsic height and 112 dp.
+ * smaller of its minimum intrinsic height and 96 dp.
  */
 internal const val SHEET_FRACTION = 0.55f
 
@@ -112,7 +112,7 @@ internal fun sheetBodyMinHeight(): Dp {
  * A column at least [minHeight] tall: the child with `Modifier.layoutId(SheetStretch)` gets
  * the height the others leave, growing into spare room. If its content would make the column
  * taller, it shrinks with the sheet, down to the smaller of its minimum intrinsic height and
- * 112 dp. Works inside a vertical scroll.
+ * 96 dp. Works inside a vertical scroll.
  */
 @Composable
 internal fun StretchColumn(
@@ -132,7 +132,7 @@ internal fun StretchColumn(
         if (stretch >= 0) {
             val m = measurables[stretch]
             val others = placeables.sumOf { it?.height ?: 0 } + gaps
-            val floor = minOf(m.minIntrinsicHeight(width), 112.dp.roundToPx())
+            val floor = minOf(m.minIntrinsicHeight(width), 96.dp.roundToPx())
             val height = maxOf(minHeight.roundToPx() - others, floor)
             placeables[stretch] = m.measure(Constraints.fixed(width, height))
         }
@@ -222,23 +222,33 @@ internal fun StatTile(
             )
         }
         Spacer(Modifier.weight(1f))
+        // With a sub line the glyph sits beside it, so the value gets the whole width.
         if (sub != null) {
-            Text(
-                sub,
+            Row(
                 Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-            )
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                leading?.let {
+                    it()
+                    Box(Modifier.size(4.dp))
+                }
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                )
+            }
         }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            leading?.let {
+            leading?.takeIf { sub == null }?.let {
                 it()
                 Box(Modifier.size(6.dp))
             }
@@ -249,7 +259,7 @@ internal fun StatTile(
                 text = value,
                 style = valueStyle,
                 color = tint ?: scheme.onSurface,
-                maxSize = if (compact) 20.sp else 24.sp,
+                maxSize = if (compact) 22.sp else 28.sp,
                 minSize = if (compact) 11.sp else 14.sp,
             )
         }
@@ -275,14 +285,24 @@ internal fun AutoSizeValue(
     DisposableEffect(rowSizes, rowKey) {
         onDispose { rowSizes?.remove(rowKey) }
     }
-    val intrinsic = remember(text, style, minSize, measurer) {
-        measurer.measure(
+    // Width at the smallest size (the value may shrink to fit), height at the largest:
+    // rows sized by intrinsics must leave room for the value to grow, not pin it at minSize.
+    val intrinsic = remember(text, style, minSize, maxSize, measurer) {
+        val narrow = measurer.measure(
             text = text,
             style = style.atSize(minSize),
             maxLines = 1,
             softWrap = false,
             constraints = Constraints(),
         ).size
+        val tall = measurer.measure(
+            text = text,
+            style = style.atSize(maxSize),
+            maxLines = 1,
+            softWrap = false,
+            constraints = Constraints(),
+        ).size
+        androidx.compose.ui.unit.IntSize(narrow.width, tall.height)
     }
     // BoxWithConstraints has no intrinsic measurement; shield it from IntrinsicSize rows.
     val policy = remember(intrinsic) {

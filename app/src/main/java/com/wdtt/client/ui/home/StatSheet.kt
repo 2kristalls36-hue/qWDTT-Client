@@ -209,7 +209,7 @@ internal fun StatSheet(
                 val pattern = if (start.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
                 TileRow(Modifier.weight(1f)) {
                     StatTile("Начало сеанса", start.format(DateTimeFormatter.ofPattern(pattern, Locale("ru"))), cell())
-                    StatTile("Сеть", if (mobile) "Мобильная сеть" else "Wi‑Fi", cell())
+                    StatTile("Сеть", if (mobile) "Мобильная" else "Wi‑Fi", cell())
                 }
                 StatTile("Перерывы в подключении", if (data.breaks == 0) "Нет"
                     else "${data.breaks} · всего ${data.breakMs / 1000} с", Modifier.weight(1f).fillMaxWidth())
@@ -278,11 +278,11 @@ internal fun StatSheet(
 ) {
     StatTile(
         if (down) "Получено" else "Отправлено",
-        formatMb(amount),
+        speed?.let(::rate) ?: "—",
         modifier,
-        sub = speed?.let(::rate) ?: "—",
+        sub = formatMb(amount),
     ) {
-        Canvas(Modifier.size(15.dp)) {
+        Canvas(Modifier.size(13.dp)) {
             drawTrafficGlyph(TrafficStyle.Drawn, down, accent, accent, 1f, DRAWN_ARROW_WHOLE)
         }
     }

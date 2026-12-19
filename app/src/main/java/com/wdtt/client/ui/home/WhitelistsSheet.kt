@@ -18,8 +18,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,17 +31,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -47,6 +45,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import com.wdtt.client.lite.Whitelists
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
+import com.wdtt.client.ui.motion.Haptic
+import com.wdtt.client.ui.motion.LocalAppHaptics
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
@@ -264,8 +266,7 @@ private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier
 
 /**
  * The signal level of the mobile network over 5 minutes: 10 bars of 30 s aligned to absolute
- * boundaries, the lowest level of each, with the lowest power in dBm written along the bar;
- * the power now at the top right.
+ * boundaries, the lowest power in dBm of each when reported, and the power now at the top right.
  */
 @Composable
 private fun SignalChart(modifier: Modifier) {
@@ -277,99 +278,146 @@ private fun SignalChart(modifier: Modifier) {
     val last = points.lastOrNull()
     val current = last?.level
     val currentText = last?.let { p -> p.dbm?.let(SignalHistory::dbmText) ?: SignalHistory.word(p.level) }
-    val scheme = MaterialTheme.colorScheme
-    val measurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-    // The number alone in the bars: the unit is in the reading at the top right.
-    val labels = remember(measurer, labelStyle, slots) {
-        slots.dbm.map { dbm ->
-            dbm?.let {
-                measurer.measure(
-                    text = it.toString().replace('-', '\u2212'),
-                    style = labelStyle,
-                    softWrap = false,
-                    maxLines = 1,
+    val maxPower = slots.dbm.filterNotNull().maxOrNull()
+    val hasPower = maxPower != null
+    val low = -130
+    val top = if (maxPower != null) {
+        minOf(-50, maxOf(-90, ceil(maxPower / 10.0).toInt() * 10 + 10))
+    } else 0
+    val yTicks: List<YTick> = if (hasPower) buildList {
+        var value = (floor(low / 20.0).toInt() + 1) * 20
+        while (value < top) {
+            add(
+                YTick(
+                    fraction = (value - low).toFloat() / (top - low).toFloat(),
+                    label = value.toString().replace('-', '\u2212'),
                 )
-            }
+            )
+            value += 20
+        }
+    } else emptyList()
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalAppHaptics.current
+    var selectedStart by remember { mutableStateOf<Long?>(null) }
+    val firstSlot = end / SIGNAL_SLOT_MS - SIGNAL_SLOTS + 1
+    val selectedIndex = selectedStart?.let { start ->
+        val index = start / SIGNAL_SLOT_MS - firstSlot
+        if (index in 0L until SIGNAL_SLOTS.toLong()) {
+            index.toInt().takeIf { buckets[it] >= 0 }
+        } else null
+    }
+    val selectedAgo = selectedStart?.takeIf { selectedIndex != null }?.let { start ->
+        ago(end - (start + SIGNAL_SLOT_MS / 2L))
+    }
+    val selectionLost = selectedStart != null && selectedIndex == null
+    LaunchedEffect(selectionLost) {
+        if (selectionLost) selectedStart = null
+    }
+    fun slotFraction(index: Int): Float {
+        val dbm = slots.dbm[index]
+        return if (hasPower && dbm != null) {
+            ((dbm - low) / (top - low).toFloat()).coerceIn(0f, 1f)
+        } else {
+            ((buckets[index] + 3) / 7f).coerceIn(0f, 1f)
         }
     }
+    fun slotColor(index: Int): Color {
+        val dbm = slots.dbm[index]
+        return if (dbm != null) signalPowerColor(dbm) else signalColor(buckets[index])
+    }
+    val baseSummary = currentText?.let { "Сейчас: " + it.lowercase() } ?: "Ожидание данных."
+    val summary = if (selectedIndex != null && selectedAgo != null) {
+        val dbm = slots.dbm[selectedIndex]
+        val value = dbm?.let(SignalHistory::dbmText) ?: SignalHistory.word(buckets[selectedIndex]).lowercase()
+        "$baseSummary, выбрано: $selectedAgo, $value"
+    } else baseSummary
+    val headerText = if (selectedIndex != null && selectedAgo != null) selectedAgo else currentText
+    val headerColor = if (selectedIndex != null) scheme.onSurfaceVariant
+        else last?.dbm?.let(::signalPowerColor) ?: current?.let(::signalColor) ?: scheme.onSurfaceVariant
     val headerHeight = with(LocalDensity.current) {
         MaterialTheme.typography.titleSmall.lineHeight.toDp()
     }
     Box(modifier) {
-    StatChart(
-        caption = "Уровень сигнала за 5 минут",
-        summary = currentText?.let { "Сейчас: " + it.lowercase() } ?: "Ожидание данных.",
-        scale = "",
-        modifier = Modifier.fillMaxSize(),
-    ) { plot ->
-        val step = plot.width / SIGNAL_SLOTS
-        val bar = step * 0.78f
-        val radius = CornerRadius(6.dp.toPx())
-        for (i in buckets.indices) {
-            val level = buckets[i]
-            if (level < 0) continue
-            // Level 0 is still a short bar: «no signal» was read, unlike a gap.
-            val height = plot.height * (level + 3) / 7f
-            val left = plot.left + step * i + (step - bar) / 2f
-            drawRoundRect(
-                color = signalColor(level),
-                topLeft = Offset(left, plot.bottom - height),
-                size = Size(bar, height),
-                cornerRadius = radius,
-            )
+        // The left edge of the selected bar, as the plot below places it.
+        val selectX: ((androidx.compose.ui.geometry.Rect) -> Float)? = selectedIndex?.let { index ->
+            { plot ->
+                val step = plot.width / SIGNAL_SLOTS
+                plot.left + step * index + (step - step * 0.78f) / 2f
+            }
         }
-        val bottomPadding = 4.dp.toPx()
-        val aboveGap = 2.dp.toPx()
-        for (i in buckets.indices) {
-            val level = buckets[i]
-            if (level < 0) continue
-            val layout = labels[i] ?: continue
-            val wordLength = layout.size.width.toFloat()
-            val wordThickness = layout.size.height.toFloat()
-            val height = plot.height * (level + 3) / 7f
-            val left = plot.left + step * i + (step - bar) / 2f
-            val barTop = plot.bottom - height
-            val inside = wordLength + bottomPadding <= height
-            if (!inside && wordLength + aboveGap > barTop - plot.top) continue
-            val centerX = left + bar / 2f
-            val pivotX = centerX - wordThickness / 2f
-            val pivotY = if (inside) plot.bottom - bottomPadding else barTop - aboveGap
-            // White in the bar on every colour (owner's choice); above a short bar, the text colour.
-            val color = if (inside) Color.White else scheme.onSurface
-            rotate(-90f, Offset(pivotX, pivotY)) {
-                drawText(
-                    textLayoutResult = layout,
+        val markers = selectedIndex?.let { index ->
+            val dbm = slots.dbm[index]
+            listOf(
+                ChartMarker(
+                    fraction = slotFraction(index),
+                    text = dbm?.let { it.toString().replace('-', '\u2212') } ?: SignalHistory.word(buckets[index]),
+                    color = slotColor(index),
+                    textColor = Color.White,
+                )
+            )
+        } ?: emptyList()
+        StatChart(
+            caption = "Уровень сигнала за 5 минут",
+            summary = summary,
+            scale = "",
+            yTicks = yTicks,
+            onPlotTap = { x, plot ->
+                val index = ((x - plot.left) / (plot.width / SIGNAL_SLOTS))
+                    .toInt().coerceIn(0, SIGNAL_SLOTS - 1)
+                if (buckets[index] < 0) {
+                    selectedStart = null
+                } else {
+                    val start = (firstSlot + index) * SIGNAL_SLOT_MS
+                    if (selectedStart == start) {
+                        selectedStart = null
+                    } else {
+                        selectedStart = start
+                        haptics.perform(Haptic.Tick)
+                    }
+                }
+            },
+            markers = markers,
+            selectX = selectX,
+            modifier = Modifier.fillMaxSize(),
+        ) { plot ->
+            val stepPx = plot.width / SIGNAL_SLOTS
+            val barPx = stepPx * 0.78f
+            val radius = CornerRadius(6.dp.toPx())
+            for (i in buckets.indices) {
+                if (buckets[i] < 0) continue
+                val height = plot.height * slotFraction(i)
+                val left = plot.left + stepPx * i + (stepPx - barPx) / 2f
+                val base = slotColor(i)
+                val color = if (selectedIndex != null && selectedIndex != i) base.copy(alpha = .3f) else base
+                drawRoundRect(
                     color = color,
-                    topLeft = Offset(pivotX, pivotY),
+                    topLeft = Offset(left, plot.bottom - height),
+                    size = Size(barPx, height),
+                    cornerRadius = radius,
                 )
             }
         }
-    }
-    if (current != null) {
-        Row(
-            Modifier.align(Alignment.TopEnd)
-                .padding(top = 12.dp, end = 12.dp)
-                .height(headerHeight)
-                .clearAndSetSemantics {},
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                currentText ?: "",
-                style = MaterialTheme.typography.labelSmall,
-                color = signalColor(current),
-                maxLines = 1,
-                softWrap = false,
-            )
+        if (current != null) {
+            Row(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .height(headerHeight)
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    headerText ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = headerColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
-    }
-    // No reading yet: say so instead of an empty plot (the summary already tells TalkBack).
-    if (current == null) Text("Ожидание данных.", Modifier.align(Alignment.Center).clearAndSetSemantics {}
-        .background(scheme.surfaceVariant).padding(horizontal = 8.dp),
-        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        // No reading yet: say so instead of an empty plot (the summary already tells TalkBack).
+        if (current == null) Text("Ожидание данных.", Modifier.align(Alignment.Center).clearAndSetSemantics {}
+            .background(scheme.surfaceVariant).padding(horizontal = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -402,6 +450,23 @@ private val SignalBarColors = listOf(
     Color(0xFF7CB342),
     Color(0xFF2E7D32),
 )
+
+private val SignalPowerDbm = intArrayOf(-125, -110, -100, -90, -75)
+
+internal fun signalPowerColor(dbm: Int): Color {
+    if (dbm <= SignalPowerDbm.first()) return SignalBarColors.first()
+    for (i in 0 until SignalPowerDbm.lastIndex) {
+        val low = SignalPowerDbm[i]
+        val high = SignalPowerDbm[i + 1]
+        if (dbm <= high) {
+            if (dbm == low) return SignalBarColors[i]
+            if (dbm == high) return SignalBarColors[i + 1]
+            val fraction = (dbm - low).toFloat() / (high - low).toFloat()
+            return lerp(SignalBarColors[i], SignalBarColors[i + 1], fraction)
+        }
+    }
+    return SignalBarColors.last()
+}
 
 internal fun signalColor(level: Int): Color =
     SignalBarColors[level.coerceIn(0, SignalHistory.MAX_LEVEL)]

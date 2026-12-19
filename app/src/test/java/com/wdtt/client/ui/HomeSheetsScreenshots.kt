@@ -6,10 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.Sample
@@ -50,7 +55,7 @@ class HomeSheetsScreenshots {
     @Test fun ping() = stat(StatKind.Ping)
 
     private fun stat(kind: StatKind) = shot("stat_$kind") {
-        StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green,
+        StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green, device = 48_300.0,
             wall = { now }, elapsed = { 300_000L }) {}
     }
 
@@ -83,6 +88,27 @@ class HomeSheetsScreenshots {
         compose.onNodeWithText("Уровень сигнала за 5 минут").assertExists()
     }
 
+    @Test fun clearSelected() {
+        operator("МегаФон")
+        SignalHistory.clear()
+        val end = SystemClock.elapsedRealtime()
+        val levels = listOf(4, 4, 3, 3, 4, 3, 2, 2, 3, 4, 4, 4, 3, 1, 0, 1, 2, 3, 3, 4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 4)
+        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l, -125 + l * 10 + i % 3) }
+        Whitelists.pretend(ShadowNetwork.newInstance(109), detected = false, at = System.currentTimeMillis())
+        shot("whitelists_clear_selected", after = {
+            compose.onNode(hasContentDescription("Сейчас:", substring = true), useUnmergedTree = true)
+                .performTouchInput {
+                    val left = 38.dp.toPx()
+                    val plotWidth = width - left - 6.dp.toPx()
+                    click(Offset(left + plotWidth * 4.5f / 10f, height * 0.5f))
+                }
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(200)
+        }) {
+            WhitelistsSheet(Whitelists.Notice(Whitelists.Badge.Clear, System.currentTimeMillis(), false), green) {}
+        }
+    }
+
     @Test fun unavailable() = shot("whitelists_unavailable") {
         WhitelistsSheet(Whitelists.Notice(Whitelists.Badge.Unavailable, 0L, false), MaterialTheme.colorScheme.outline) {}
     }
@@ -111,7 +137,7 @@ class HomeSheetsScreenshots {
     }
 
     @Test fun disconnected() = shot("stat_disconnected") {
-        StatSheet(StatKind.Traffic, false, data, 0L, true, 12_700.0, green, wall = { now }, elapsed = { 300_000L }) {}
+        StatSheet(StatKind.Traffic, false, data, 0L, true, 12_700.0, green, device = 48_300.0, wall = { now }, elapsed = { 300_000L }) {}
     }
 
 
@@ -124,13 +150,30 @@ class HomeSheetsScreenshots {
 
     @Test fun pingHour() = longShot(StatKind.Ping, "stat_Ping_hour")
     @Test fun trafficHour() = longShot(StatKind.Traffic, "stat_Traffic_hour")
+    @Test fun pingSelected() = statSelected(StatKind.Ping, "stat_Ping_selected") { click() }
+    @Test fun trafficSelected() = statSelected(StatKind.Traffic, "stat_Traffic_selected") {
+        click(Offset(width * 0.6f, height * 0.5f))
+    }
+
+    private fun statSelected(kind: StatKind, name: String, tap: TouchInjectionScope.() -> Unit) {
+        val description = if (kind == StatKind.Ping) "от " else "Получено до "
+        shot(name, after = {
+            compose.onNode(hasContentDescription(description, substring = true), useUnmergedTree = true)
+                .performTouchInput(tap)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(200)
+        }) {
+            StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green, device = 48_300.0,
+                wall = { now }, elapsed = { 300_000L }) {}
+        }
+    }
 
     private fun longShot(kind: StatKind, name: String) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme("dark") {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    StatSheet(kind, true, long, now - 7_200_000, true, 12_700.0, green,
+                    StatSheet(kind, true, long, now - 7_200_000, true, 12_700.0, green, device = 48_300.0,
                         wall = { now }, elapsed = { 10_200_000L }) {}
                 }
             }
@@ -154,7 +197,7 @@ class HomeSheetsScreenshots {
         com.wdtt.client.ui.home.SheetAnchor.bottomPx = 784f
         try {
             shot("anchored_$kind") {
-                StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green,
+                StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green, device = 48_300.0,
                     wall = { now }, elapsed = { 300_000L }) {}
             }
         } finally {
@@ -162,7 +205,11 @@ class HomeSheetsScreenshots {
         }
     }
 
-    private fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun shot(
+        name: String,
+        after: () -> Unit = {},
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme("dark") {
@@ -170,6 +217,7 @@ class HomeSheetsScreenshots {
             }
         }
         compose.mainClock.advanceTimeBy(2000)
+        after()
         captureScreenRoboImage("build/outputs/roborazzi/homesheets/$name.png")
     }
 }

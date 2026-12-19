@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +66,12 @@ class ProfilesStore(context: Context) {
         private fun passKey(id: String) = stringPreferencesKey("profile_pass_enc_$id")
         private fun useGlobalHashesKey(id: String) = booleanPreferencesKey("profile_use_global_hashes_$id")
         private fun trafficKey(id: String) = androidx.datastore.preferences.core.doublePreferencesKey("profile_traffic_$id")
+        /** Traffic of all profiles on this device; deleting or moving a profile keeps it (1.5.1). */
+        private val deviceTrafficKey = androidx.datastore.preferences.core.doublePreferencesKey("device_traffic_total")
+
+        /** Until the first count after 1.5.1 the device total is the sum of the profiles kept. */
+        internal fun deviceTraffic(stored: Double?, profiles: Collection<Double>): Double =
+            stored ?: profiles.sum()
         private fun groupIdKey(id: String) = stringPreferencesKey("profile_group_id_$id")
         private fun diagKeyKey(id: String) = stringPreferencesKey("profile_diag_key_enc_$id")
 
@@ -111,6 +118,15 @@ class ProfilesStore(context: Context) {
             }
             list
         }
+
+    /** Traffic counted on this device for all profiles, including deleted and moved ones. */
+    val deviceTrafficMb: Flow<Double> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> deviceTraffic(prefs[deviceTrafficKey], profileTraffic(prefs)) }
+
+    private fun profileTraffic(prefs: Preferences): List<Double> =
+        (prefs[idsKey()] ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            .map { prefs[trafficKey(it)] ?: 0.0 }
 
     val groups: Flow<List<ProfileGroup>> = dataStore.data
         .catch { emit(emptyPreferences()) }
@@ -458,6 +474,8 @@ class ProfilesStore(context: Context) {
     suspend fun incrementProfileTraffic(id: String, additionalTrafficMb: Double) = withContext(Dispatchers.IO) {
         if (id.isBlank() || additionalTrafficMb <= 0.0) return@withContext
         dataStore.edit { prefs ->
+            // The device total first: until 1.5.1 it was not kept and starts from the profiles.
+            prefs[deviceTrafficKey] = deviceTraffic(prefs[deviceTrafficKey], profileTraffic(prefs)) + additionalTrafficMb
             val key = trafficKey(id)
             val current = prefs[key] ?: 0.0
             prefs[key] = current + additionalTrafficMb

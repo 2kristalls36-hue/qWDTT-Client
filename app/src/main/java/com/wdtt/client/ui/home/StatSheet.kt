@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -19,13 +20,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -38,6 +42,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.Sample
 import com.wdtt.client.Snapshot
@@ -51,6 +56,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 
@@ -119,13 +129,93 @@ internal fun rate(v: Double): String {
         else -> "${mbit.roundToLong()} Мбит/с"
     }
 }
+
+internal data class YTick(val fraction: Float, val label: String)
+
+internal data class ChartMarker(
+    val fraction: Float,
+    val text: String,
+    val color: Color,
+    val textColor: Color,
+)
+
+internal fun ago(ms: Long): String {
+    val value = ms.coerceAtLeast(0L)
+    return when {
+        value < 60_000L -> "\u2212${value / 1000L} с"
+        value < 3_600_000L -> "\u2212${value / 60_000L} мин"
+        else -> {
+            val hours = value / 3_600_000L
+            val minutes = (value % 3_600_000L) / 60_000L
+            if (minutes > 0L) "\u2212$hours ч $minutes мин" else "\u2212$hours ч"
+        }
+    }
+}
+
+internal fun niceTicks(max: Double, maxCount: Int = 3): List<Double> {
+    if (max <= 0.0 || maxCount < 0) return emptyList()
+    val base = floor(log10(max)).toInt()
+    val candidates = buildList {
+        for (exp in (base - 3)..(base + 1)) {
+            val scale = 10.0.pow(exp)
+            add(1.0 * scale)
+            add(2.0 * scale)
+            add(2.5 * scale)
+            add(5.0 * scale)
+        }
+    }.sorted()
+    for (step in candidates) {
+        val ticks = ticksForStep(step, max, maxCount)
+        if (ticks != null) return ticks
+    }
+    return emptyList()
+}
+
+private fun ticksForStep(step: Double, max: Double, maxCount: Int): List<Double>? {
+    val limit = max - max * 1e-12
+    val ticks = ArrayList<Double>()
+    var index = 1
+    while (true) {
+        val value = snapTick(step * index)
+        if (value >= limit) break
+        if (ticks.size >= maxCount) return null
+        ticks += value
+        index++
+    }
+    return ticks
+}
+
+private fun snapTick(value: Double): Double {
+    if (value == 0.0) return 0.0
+    val digits = 12 - (floor(log10(abs(value))).toInt() + 1)
+    val factor = 10.0.pow(digits)
+    return round(value * factor) / factor
+}
+
+private fun formatTickNumber(value: Double): String {
+    val rounded = round(value * 10.0) / 10.0
+    return if (abs(rounded - rounded.roundToLong()) < 1e-9) {
+        rounded.roundToLong().toString()
+    } else {
+        "%.1f".format(Locale.ROOT, rounded).replace('.', ',')
+    }
+}
+
+internal fun pillText(bg: Color): Color {
+    val contrast = (1.0 + 0.05) / (bg.luminance().toDouble() + 0.05)
+    return if (contrast >= 3.0) Color.White else Color(0xFF111111)
+}
+
 private fun ms(v: Long?) = if (v == null || v <= 0) "—" else "$v мс"
 
 @Composable
 internal fun StatSheet(
     kind: StatKind, connected: Boolean, data: Snapshot, since: Long, mobile: Boolean,
     lifetime: Double?, accent: Color, wall: () -> Long = System::currentTimeMillis,
-    elapsed: () -> Long = SystemClock::elapsedRealtime, onDismiss: () -> Unit,
+    elapsed: () -> Long = SystemClock::elapsedRealtime,
+    /** All profiles on this device, deleted and moved ones included. */
+    device: Double? = null,
+    onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     var now by remember { mutableLongStateOf(wall()) }
@@ -262,7 +352,11 @@ internal fun StatSheet(
                     onShorter = onShorter,
                     modifier = Modifier.layoutId(SheetStretch).then(chartSwipe),
                 )
-                StatTile("За всё время на этом устройстве", lifetime?.let(::formatMb) ?: "—", Modifier.fillMaxWidth())
+                // All-time counts kept on this device: the server does not report traffic.
+                TileRow {
+                    StatTile("Текущий профиль", lifetime?.let(::formatMb) ?: "—", cell())
+                    StatTile("Всего на устройстве", device?.let(::formatMb) ?: "—", cell())
+                }
             }
         }
       }
@@ -341,6 +435,18 @@ internal fun pingBuckets(
 
 private data class ChartDots(val count: Int, val current: Int, val accent: Color)
 
+private val ChartSideInset = 6.dp
+private val ChartScaleStrip = 32.dp
+private val ChartScaleLabelGap = 4.dp
+internal val ChartCardPaddingHorizontal = 12.dp
+
+internal fun chartPlotLeftPx(hasScale: Boolean, density: Density): Float = with(density) {
+    (ChartSideInset + if (hasScale) ChartScaleStrip else 0.dp).toPx()
+}
+
+internal fun chartPlotRightPx(widthPx: Float, density: Density): Float =
+    widthPx - with(density) { ChartSideInset.toPx() }
+
 private fun chartActions(
     onLonger: (() -> Unit)?, onShorter: (() -> Unit)?,
 ): List<CustomAccessibilityAction> = buildList {
@@ -357,7 +463,7 @@ private fun ChartCard(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
-        .padding(horizontal = 12.dp, vertical = 4.dp)) {
+        .padding(horizontal = ChartCardPaddingHorizontal, vertical = 4.dp)) {
         content()
         if (!hasLegend) Box(Modifier.height(4.dp))
         if (dots != null && dots.count > 1) {
@@ -385,46 +491,109 @@ private fun ChartBody(
     caption: String, summary: String, scale: String, axis: String,
     actions: List<CustomAccessibilityAction>,
     legend: List<Pair<String, Color>> = emptyList(),
+    yTicks: List<YTick> = emptyList(),
+    onPlotTap: ((x: Float, plot: Rect) -> Unit)? = null,
+    markers: List<ChartMarker> = emptyList(),
+    selectX: ((Rect) -> Float)? = null,
+    verticalAt: ((Rect) -> Float)? = null,
+    selectedAgo: String? = null,
     modifier: Modifier = Modifier,
     drawPlot: DrawScope.(Rect) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.labelSmall
+    val pillStyle = remember(labelStyle) { labelStyle.copy(fontWeight = FontWeight.Bold) }
     val measurer = rememberTextMeasurer()
     val leftLayout = remember(measurer, labelStyle, axis) { measurer.measure(axis, labelStyle) }
     val rightLayout = remember(measurer, labelStyle) { measurer.measure("сейчас", labelStyle) }
     val legendLayouts = remember(measurer, labelStyle, legend) {
         legend.map { (label, _) -> measurer.measure(label, labelStyle, softWrap = false, maxLines = 1) }
     }
+    val tickLayouts = remember(measurer, labelStyle, yTicks) {
+        yTicks.map { measurer.measure(it.label, labelStyle, softWrap = false, maxLines = 1) }
+    }
+    val markerLayouts = remember(measurer, pillStyle, markers) {
+        markers.map { measurer.measure(it.text, pillStyle, softWrap = false, maxLines = 1) }
+    }
     val gap = 6.dp
     val density = LocalDensity.current
     val bottomInset = with(density) { maxOf(leftLayout.size.height, rightLayout.size.height).toDp() } + gap
+    val hasScale = yTicks.isNotEmpty()
+    val currentOnPlotTap by rememberUpdatedState(onPlotTap)
+    val plotTap = if (onPlotTap == null) Modifier else Modifier.pointerInput(hasScale, bottomInset, gap) {
+        detectTapGestures { offset ->
+            val plot = Rect(
+                left = chartPlotLeftPx(hasScale, this),
+                top = gap.toPx(),
+                right = chartPlotRightPx(size.width.toFloat(), this),
+                bottom = size.height - bottomInset.toPx(),
+            )
+            if (plot.contains(offset)) currentOnPlotTap?.invoke(offset.x, plot)
+        }
+    }
     Column(modifier.semantics(mergeDescendants = true) {
         if (actions.isNotEmpty()) customActions = actions
     }) {
         // The scale stands on the caption line; it is not read by TalkBack (the summary is).
         Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(caption, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(scale, Modifier.clearAndSetSemantics {}, style = labelStyle, color = colors.onSurfaceVariant)
+            Text(selectedAgo ?: scale, Modifier.clearAndSetSemantics {}, style = labelStyle, color = colors.onSurfaceVariant)
         }
         Canvas(
             Modifier.fillMaxWidth()
                 .weight(1f)
                 .heightIn(min = 48.dp + gap + bottomInset)
+                .then(plotTap)
                 .semantics { contentDescription = summary }
         ) {
-            val left = 6.dp.toPx()
-            val right = size.width - 6.dp.toPx()
+            val stripLeft = ChartSideInset.toPx()
+            val left = chartPlotLeftPx(hasScale, this)
+            val right = chartPlotRightPx(size.width, this)
             val top = gap.toPx()
             val bottom = size.height - bottomInset.toPx()
             val plot = Rect(left, top, right, bottom)
             val grid = colors.onSurface.copy(alpha = .12f)
             val gridStroke = 1.dp.toPx()
-            drawLine(grid, Offset(left, (top + bottom) / 2f), Offset(right, (top + bottom) / 2f), gridStroke)
+            if (hasScale) {
+                for (tick in yTicks) {
+                    val y = plot.bottom - plot.height * tick.fraction.coerceIn(0f, 1f)
+                    drawLine(grid, Offset(plot.left, y), Offset(plot.right, y), gridStroke)
+                }
+            } else {
+                drawLine(grid, Offset(left, (top + bottom) / 2f), Offset(right, (top + bottom) / 2f), gridStroke)
+            }
             drawLine(grid, Offset(left, bottom), Offset(right, bottom), gridStroke)
             drawPlot(plot)
+
+            if (verticalAt != null || markers.isNotEmpty()) {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                val selectionLine = colors.onSurface.copy(alpha = .6f)
+                if (verticalAt != null) {
+                    val x = verticalAt(plot).coerceIn(plot.left, plot.right)
+                    drawLine(
+                        color = selectionLine,
+                        start = Offset(x, plot.top),
+                        end = Offset(x, plot.bottom),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dash,
+                    )
+                } else {
+                    val endX = (selectX?.invoke(plot) ?: plot.right).coerceIn(plot.left, plot.right)
+                    for (marker in markers) {
+                        val y = plot.bottom - plot.height * marker.fraction.coerceIn(0f, 1f)
+                        drawLine(
+                            color = selectionLine,
+                            start = Offset(plot.left, y),
+                            end = Offset(endX, y),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                }
+            }
+
             val timeY = bottom + gap.toPx()
-            drawText(leftLayout, color = colors.onSurfaceVariant, topLeft = Offset(left, timeY))
+            drawText(leftLayout, color = colors.onSurfaceVariant, topLeft = Offset(stripLeft, timeY))
             drawText(
                 rightLayout,
                 color = colors.onSurfaceVariant,
@@ -434,7 +603,7 @@ private fun ChartBody(
                 val spacing = 8.dp.toPx()
                 val dotRadius = 4.dp.toPx()
                 val dotSize = dotRadius * 2f
-                val startX = left + leftLayout.size.width
+                val startX = stripLeft + leftLayout.size.width
                 val endX = right - rightLayout.size.width
                 val available = (endX - startX).coerceAtLeast(0f)
                 var fullWidth = 0f
@@ -464,6 +633,64 @@ private fun ChartBody(
                     }
                 }
             }
+
+            val pillPadH = 6.dp.toPx()
+            val pillPadV = 2.dp.toPx()
+            val pills = if (markers.isEmpty()) emptyList() else {
+                val pillLeft = if (hasScale) stripLeft else plot.left
+                val placed = markers.mapIndexed { i, marker ->
+                    val layout = markerLayouts[i]
+                    val pillWidth = layout.size.width + pillPadH * 2f
+                    val pillHeight = layout.size.height + pillPadV * 2f
+                    val centerY = plot.bottom - plot.height * marker.fraction.coerceIn(0f, 1f)
+                    val nominalTop = (centerY - pillHeight / 2f)
+                        .coerceIn(plot.top, (plot.bottom - pillHeight).coerceAtLeast(plot.top))
+                    Rect(pillLeft, nominalTop, pillLeft + pillWidth, nominalTop + pillHeight)
+                }.toMutableList()
+                val gapPx = 2.dp.toPx()
+                var previousBottom: Float? = null
+                for (index in placed.indices.sortedBy { placed[it].top }) {
+                    val rect = placed[index]
+                    val top = previousBottom?.let { maxOf(rect.top, it + gapPx) } ?: rect.top
+                    val shifted = Rect(rect.left, top, rect.right, top + rect.height)
+                    placed[index] = shifted
+                    previousBottom = shifted.bottom
+                }
+                placed
+            }
+
+            if (hasScale) {
+                val labelGap = ChartScaleLabelGap.toPx()
+                yTicks.forEachIndexed { i, tick ->
+                    val layout = tickLayouts[i]
+                    val y = plot.bottom - plot.height * tick.fraction.coerceIn(0f, 1f)
+                    val tickTop = y - layout.size.height / 2f
+                    val tickBottom = tickTop + layout.size.height
+                    val covered = pills.any { pill -> tickTop < pill.bottom && tickBottom > pill.top }
+                    if (!covered) {
+                        drawText(
+                            layout,
+                            color = colors.onSurfaceVariant,
+                            topLeft = Offset(plot.left - labelGap - layout.size.width, tickTop),
+                        )
+                    }
+                }
+            }
+
+            pills.forEachIndexed { i, rect ->
+                val marker = markers[i]
+                drawRoundRect(
+                    color = marker.color,
+                    topLeft = Offset(rect.left, rect.top),
+                    size = Size(rect.width, rect.height),
+                    cornerRadius = CornerRadius(6.dp.toPx()),
+                )
+                drawText(
+                    markerLayouts[i],
+                    color = marker.textColor,
+                    topLeft = Offset(rect.left + pillPadH, rect.top + pillPadV),
+                )
+            }
         }
     }
 }
@@ -485,6 +712,10 @@ private fun speedSeries(
     modifier: Modifier = Modifier,
 ) {
     val reduced = reducedMotion()
+    val haptics = LocalAppHaptics.current
+    var selectedTime by remember(range) { mutableStateOf<Long?>(null) }
+    val density = LocalDensity.current
+    val deselectRadius = with(density) { 24.dp.toPx() }
     val legend = remember(accent, secondary) {
         listOf("Получено" to accent, "Отправлено" to secondary)
     }
@@ -505,30 +736,101 @@ private fun speedSeries(
             val upMax = up.maxOfOrNull { it.value }
             val peak = if (downMax != null && upMax != null) maxOf(downMax, upMax) else downMax ?: upMax
             val max = (peak ?: 0.0).coerceAtLeast(.001)
-            val summary = "Получено " + (downMax?.let { "до ${rate(it)}" } ?: "—") +
+            val baseSummary = "Получено " + (downMax?.let { "до ${rate(it)}" } ?: "—") +
                 ", Отправлено " + (upMax?.let { "до ${rate(it)}" } ?: "—")
             val scale = if (peak == null) "до —" else "до ${rate(max)}"
+            val selectedDown = selectedTime?.let { time -> down.firstOrNull { it.time == time } }
+            val selectedUp = selectedDown?.let { point -> up.minByOrNull { abs(it.time - point.time) } }
+            val selectedAgo = selectedDown?.let { ago(end - it.time) }
+            val selectionLost = selectedTime != null && selectedDown == null
+            LaunchedEffect(selectionLost) {
+                if (selectionLost) selectedTime = null
+            }
+            val summary = if (selectedDown != null && selectedAgo != null) {
+                "$baseSummary, выбрано: $selectedAgo, получено ${rate(selectedDown.value)}, отправлено " +
+                    (selectedUp?.let { rate(it.value) } ?: "—")
+            } else baseSummary
+            val maxMbit = max * 8.388608
+            val yTicks = if (peak == null) emptyList() else niceTicks(maxMbit).map { value ->
+                YTick((value / maxMbit).toFloat(), formatTickNumber(value))
+            }
             val glass = LocalGlassBackdrop.current != null
             val surface = MaterialTheme.colorScheme.surfaceVariant
-            ChartBody(
-                caption = "Скорость за ${r.caption}",
-                summary = summary,
-                scale = scale,
-                axis = r.axis,
-                actions = chartActions(onLonger, onShorter),
-                legend = legend,
-                modifier = Modifier.fillMaxSize(),
-            ) { plot ->
-                val downOffsets = down.map { chartOffset(it, end, r.ms, plot, max) }
-                val upOffsets = up.map { chartOffset(it, end, r.ms, plot, max) }
-                drawSpeedSeries(
-                    points = downOffsets, baseline = plot.bottom, color = accent, surface = surface,
-                    fillAlpha = .24f, glow = glass, strokeWidth = 2.5.dp.toPx(),
-                )
-                drawSpeedSeries(
-                    points = upOffsets, baseline = plot.bottom, color = secondary, surface = surface,
-                    fillAlpha = .16f, glow = false, strokeWidth = 1.8.dp.toPx(),
-                )
+            run {
+                val selectedX: ((Rect) -> Float)? = selectedDown?.let { point ->
+                    { plot: Rect -> plot.left + plot.width * chartXFraction(point.time, end, r.ms) }
+                }
+                val markers = buildList {
+                    selectedDown?.let { point ->
+                        add(
+                            ChartMarker(
+                                fraction = (point.value / max).toFloat().coerceIn(0f, 1f),
+                                text = rate(point.value),
+                                color = accent,
+                                textColor = pillText(accent),
+                            )
+                        )
+                    }
+                    selectedUp?.let { point ->
+                        add(
+                            ChartMarker(
+                                fraction = (point.value / max).toFloat().coerceIn(0f, 1f),
+                                text = rate(point.value),
+                                color = secondary,
+                                textColor = pillText(secondary),
+                            )
+                        )
+                    }
+                }
+                ChartBody(
+                    caption = "Скорость за ${r.caption}",
+                    summary = summary,
+                    scale = scale,
+                    axis = r.axis,
+                    actions = chartActions(onLonger, onShorter),
+                    legend = legend,
+                    yTicks = yTicks,
+                    onPlotTap = { x, plot ->
+                        val nearest = down.minByOrNull { point ->
+                            val pointX = plot.left + plot.width * chartXFraction(point.time, end, r.ms)
+                            abs(pointX - x)
+                        }
+                        if (nearest == null) {
+                            selectedTime = null
+                        } else {
+                            val currentX = selectedDown?.let { point ->
+                                plot.left + plot.width * chartXFraction(point.time, end, r.ms)
+                            }
+                            if (currentX != null && abs(x - currentX) <= deselectRadius) {
+                                selectedTime = null
+                            } else if (selectedTime != nearest.time) {
+                                selectedTime = nearest.time
+                                haptics.perform(Haptic.Tick)
+                            }
+                        }
+                    },
+                    markers = markers,
+                    verticalAt = selectedX,
+                    selectedAgo = selectedAgo,
+                    modifier = Modifier.fillMaxSize(),
+                ) { plot ->
+                    val downOffsets = down.map { chartOffset(it, end, r.ms, plot, max) }
+                    val upOffsets = up.map { chartOffset(it, end, r.ms, plot, max) }
+                    drawSpeedSeries(
+                        points = downOffsets, baseline = plot.bottom, color = accent, surface = surface,
+                        fillAlpha = .24f, glow = glass, strokeWidth = 2.5.dp.toPx(),
+                    )
+                    drawSpeedSeries(
+                        points = upOffsets, baseline = plot.bottom, color = secondary, surface = surface,
+                        fillAlpha = .16f, glow = false, strokeWidth = 1.8.dp.toPx(),
+                    )
+                    selectedDown?.let { point ->
+                        drawSpeedDot(chartOffset(point, end, r.ms, plot, max), accent, surface)
+                    }
+                    selectedUp?.let { point ->
+                        drawSpeedDot(chartOffset(point, end, r.ms, plot, max), secondary, surface)
+                    }
+                }
             }
         }
     }
@@ -541,6 +843,9 @@ private fun speedSeries(
     modifier: Modifier = Modifier,
 ) {
     val reduced = reducedMotion()
+    val haptics = LocalAppHaptics.current
+    var selectedStart by remember(range) { mutableStateOf<Long?>(null) }
+    val density = LocalDensity.current
     ChartCard(modifier = modifier, dots = dots) {
         Crossfade(
             targetState = range,
@@ -548,22 +853,83 @@ private fun speedSeries(
             animationSpec = if (reduced) snap() else tween(200),
             label = "pingRange",
         ) { r ->
+            val stepMs = r.ms / 30L
+            val firstSlot = end / stepMs - 29L
             val recent = samples.filter { it.time in (end - r.ms)..end }
             val stats = pingRange(recent)
             val points = recent.filter { it.pingMs > 0 }.map { ChartPoint(it.time, it.pingMs.toDouble()) }
             val peak = points.maxOfOrNull { it.value }
             val max = (peak ?: 0.0).coerceAtLeast(.001)
             val scale = peak?.let { "до ${it.roundToLong()} мс" } ?: "до —"
-            val buckets = pingBuckets(points, end, count = 30, stepMs = r.ms / 30)
-            ChartBody(
-                caption = "Задержка за ${r.caption}",
-                summary = stats?.let { "от ${it.min} до ${it.max} мс" } ?: "Ожидание данных.",
-                scale = scale,
-                axis = r.axis,
-                actions = chartActions(onLonger, onShorter),
-                modifier = Modifier.fillMaxSize(),
-            ) { plot ->
-                drawPingBars(buckets, plot, max, accent)
+            val buckets = pingBuckets(points, end, count = 30, stepMs = stepMs)
+            val selectedIndex = selectedStart?.let { start ->
+                val index = start / stepMs - firstSlot
+                if (index in 0L until buckets.size.toLong()) {
+                    index.toInt().takeIf { buckets[it] > 0L }
+                } else null
+            }
+            val selectedPing = selectedIndex?.let { buckets[it] }
+            val selectedAgo = selectedIndex?.let { index ->
+                val start = (firstSlot + index) * stepMs
+                ago(end - (start + stepMs / 2L))
+            }
+            val selectionLost = selectedStart != null && selectedIndex == null
+            LaunchedEffect(selectionLost) {
+                if (selectionLost) selectedStart = null
+            }
+            val baseSummary = stats?.let { "от ${it.min} до ${it.max} мс" } ?: "Ожидание данных."
+            val summary = if (selectedPing != null && selectedAgo != null) {
+                "$baseSummary, выбрано: $selectedAgo, $selectedPing мс"
+            } else baseSummary
+            val yTicks = if (peak == null) emptyList() else niceTicks(max).map { value ->
+                YTick((value / max).toFloat(), formatTickNumber(value))
+            }
+            val selectedColor = selectedPing?.let { PingColors.of(it) ?: accent }
+            val markers = if (selectedPing != null && selectedColor != null) listOf(
+                ChartMarker(
+                    fraction = (selectedPing / max).toFloat().coerceIn(0f, 1f),
+                    text = "$selectedPing мс",
+                    color = selectedColor,
+                    textColor = pillText(selectedColor),
+                )
+            ) else emptyList()
+            run {
+                // The left edge of the selected bar, as drawPingBars places it.
+                val selectX: ((Rect) -> Float)? = selectedIndex?.let { index ->
+                    { plot: Rect ->
+                        val bucketWidth = plot.width / 30f
+                        plot.left + bucketWidth * index + (bucketWidth - bucketWidth * .65f) / 2f
+                    }
+                }
+                ChartBody(
+                    caption = "Задержка за ${r.caption}",
+                    summary = summary,
+                    scale = scale,
+                    axis = r.axis,
+                    actions = chartActions(onLonger, onShorter),
+                    yTicks = yTicks,
+                    onPlotTap = { x, plot ->
+                        val index = ((x - plot.left) / (plot.width / 30f)).toInt().coerceIn(0, 29)
+                        val ping = buckets[index]
+                        if (ping <= 0L) {
+                            selectedStart = null
+                        } else {
+                            val start = (firstSlot + index) * stepMs
+                            if (selectedStart == start) {
+                                selectedStart = null
+                            } else {
+                                selectedStart = start
+                                haptics.perform(Haptic.Tick)
+                            }
+                        }
+                    },
+                    markers = markers,
+                    selectX = selectX,
+                    selectedAgo = selectedAgo,
+                    modifier = Modifier.fillMaxSize(),
+                ) { plot ->
+                    drawPingBars(buckets, plot, max, accent, selectedIndex)
+                }
             }
         }
     }
@@ -574,6 +940,12 @@ private fun speedSeries(
     axis: String = "−5 мин",
     legend: List<Pair<String, Color>> = emptyList(),
     modifier: Modifier = Modifier,
+    yTicks: List<YTick> = emptyList(),
+    onPlotTap: ((x: Float, plot: Rect) -> Unit)? = null,
+    markers: List<ChartMarker> = emptyList(),
+    selectX: ((Rect) -> Float)? = null,
+    verticalAt: ((Rect) -> Float)? = null,
+    selectedAgo: String? = null,
     drawPlot: DrawScope.(Rect) -> Unit,
 ) {
     // The chart takes the height the sheet leaves (SheetStretch), not less than a small plot.
@@ -585,14 +957,23 @@ private fun speedSeries(
             axis = axis,
             actions = emptyList(),
             legend = legend,
+            yTicks = yTicks,
+            onPlotTap = onPlotTap,
+            markers = markers,
+            selectX = selectX,
+            verticalAt = verticalAt,
+            selectedAgo = selectedAgo,
             modifier = Modifier.weight(1f),
             drawPlot = drawPlot,
         )
     }
 }
 
+private fun chartXFraction(time: Long, end: Long, rangeMs: Long): Float =
+    (1f - (end - time) / rangeMs.toFloat()).coerceIn(0f, 1f)
+
 private fun chartOffset(point: ChartPoint, end: Long, rangeMs: Long, plot: Rect, max: Double): Offset {
-    val xFraction = (1f - (end - point.time) / rangeMs.toFloat()).coerceIn(0f, 1f)
+    val xFraction = chartXFraction(point.time, end, rangeMs)
     val yFraction = (point.value / max).toFloat().coerceIn(0f, 1f)
     return Offset(plot.left + plot.width * xFraction, plot.bottom - plot.height * yFraction)
 }
@@ -646,12 +1027,16 @@ private fun DrawScope.drawSpeedSeries(
         style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val last = points.last()
-    drawCircle(surface, 5.dp.toPx(), last)
-    drawCircle(color, 3.5.dp.toPx(), last)
+    drawSpeedDot(last, color, surface)
+}
+
+private fun DrawScope.drawSpeedDot(offset: Offset, color: Color, surface: Color) {
+    drawCircle(surface, 5.dp.toPx(), offset)
+    drawCircle(color, 3.5.dp.toPx(), offset)
 }
 
 private fun DrawScope.drawPingBars(
-    buckets: LongArray, plot: Rect, max: Double, accent: Color,
+    buckets: LongArray, plot: Rect, max: Double, accent: Color, selected: Int? = null,
 ) {
     val bucketWidth = plot.width / buckets.size
     val barWidth = bucketWidth * .65f
@@ -677,7 +1062,9 @@ private fun DrawScope.drawPingBars(
         }
         drawPath(
             path = bar,
-            color = PingColors.of(ping) ?: accent,
+            color = (PingColors.of(ping) ?: accent).let { base ->
+                if (selected != null && selected != i) base.copy(alpha = .3f) else base
+            },
         )
     }
 }

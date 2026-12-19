@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -182,6 +183,7 @@ internal fun StatTile(
     compact: Boolean = false,
     /** Lines the label takes at least: tiles of one row keep their values on one line. */
     labelLines: Int = 1,
+    sub: String? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -193,7 +195,9 @@ internal fun StatTile(
     Column(
         modifier
             .heightIn(min = 64.dp)
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) {
+                if (sub != null) contentDescription = "$label, $value, $sub"
+            }
             .clip(TileShape)
             .background(scheme.surfaceVariant)
             .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
@@ -218,6 +222,17 @@ internal fun StatTile(
             )
         }
         Spacer(Modifier.weight(1f))
+        if (sub != null) {
+            Text(
+                sub,
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,

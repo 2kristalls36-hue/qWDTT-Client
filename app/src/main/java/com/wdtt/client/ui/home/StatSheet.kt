@@ -247,12 +247,8 @@ internal fun StatSheet(
                 val currentUp = recent5.lastOrNull()?.let { speed(all, it, Sample::upMb) }
                 TileGroup {
                     TileRow(Modifier.height(IntrinsicSize.Min)) {
-                        TrafficAmount(true, all.last().downMb, accent, cell())
-                        TrafficAmount(false, all.last().upMb, accent, cell())
-                    }
-                    TileRow(Modifier.height(IntrinsicSize.Min)) {
-                        StatTile("Скорость получения", currentDown?.let(::rate) ?: "—", cell())
-                        StatTile("Скорость отправки", currentUp?.let(::rate) ?: "—", cell())
+                        TrafficAmount(true, all.last().downMb, currentDown, accent, cell())
+                        TrafficAmount(false, all.last().upMb, currentUp, accent, cell())
                     }
                 }
                 SpeedChart(
@@ -273,8 +269,19 @@ internal fun StatSheet(
     }
 }
 
-@Composable private fun TrafficAmount(down: Boolean, amount: Double, accent: Color, modifier: Modifier) {
-    StatTile(if (down) "Получено" else "Отправлено", formatMb(amount), modifier) {
+@Composable private fun TrafficAmount(
+    down: Boolean,
+    amount: Double,
+    speed: Double?,
+    accent: Color,
+    modifier: Modifier,
+) {
+    StatTile(
+        if (down) "Получено" else "Отправлено",
+        formatMb(amount),
+        modifier,
+        sub = speed?.let(::rate) ?: "—",
+    ) {
         Canvas(Modifier.size(15.dp)) {
             drawTrafficGlyph(TrafficStyle.Drawn, down, accent, accent, 1f, DRAWN_ARROW_WHOLE)
         }

@@ -8,21 +8,39 @@ internal data class Sample(val time: Long, val downMb: Double, val upMb: Double,
 internal data class Snapshot(val samples: List<Sample> = emptyList(), val breaks: Int = 0, val breakMs: Long = 0)
 
 internal class SessionStats {
-    private val ring = ArrayDeque<Sample>()
+    private val thinned = ArrayDeque<Sample>()
+    private val recent = ArrayDeque<Sample>()
     private val state = MutableStateFlow(Snapshot())
     val snapshot = state.asStateFlow()
     private var left: Long? = null
 
     @Synchronized fun reset() {
-        ring.clear()
+        thinned.clear()
+        recent.clear()
         left = null
         state.value = Snapshot()
     }
 
     @Synchronized fun record(sample: Sample) {
-        while (ring.isNotEmpty() && ring.first().time < sample.time - 360_000) ring.removeFirst()
-        ring.addLast(sample)
-        state.value = state.value.copy(samples = java.util.Collections.unmodifiableList(ring.toList()))
+        recent.addLast(sample)
+        val freshFrom = sample.time - RECENT_MS
+        while (recent.isNotEmpty() && recent.first().time < freshFrom) thin(recent.removeFirst())
+        val cutoff = sample.time - HISTORY_MS
+        while (thinned.isNotEmpty() && thinned.first().time < cutoff) thinned.removeFirst()
+        val samples = ArrayList<Sample>(thinned.size + recent.size)
+        samples.addAll(thinned)
+        samples.addAll(recent)
+        state.value = state.value.copy(samples = java.util.Collections.unmodifiableList(samples))
+    }
+
+    private fun thin(sample: Sample) {
+        val last = thinned.lastOrNull()
+        if (last != null && last.time / SLOT_MS == sample.time / SLOT_MS) {
+            thinned.removeLast()
+            thinned.addLast(sample.copy(pingMs = maxOf(0L, maxOf(last.pingMs, sample.pingMs))))
+        } else {
+            thinned.addLast(sample.copy(pingMs = maxOf(0L, sample.pingMs)))
+        }
     }
 
     @Synchronized fun connected(on: Boolean, now: Long) {
@@ -34,6 +52,12 @@ internal class SessionStats {
         left = null
         val old = state.value
         state.value = old.copy(breaks = old.breaks + 1, breakMs = old.breakMs + (now - start))
+    }
+
+    private companion object {
+        const val HISTORY_MS = 10_800_000L
+        const val RECENT_MS = 360_000L
+        const val SLOT_MS = 10_000L
     }
 }
 

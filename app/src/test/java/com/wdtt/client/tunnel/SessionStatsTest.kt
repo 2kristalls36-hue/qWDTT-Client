@@ -39,13 +39,44 @@ class SessionStatsTest {
         assertNull(pingRange(samples.take(1)))
     }
 
-    @Test fun snapshotsPreserveIdleSamplesAndExpireOldHistory() {
+    @Test fun snapshotsKeepThreeHoursAndExpireOldHistory() {
         val stats = SessionStats()
-        for (t in listOf(0, 3)) stats.record(sample(t, 0.0))
+        for (t in listOf(0, 20)) stats.record(sample(t, 0.0))
         val before = stats.snapshot.value
-        stats.record(sample(361, 0.0))
+        stats.record(sample(10_800, 0.0))
         assertEquals(0L, before.samples.first().time)
-        assertEquals(3000L, stats.snapshot.value.samples.first().time)
+        assertEquals(listOf(0L, 20_000L, 10_800_000L), stats.snapshot.value.samples.map { it.time })
+        stats.record(sample(10_801, 0.0))
+        assertEquals(listOf(20_000L, 10_800_000L, 10_801_000L), stats.snapshot.value.samples.map { it.time })
+    }
+
+    @Test fun thinningMergesSlotKeepingLastCountersAndMaxPing() {
+        val stats = SessionStats()
+        stats.record(Sample(1_000, 1.0, 10.0, 80))
+        stats.record(Sample(4_000, 2.0, 20.0, 120))
+        stats.record(Sample(7_000, 3.0, 30.0, 0))
+        stats.record(Sample(12_000, 4.0, 40.0, 55))
+        stats.record(Sample(400_000, 5.0, 50.0, 10))
+
+        val samples = stats.snapshot.value.samples
+        assertEquals(3, samples.size)
+        assertEquals(Sample(7_000, 3.0, 30.0, 120), samples[0])
+        assertEquals(Sample(12_000, 4.0, 40.0, 55), samples[1])
+        assertEquals(400_000L, samples[2].time)
+    }
+
+    @Test fun recentSamplesAreNotThinned() {
+        val stats = SessionStats()
+        stats.record(Sample(100_000, 1.0, 1.0, 30))
+        stats.record(Sample(101_000, 2.0, 2.0, 40))
+        stats.record(Sample(102_000, 3.0, 3.0, 50))
+        stats.record(Sample(400_000, 4.0, 4.0, 60))
+
+        assertEquals(
+            listOf(100_000L, 101_000L, 102_000L, 400_000L),
+            stats.snapshot.value.samples.map { it.time },
+        )
+        assertEquals(listOf(30L, 40L, 50L, 60L), stats.snapshot.value.samples.map { it.pingMs })
     }
 }
 

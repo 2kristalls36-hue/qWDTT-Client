@@ -8,6 +8,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.Sample
@@ -110,6 +112,36 @@ class HomeSheetsScreenshots {
 
     @Test fun disconnected() = shot("stat_disconnected") {
         StatSheet(StatKind.Traffic, false, data, 0L, true, 12_700.0, green, wall = { now }, elapsed = { 300_000L }) {}
+    }
+
+
+    /** Two hours of history (one sample per 10 s): a swipe to the right shows the hour. */
+    private val long = Snapshot((0..720).map { i ->
+        val t = 3_000_000L + i * 10_000L
+        Sample(t, i * 9.0 + 40 * kotlin.math.sin(i / 25.0), i * 2.0 + 8 * kotlin.math.sin(i / 17.0),
+            if (i in 300..306) 0L else 40L + (i * 7 % 23) + if (i % 97 == 0) 160 else 0)
+    }, 1, 18_000)
+
+    @Test fun pingHour() = longShot(StatKind.Ping, "stat_Ping_hour")
+    @Test fun trafficHour() = longShot(StatKind.Traffic, "stat_Traffic_hour")
+
+    private fun longShot(kind: StatKind, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme("dark") {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    StatSheet(kind, true, long, now - 7_200_000, true, 12_700.0, green,
+                        wall = { now }, elapsed = { 10_200_000L }) {}
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2000)
+        repeat(2) {
+            compose.onNode(androidx.compose.ui.test.hasText(if (kind == StatKind.Ping) "Задержка за" else "Скорость за", substring = true))
+                .performTouchInput { swipeRight() }
+            compose.mainClock.advanceTimeBy(600)
+        }
+        captureScreenRoboImage("build/outputs/roborazzi/homesheets/$name.png")
     }
 
     private fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {

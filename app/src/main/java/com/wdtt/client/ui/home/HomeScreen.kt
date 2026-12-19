@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Size
@@ -135,7 +136,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val lite = remember { LiteSettings(context) }
     val profilesStore = remember { ProfilesStore(context) }
     DisposableEffect(Unit) {
-        onDispose { SheetAnchor.bottomPx = null }
+        onDispose {
+            SheetAnchor.bottomPx = null
+            SheetAnchor.windowPx = null
+        }
     }
 
     val running by TunnelManager.running.collectAsStateWithLifecycle()
@@ -177,7 +181,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         val snapshot by TunnelManager.sessionStats.collectAsStateWithLifecycle()
         val mobile by TunnelManager.mobile.collectAsStateWithLifecycle()
         val device by profilesStore.deviceTrafficMb.collectAsStateWithLifecycle(null)
-        StatSheet(kind, state == TunnelUiState.On, snapshot, since, mobile, profile?.trafficMb,
+        StatSheet(kind, state == TunnelUiState.On || state == TunnelUiState.Paused, snapshot, since, mobile, profile?.trafficMb,
             arrowColor, device = device, onDismiss = { statSheet = null })
     }
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
@@ -341,15 +345,17 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         ) {
             noticeState?.let { WhitelistsBadge(it) }
         }
+        // The session goes on in a trusted-network pause: the tiles stay, the ping is unknown.
         StatsRow(
-            visible = state == TunnelUiState.On,
+            visible = state == TunnelUiState.On || state == TunnelUiState.Paused,
             sinceMs = since,
             traffic = Traffic(downMb, upMb, downActive, upActive),
             arrowColor = arrowColor,
             onOpen = { statSheet = it },
-            ping = ping,
+            ping = if (state == TunnelUiState.Paused) 0L else ping,
             modifier = Modifier.onGloballyPositioned {
                 SheetAnchor.bottomPx = it.boundsInWindow().bottom
+                SheetAnchor.windowPx = it.findRootCoordinates().size.height
             },
         )
 

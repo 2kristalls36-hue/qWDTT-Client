@@ -81,6 +81,11 @@ private val SheetHandle = 48.dp
 /** Window Y of the bottom edge of the home stats row, px. */
 internal object SheetAnchor {
     var bottomPx by mutableStateOf<Float?>(null)
+    /**
+     * Height of the main window, taken with the tiles: the sheet's own window is not measured
+     * on its first frame, and the sheet used to open at the fallback height and then jump.
+     */
+    var windowPx by mutableStateOf<Int?>(null)
 }
 
 internal object SheetStretch
@@ -96,7 +101,7 @@ internal fun sheetBodyMinHeight(): Dp {
     val density = LocalDensity.current
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val screen = LocalConfiguration.current.screenHeightDp.dp
-    val windowHeightPx = LocalView.current.rootView.height
+    val windowHeightPx = SheetAnchor.windowPx ?: LocalView.current.rootView.height
     val anchorPx = SheetAnchor.bottomPx
     if (anchorPx != null && windowHeightPx > 0) {
         val gapPx = with(density) { 12.dp.toPx() }

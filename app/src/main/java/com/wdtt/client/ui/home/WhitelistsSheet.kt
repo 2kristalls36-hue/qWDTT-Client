@@ -18,24 +18,33 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.runtime.collectAsState
 import com.wdtt.client.lite.Whitelists
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 
@@ -183,18 +192,16 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
             }
             Whitelists.Badge.Clear -> {
                 val chart = SignalHistory.supported
-                HeroTile(
+                CompactOperatorTile(
                     operator, tone,
                     (if (chart) Modifier else Modifier.layoutId(SheetStretch)).fillMaxWidth()
-                        .heightIn(min = 92.dp),
-                    label = WhitelistsText.OPERATOR,
-                    valueStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                        .heightIn(min = 64.dp, max = 72.dp),
                 )
                 TileRow(Modifier.height(IntrinsicSize.Min)) {
                     StatTile(WhitelistsText.NETWORK, network, cell())
                     if (checked != null) StatTile(checkedLabel(false), checked, cell())
                 }
-                if (chart) SignalChart(tone, Modifier.layoutId(SheetStretch))
+                if (chart) SignalChart(Modifier.layoutId(SheetStretch))
             }
             else -> {
                 HeroTile(
@@ -224,51 +231,175 @@ private fun RevealedTile(index: Int, label: String, value: String, tint: Color, 
     }, tint = tint, dot = true, labelLines = 2)
 }
 
+@Composable
+private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val valueStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Column(
+        modifier
+            .semantics(mergeDescendants = true) {}
+            .clip(RoundedCornerShape(16.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            WhitelistsText.OPERATOR,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+        AutoSizeValue(
+            text = value,
+            style = valueStyle,
+            color = accent,
+            maxSize = valueStyle.fontSize,
+            minSize = 24.sp,
+        )
+    }
+}
+
 /**
- * The signal level of the mobile network over 5 minutes: 30 bars of 10 s, the lowest level
- * of each; the word for the level now at the top right.
+ * The signal level of the mobile network over 5 minutes: 10 bars of 30 s aligned to absolute
+ * boundaries, the lowest level of each; the word for the level now at the top right.
  */
 @Composable
-private fun SignalChart(tone: Color, modifier: Modifier) {
+private fun SignalChart(modifier: Modifier) {
     val version by SignalHistory.version.collectAsState()
     val points = remember(version) { SignalHistory.snapshot() }
     val end = remember(version) { android.os.SystemClock.elapsedRealtime() }
-    val buckets = remember(points, end) { SignalHistory.buckets(points, end) }
+    val buckets = remember(points, end) { signalBuckets(points, end) }
     val current = points.lastOrNull()?.level
+    val scheme = MaterialTheme.colorScheme
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val labels = remember(measurer, labelStyle) {
+        (0..SignalHistory.MAX_LEVEL).map { level ->
+            measurer.measure(
+                text = SignalHistory.word(level),
+                style = labelStyle,
+                softWrap = false,
+                maxLines = 1,
+            )
+        }
+    }
+    val headerHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.titleSmall.lineHeight.toDp()
+    }
     Box(modifier) {
     StatChart(
         caption = "Уровень сигнала за 5 минут",
         summary = current?.let { "Сейчас: " + SignalHistory.word(it).lowercase() } ?: "Ожидание данных.",
-        scale = current?.let { SignalHistory.word(it) } ?: "",
+        scale = "",
         modifier = Modifier.fillMaxSize(),
     ) { plot ->
-        val step = plot.width / SignalHistory.BUCKETS
-        val bar = step * 0.65f
+        val step = plot.width / SIGNAL_SLOTS
+        val bar = step * 0.78f
+        val radius = CornerRadius(6.dp.toPx())
         for (i in buckets.indices) {
             val level = buckets[i]
             if (level < 0) continue
             // Level 0 is still a short bar: «no signal» was read, unlike a gap.
-            val height = plot.height * (level + 1) / (SignalHistory.MAX_LEVEL + 1f)
+            val height = plot.height * (level + 3) / 7f
             val left = plot.left + step * i + (step - bar) / 2f
             drawRoundRect(
-                color = signalColor(level, tone),
-                topLeft = androidx.compose.ui.geometry.Offset(left, plot.bottom - height),
-                size = androidx.compose.ui.geometry.Size(bar, height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(bar / 2f, height / 2f)),
+                color = signalColor(level),
+                topLeft = Offset(left, plot.bottom - height),
+                size = Size(bar, height),
+                cornerRadius = radius,
+            )
+        }
+        val bottomPadding = 4.dp.toPx()
+        val aboveGap = 2.dp.toPx()
+        for (i in buckets.indices) {
+            val level = buckets[i]
+            if (level < 0) continue
+            val layout = labels[level]
+            val wordLength = layout.size.width.toFloat()
+            val wordThickness = layout.size.height.toFloat()
+            val height = plot.height * (level + 3) / 7f
+            val left = plot.left + step * i + (step - bar) / 2f
+            val barTop = plot.bottom - height
+            val inside = wordLength + bottomPadding <= height
+            if (!inside && wordLength + aboveGap > barTop - plot.top) continue
+            val centerX = left + bar / 2f
+            val pivotX = centerX - wordThickness / 2f
+            val pivotY = if (inside) plot.bottom - bottomPadding else barTop - aboveGap
+            val color = if (inside) signalLabelColor(signalColor(level)) else scheme.onSurfaceVariant
+            rotate(-90f, Offset(pivotX, pivotY)) {
+                drawText(
+                    textLayoutResult = layout,
+                    color = color,
+                    topLeft = Offset(pivotX, pivotY),
+                )
+            }
+        }
+    }
+    if (current != null) {
+        Row(
+            Modifier.align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 12.dp)
+                .height(headerHeight)
+                .clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                SignalHistory.word(current),
+                style = MaterialTheme.typography.labelSmall,
+                color = signalColor(current),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
     // No reading yet: say so instead of an empty plot (the summary already tells TalkBack).
     if (current == null) Text("Ожидание данных.", Modifier.align(Alignment.Center).clearAndSetSemantics {}
-        .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        .background(scheme.surfaceVariant).padding(horizontal = 8.dp),
+        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
 }
 
-internal fun signalColor(level: Int, tone: Color): Color = when {
-    level <= 1 -> ToneColors.Critical
-    level == 2 -> ToneColors.Warn
-    else -> tone
+private const val SIGNAL_SLOT_MS = 30_000L
+private const val SIGNAL_SLOTS = 10
+
+private fun signalBuckets(points: List<SignalHistory.Point>, end: Long): IntArray {
+    val out = IntArray(SIGNAL_SLOTS) { -1 }
+    val lastSlot = end / SIGNAL_SLOT_MS
+    val firstSlot = lastSlot - SIGNAL_SLOTS + 1
+    for (point in points) {
+        if (point.at > end) continue
+        val slot = point.at / SIGNAL_SLOT_MS
+        if (slot < firstSlot || slot > lastSlot) continue
+        val i = (slot - firstSlot).toInt()
+        out[i] = if (out[i] < 0) point.level else minOf(out[i], point.level)
+    }
+    return out
+}
+
+private val SignalBarColors = listOf(
+    Color(0xFFE53935),
+    Color(0xFFFB8C00),
+    Color(0xFFFDD835),
+    Color(0xFF7CB342),
+    Color(0xFF2E7D32),
+)
+
+internal fun signalColor(level: Int): Color =
+    SignalBarColors[level.coerceIn(0, SignalHistory.MAX_LEVEL)]
+
+private val SignalWordInk = Color(0xFF111111)
+
+private fun signalLabelColor(background: Color): Color {
+    val luminance = background.luminance()
+    val lightContrast = 1.05f / (luminance + 0.05f)
+    val darkContrast = (luminance + 0.05f) / (SignalWordInk.luminance() + 0.05f)
+    return if (lightContrast >= darkContrast) Color.White else SignalWordInk
 }
 
 /** As the active subscription in the profile card. */

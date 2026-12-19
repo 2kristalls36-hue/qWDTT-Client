@@ -68,8 +68,9 @@ import com.wdtt.client.ui.components.surface.ArdttSheetDefaults
  * rises up to 12 dp below the bottom edge of the stats tiles, keeping «Время», «Трафик» and
  * «Пинг» fully visible above it; [SHEET_FRACTION] applies only while that position is unknown
  * (tests, other screens). A short sheet does not leave a gap at the bottom: the part marked
- * [SheetStretch] (tiles or a chart) takes the rest. A sheet whose content is taller (large
- * font, landscape) grows as before.
+ * [SheetStretch] (tiles or a chart) takes the rest. When the other content is taller (large
+ * font, landscape), the stretch part shrinks towards the remaining space, but not below the
+ * smaller of its minimum intrinsic height and 112 dp.
  */
 internal const val SHEET_FRACTION = 0.55f
 
@@ -108,7 +109,9 @@ internal fun sheetBodyMinHeight(): Dp {
 
 /**
  * A column at least [minHeight] tall: the child with `Modifier.layoutId(SheetStretch)` gets
- * the height the others leave (not less than its own). Works inside a vertical scroll.
+ * the height the others leave, growing into spare room. If its content would make the column
+ * taller, it shrinks with the sheet, down to the smaller of its minimum intrinsic height and
+ * 112 dp. Works inside a vertical scroll.
  */
 @Composable
 internal fun StretchColumn(
@@ -128,7 +131,8 @@ internal fun StretchColumn(
         if (stretch >= 0) {
             val m = measurables[stretch]
             val others = placeables.sumOf { it?.height ?: 0 } + gaps
-            val height = maxOf(m.minIntrinsicHeight(width), minHeight.roundToPx() - others)
+            val floor = minOf(m.minIntrinsicHeight(width), 112.dp.roundToPx())
+            val height = maxOf(minHeight.roundToPx() - others, floor)
             placeables[stretch] = m.measure(Constraints.fixed(width, height))
         }
         val total = placeables.sumOf { it!!.height } + gaps

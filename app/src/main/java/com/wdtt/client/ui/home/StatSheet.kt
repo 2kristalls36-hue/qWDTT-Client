@@ -107,7 +107,18 @@ private fun StatIcon(kind: StatKind, accent: Color) {
     }
 }
 
-private fun rate(v: Double) = if (v < 1) "${(v * 1024).roundToLong()} КБ/с" else "${formatMb(v)}/с"
+/**
+ * Speed in bits, as connection speed is always quoted; traffic stays in bytes (МБ, ГБ).
+ * [v] is in MiB/s, as the engine counts traffic: 1 MiB/s = 8,388608 Мбит/с.
+ */
+internal fun rate(v: Double): String {
+    val mbit = v * 8.388608
+    return when {
+        mbit < 1 -> "${(mbit * 1000).roundToLong()} Кбит/с"
+        mbit < 10 -> "%.1f Мбит/с".format(java.util.Locale.ROOT, mbit).replace('.', ',')
+        else -> "${mbit.roundToLong()} Мбит/с"
+    }
+}
 private fun ms(v: Long?) = if (v == null || v <= 0) "—" else "$v мс"
 
 @Composable
@@ -332,7 +343,7 @@ private fun chartActions(
 
 @Composable
 private fun ChartCard(
-    legend: List<Pair<String, Color>> = emptyList(),
+    hasLegend: Boolean = false,
     modifier: Modifier = Modifier,
     dots: ChartDots? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -341,14 +352,7 @@ private fun ChartCard(
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
         .padding(horizontal = 12.dp, vertical = 4.dp)) {
         content()
-        if (legend.isNotEmpty()) Row(Modifier.padding(top = 2.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, color) in legend) {
-                Box(Modifier.size(8.dp).background(color, CircleShape))
-                Text(label, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (legend.isEmpty()) Box(Modifier.height(4.dp))
+        if (!hasLegend) Box(Modifier.height(4.dp))
         if (dots != null && dots.count > 1) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
@@ -373,6 +377,7 @@ private fun ChartCard(
 private fun ChartBody(
     caption: String, summary: String, scale: String, axis: String,
     actions: List<CustomAccessibilityAction>,
+    legend: List<Pair<String, Color>> = emptyList(),
     modifier: Modifier = Modifier,
     drawPlot: DrawScope.(Rect) -> Unit,
 ) {
@@ -381,6 +386,9 @@ private fun ChartBody(
     val measurer = rememberTextMeasurer()
     val leftLayout = remember(measurer, labelStyle, axis) { measurer.measure(axis, labelStyle) }
     val rightLayout = remember(measurer, labelStyle) { measurer.measure("сейчас", labelStyle) }
+    val legendLayouts = remember(measurer, labelStyle, legend) {
+        legend.map { (label, _) -> measurer.measure(label, labelStyle, softWrap = false, maxLines = 1) }
+    }
     val gap = 6.dp
     val density = LocalDensity.current
     val bottomInset = with(density) { maxOf(leftLayout.size.height, rightLayout.size.height).toDp() } + gap
@@ -415,6 +423,40 @@ private fun ChartBody(
                 color = colors.onSurfaceVariant,
                 topLeft = Offset(right - rightLayout.size.width, timeY),
             )
+            if (legend.isNotEmpty()) {
+                val spacing = 8.dp.toPx()
+                val dotRadius = 4.dp.toPx()
+                val dotSize = dotRadius * 2f
+                val startX = left + leftLayout.size.width
+                val endX = right - rightLayout.size.width
+                val available = (endX - startX).coerceAtLeast(0f)
+                var fullWidth = 0f
+                legendLayouts.forEachIndexed { i, layout ->
+                    if (i > 0) fullWidth += spacing
+                    fullWidth += dotSize + spacing + layout.size.width
+                }
+                val dotsWidth = dotSize * legend.size + spacing * (legend.size - 1).coerceAtLeast(0)
+                val showWords = fullWidth + spacing * 2f <= available
+                val groupWidth = if (showWords) fullWidth else dotsWidth
+                var x = startX + (available - groupWidth) / 2f
+                val axisHeight = maxOf(leftLayout.size.height, rightLayout.size.height)
+                val rowCenterY = timeY + axisHeight / 2f
+                for (i in legend.indices) {
+                    if (i > 0) x += spacing
+                    drawCircle(legend[i].second, dotRadius, Offset(x + dotRadius, rowCenterY))
+                    x += dotSize
+                    if (showWords) {
+                        val layout = legendLayouts[i]
+                        x += spacing
+                        drawText(
+                            layout,
+                            color = colors.onSurfaceVariant,
+                            topLeft = Offset(x, timeY + (axisHeight - layout.size.height) / 2f),
+                        )
+                        x += layout.size.width
+                    }
+                }
+            }
         }
     }
 }
@@ -436,8 +478,11 @@ private fun speedSeries(
     modifier: Modifier = Modifier,
 ) {
     val reduced = reducedMotion()
+    val legend = remember(accent, secondary) {
+        listOf("Получено" to accent, "Отправлено" to secondary)
+    }
     ChartCard(
-        legend = listOf("Получено" to accent, "Отправлено" to secondary),
+        hasLegend = true,
         modifier = modifier,
         dots = dots,
     ) {
@@ -464,6 +509,7 @@ private fun speedSeries(
                 scale = scale,
                 axis = r.axis,
                 actions = chartActions(onLonger, onShorter),
+                legend = legend,
                 modifier = Modifier.fillMaxSize(),
             ) { plot ->
                 val downOffsets = down.map { chartOffset(it, end, r.ms, plot, max) }
@@ -524,13 +570,14 @@ private fun speedSeries(
     drawPlot: DrawScope.(Rect) -> Unit,
 ) {
     // The chart takes the height the sheet leaves (SheetStretch), not less than a small plot.
-    ChartCard(legend = legend, modifier = modifier) {
+    ChartCard(hasLegend = legend.isNotEmpty(), modifier = modifier) {
         ChartBody(
             caption = caption,
             summary = summary,
             scale = scale,
             axis = axis,
             actions = emptyList(),
+            legend = legend,
             modifier = Modifier.weight(1f),
             drawPlot = drawPlot,
         )

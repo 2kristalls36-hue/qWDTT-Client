@@ -144,6 +144,24 @@ class HomeSheetsScreenshots {
         captureScreenRoboImage("build/outputs/roborazzi/homesheets/$name.png")
     }
 
+
+    /** Anchored under the home tiles (49 % of a 1600 px screen): every sheet ends at the same line. */
+    @Test fun anchoredTime() = anchored(StatKind.Time)
+    @Test fun anchoredTraffic() = anchored(StatKind.Traffic)
+    @Test fun anchoredPing() = anchored(StatKind.Ping)
+
+    private fun anchored(kind: StatKind) {
+        com.wdtt.client.ui.home.SheetAnchor.bottomPx = 784f
+        try {
+            shot("anchored_$kind") {
+                StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green,
+                    wall = { now }, elapsed = { 300_000L }) {}
+            }
+        } finally {
+            com.wdtt.client.ui.home.SheetAnchor.bottomPx = null
+        }
+    }
+
     private fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {

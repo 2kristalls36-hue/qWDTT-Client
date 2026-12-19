@@ -36,6 +36,33 @@ data class LogEntry(
     val isError: Boolean = false
 )
 
+/**
+ * Gate of automatic transport restarts after a network loss: [TunnelManager.pause] sets the
+ * wait, and only a confirmed network clears it. While waiting, queued restarts are dropped.
+ */
+internal class NetworkRestartGate {
+    @Volatile var waiting: Boolean = false
+        private set
+
+    /** pause(): the network is gone, queued restarts must wait for a new one. */
+    fun pause() {
+        waiting = true
+    }
+
+    /** start(), resume(), stop() and a network return clear the wait. */
+    fun clear() {
+        waiting = false
+    }
+
+    /** networkConfirmed(): only a running tunnel clears the wait. */
+    fun networkConfirmed(running: Boolean) {
+        if (running) waiting = false
+    }
+
+    /** Whether a restart may proceed for a tunnel that is [running]. */
+    fun mayRestart(running: Boolean): Boolean = running && !waiting
+}
+
 object TunnelManager {
     // Patterns for the engine output: compiled once, used on every line.
     private val LOG_TIME_PREFIX = Regex("^\\d{4}/\\d{2}/\\d{2}\\s\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\s")
@@ -138,8 +165,9 @@ object TunnelManager {
     private var zombieRestarts = 0
     /** Failed automatic recoveries in a row (ReconnectPolicy); not changed by network restarts. */
     private val recoveryCounter = ReconnectPolicy.Counter()
+    private val restartGate = NetworkRestartGate()
     /** The network is gone and the engine is stopped until it returns (pause() .. next start). */
-    @Volatile private var waitingNetwork = false
+    private val waitingNetwork: Boolean get() = restartGate.waiting
 
     /**
      * Connection session: [stop] starts a new one. A restart or a start queued in an
@@ -426,7 +454,7 @@ object TunnelManager {
             lastFatalError.value = null
             stopNotice.value = null
             resetVkWait()
-            waitingNetwork = false
+            restartGate.clear()
             zombieRestarts = 0
             resetEngineRecovery()
             recoveryCounter.reset()
@@ -1191,7 +1219,13 @@ object TunnelManager {
                 delay(SoftRestartRetry.CALL_POLL_MS)
             }
             if (!running.value || process != null || currentParams == null) return@launch
-            if (waitingNetwork || trustedPause.value != null || !isCurrent(session)) return@launch
+            if (waitingNetwork) {
+                runCatching {
+                    com.wdtt.client.lite.RawLog.add("[Восстановление] повтор запуска отложен до появления сети")
+                }
+                return@launch
+            }
+            if (trustedPause.value != null || !isCurrent(session)) return@launch
             restartTransport(SoftRestartRetry.REASON, force = true)
         }
     }
@@ -2171,7 +2205,13 @@ object TunnelManager {
             reconnectMutex.withLock {
                 // Queued behind another restart: the user may have disconnected, or the
                 // network may have gone again (pause()) — then there is nothing to restart.
-                if (!isCurrent(session) || currentParams !== params || waitingNetwork) return@launch
+                if (!isCurrent(session) || currentParams !== params) return@launch
+                if (waitingNetwork) {
+                    runCatching {
+                        com.wdtt.client.lite.RawLog.add("[Восстановление] перезапуск ($reason) пропущен: ожидание сети")
+                    }
+                    return@launch
+                }
                 val now = System.currentTimeMillis()
                 if (!force && now - lastReconnectAtMs < MIN_RECONNECT_INTERVAL_MS) {
                     updateLog("reconnect_skip", "Переподключение уже выполняется…", 50, false)
@@ -2250,15 +2290,29 @@ object TunnelManager {
     fun pause() {
         if (!running.value) return
         killProcess() // Не ставим running=false, чтоб сервис не умер
-        waitingNetwork = true
+        restartGate.pause()
         activeWorkers.value = 0
     }
 
     fun resume() {
         // Cleared here, not at the next successful launch: if that launch fails (DNS right
         // after a call), the retries must not take the connection for still waiting.
-        waitingNetwork = false
+        restartGate.clear()
         restartTransport("сеть появилась", force = true)
+    }
+
+    /**
+     * The network is back: called only after the service has a validated underlying network
+     * and is not paused. Clears the wait before the limited transport restart.
+     */
+    suspend fun resumeAfterNetworkReturn(reason: String) {
+        restartGate.clear()
+        restartTransportLimited(reason)
+    }
+
+    /** The service has a validated network while the tunnel is running: allow a restart. */
+    fun networkConfirmed() {
+        restartGate.networkConfirmed(running.value)
     }
 
     private fun resetTransportTrafficHealth() {
@@ -2420,7 +2474,7 @@ object TunnelManager {
             sessionGen.incrementAndGet()
             process.also { process = null }
         }
-        waitingNetwork = false
+        restartGate.clear()
         startJob?.cancel()
         startJob = null
         try {

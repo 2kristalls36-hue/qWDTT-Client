@@ -950,7 +950,7 @@ class TunnelService : Service() {
         // системной), а адрес устройства на сервере тот же. Приложения не видят
         // пропажи VPN, трафик не уходит мимо туннеля, пока поднимается транспорт.
         TunnelManager.addNetworkLog("[СЕТЬ] Перезапускаем транспорт для новой сети, VPN сохраняется.")
-        TunnelManager.restartTransportLimited(reason)
+        TunnelManager.resumeAfterNetworkReturn(reason)
     }
 
     private fun hasValidatedUnderlyingNetwork(): Boolean {
@@ -1020,6 +1020,7 @@ class TunnelService : Service() {
             lastNetworkRecoveryAttemptMs = now
             updateNotification(NotificationPhase.Restoring)
             TunnelManager.addNetworkLog("[СОН] Туннель не ожил после пробуждения. Перезапускаем транспорт.")
+            TunnelManager.networkConfirmed()
             TunnelManager.restartTransport("пробуждение после сна", force = true)
         }
     }

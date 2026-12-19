@@ -398,7 +398,7 @@ internal fun signalBuckets(points: List<SignalHistory.Point>, end: Long): Signal
 private val SignalBarColors = listOf(
     Color(0xFFE53935),
     Color(0xFFFB8C00),
-    Color(0xFFFDD835),
+    Color(0xFFC79100), // dark amber: white numbers stay readable (owner's choice)
     Color(0xFF7CB342),
     Color(0xFF2E7D32),
 )

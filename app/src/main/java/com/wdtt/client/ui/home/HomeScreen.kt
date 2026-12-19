@@ -708,7 +708,7 @@ private fun WhitelistsBadge(notice: Whitelists.Notice) {
         if (!shown || !SignalHistory.supported) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (true) {
-                SignalHistory.read(signalContext)?.let { SignalHistory.add(android.os.SystemClock.elapsedRealtime(), it) }
+                SignalHistory.read(signalContext)?.let { SignalHistory.add(android.os.SystemClock.elapsedRealtime(), it.level, it.dbm) }
                 kotlinx.coroutines.delay(SignalHistory.STEP_MS)
             }
         }

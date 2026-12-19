@@ -74,7 +74,7 @@ class HomeSheetsScreenshots {
         SignalHistory.clear()
         val end = SystemClock.elapsedRealtime()
         val levels = listOf(4, 4, 3, 3, 4, 3, 2, 2, 3, 4, 4, 4, 3, 1, 0, 1, 2, 3, 3, 4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 4)
-        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l) }
+        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l, -125 + l * 10 + i % 3) }
         Whitelists.pretend(ShadowNetwork.newInstance(106), detected = false, at = System.currentTimeMillis())
         shot("whitelists_clear") {
             WhitelistsSheet(Whitelists.Notice(Whitelists.Badge.Clear, System.currentTimeMillis(), false), green) {}

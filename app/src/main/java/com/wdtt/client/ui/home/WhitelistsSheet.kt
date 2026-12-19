@@ -264,29 +264,36 @@ private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier
 
 /**
  * The signal level of the mobile network over 5 minutes: 10 bars of 30 s aligned to absolute
- * boundaries, the lowest level of each; the word for the level now at the top right.
+ * boundaries, the lowest level of each, with the lowest power in dBm written along the bar;
+ * the power now at the top right.
  */
 @Composable
 private fun SignalChart(modifier: Modifier) {
     val version by SignalHistory.version.collectAsState()
     val points = remember(version) { SignalHistory.snapshot() }
     val end = remember(version) { android.os.SystemClock.elapsedRealtime() }
-    val buckets = remember(points, end) { signalBuckets(points, end) }
-    val current = points.lastOrNull()?.level
+    val slots = remember(points, end) { signalBuckets(points, end) }
+    val buckets = slots.level
+    val last = points.lastOrNull()
+    val current = last?.level
+    val currentText = last?.let { p -> p.dbm?.let(SignalHistory::dbmText) ?: SignalHistory.word(p.level) }
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
     )
-    val labels = remember(measurer, labelStyle) {
-        (0..SignalHistory.MAX_LEVEL).map { level ->
-            measurer.measure(
-                text = SignalHistory.word(level),
-                style = labelStyle,
-                softWrap = false,
-                maxLines = 1,
-            )
+    // The number alone in the bars: the unit is in the reading at the top right.
+    val labels = remember(measurer, labelStyle, slots) {
+        slots.dbm.map { dbm ->
+            dbm?.let {
+                measurer.measure(
+                    text = it.toString().replace('-', '\u2212'),
+                    style = labelStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
         }
     }
     val headerHeight = with(LocalDensity.current) {
@@ -295,7 +302,7 @@ private fun SignalChart(modifier: Modifier) {
     Box(modifier) {
     StatChart(
         caption = "Уровень сигнала за 5 минут",
-        summary = current?.let { "Сейчас: " + SignalHistory.word(it).lowercase() } ?: "Ожидание данных.",
+        summary = currentText?.let { "Сейчас: " + it.lowercase() } ?: "Ожидание данных.",
         scale = "",
         modifier = Modifier.fillMaxSize(),
     ) { plot ->
@@ -320,7 +327,7 @@ private fun SignalChart(modifier: Modifier) {
         for (i in buckets.indices) {
             val level = buckets[i]
             if (level < 0) continue
-            val layout = labels[level]
+            val layout = labels[i] ?: continue
             val wordLength = layout.size.width.toFloat()
             val wordThickness = layout.size.height.toFloat()
             val height = plot.height * (level + 3) / 7f
@@ -350,7 +357,7 @@ private fun SignalChart(modifier: Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                SignalHistory.word(current),
+                currentText ?: "",
                 style = MaterialTheme.typography.labelSmall,
                 color = signalColor(current),
                 maxLines = 1,
@@ -368,8 +375,12 @@ private fun SignalChart(modifier: Modifier) {
 private const val SIGNAL_SLOT_MS = 30_000L
 private const val SIGNAL_SLOTS = 10
 
-private fun signalBuckets(points: List<SignalHistory.Point>, end: Long): IntArray {
+/** Per slot the lowest level (−1 — no reading) and the lowest power in dBm, if reported. */
+internal class SignalSlots(val level: IntArray, val dbm: List<Int?>)
+
+internal fun signalBuckets(points: List<SignalHistory.Point>, end: Long): SignalSlots {
     val out = IntArray(SIGNAL_SLOTS) { -1 }
+    val dbm = arrayOfNulls<Int>(SIGNAL_SLOTS)
     val lastSlot = end / SIGNAL_SLOT_MS
     val firstSlot = lastSlot - SIGNAL_SLOTS + 1
     for (point in points) {
@@ -378,8 +389,9 @@ private fun signalBuckets(points: List<SignalHistory.Point>, end: Long): IntArra
         if (slot < firstSlot || slot > lastSlot) continue
         val i = (slot - firstSlot).toInt()
         out[i] = if (out[i] < 0) point.level else minOf(out[i], point.level)
+        point.dbm?.let { d -> dbm[i] = dbm[i]?.let { minOf(it, d) } ?: d }
     }
-    return out
+    return SignalSlots(out, dbm.toList())
 }
 
 private val SignalBarColors = listOf(

@@ -18,7 +18,10 @@ internal object SignalHistory {
     const val BUCKETS = (WINDOW_MS / STEP_MS).toInt()
     const val MAX_LEVEL = 4
 
-    data class Point(val at: Long, val level: Int)
+    /** [dbm] — signal power in dBm, null when the system does not report it (Android 9). */
+    data class Point(val at: Long, val level: Int, val dbm: Int? = null)
+
+    data class Reading(val level: Int, val dbm: Int?)
 
     private val points = ArrayDeque<Point>()
     private val _version = MutableStateFlow(0)
@@ -26,8 +29,8 @@ internal object SignalHistory {
     val version: StateFlow<Int> = _version
 
     @Synchronized
-    fun add(at: Long, level: Int) {
-        points.addLast(Point(at, level.coerceIn(0, MAX_LEVEL)))
+    fun add(at: Long, level: Int, dbm: Int? = null) {
+        points.addLast(Point(at, level.coerceIn(0, MAX_LEVEL), dbm?.takeIf { it in DBM_RANGE }))
         while (points.isNotEmpty() && points.first().at < at - WINDOW_MS - STEP_MS) points.removeFirst()
         _version.value++
     }
@@ -63,17 +66,29 @@ internal object SignalHistory {
         else -> "Отличный"
     }
 
+    /** Plausible signal power; anything else is the system's «unavailable». */
+    val DBM_RANGE = -150..-20
+
+    /** «−87 дБм», with a true minus. */
+    fun dbmText(dbm: Int): String = dbm.toString().replace('-', '\u2212') + " дБм"
+
     /** Whether this device reports the level (Android 9+). */
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     /** The level of the mobile data SIM now; null when unknown (no SIM, older Android). */
-    fun read(context: Context): Int? {
+    fun read(context: Context): Reading? {
         if (!supported) return null
         return runCatching {
             val base = context.getSystemService(TelephonyManager::class.java) ?: return null
             val sub = SubscriptionManager.getDefaultDataSubscriptionId()
             val tm = if (sub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) base.createForSubscriptionId(sub) else base
-            tm.signalStrength?.level
+            val strength = tm.signalStrength ?: return null
+            val dbm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                strength.cellSignalStrengths.map { it.dbm }.firstOrNull { it in DBM_RANGE }
+            } else {
+                null
+            }
+            Reading(strength.level, dbm)
         }.getOrNull()
     }
 }

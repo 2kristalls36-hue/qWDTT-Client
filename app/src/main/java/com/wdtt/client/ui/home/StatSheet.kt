@@ -190,7 +190,22 @@ internal fun StatSheet(
     }
 }
 
-private data class ChartPoint(val time: Long, val value: Double)
+internal data class ChartPoint(val time: Long, val value: Double)
+
+internal fun pingBuckets(
+    points: List<ChartPoint>, end: Long, count: Int = 30, stepMs: Long = 10_000L,
+): LongArray {
+    val buckets = LongArray(count)
+    val firstSlot = end / stepMs - count + 1
+    for (point in points) {
+        if (point.value <= 0.0) continue
+        val index = point.time / stepMs - firstSlot
+        if (index < 0L || index >= count.toLong()) continue
+        val slot = index.toInt()
+        buckets[slot] = maxOf(buckets[slot], point.value.toLong())
+    }
+    return buckets
+}
 
 @Composable private fun SpeedChart(
     caption: String, end: Long, down: List<ChartPoint>, up: List<ChartPoint>,
@@ -232,13 +247,7 @@ private data class ChartPoint(val time: Long, val value: Double)
     val peak = points.maxOfOrNull { it.value }
     val max = (peak ?: 0.0).coerceAtLeast(.001)
     val scale = peak?.let { "до ${it.roundToLong()} мс" } ?: "до —"
-    val windowStart = end - 300_000L
-    val buckets = LongArray(30)
-    for (point in points) {
-        val offset = (point.time - windowStart).coerceIn(0L, 300_000L)
-        val index = (offset / 10_000L).toInt().coerceAtMost(buckets.lastIndex)
-        buckets[index] = maxOf(buckets[index], point.value.toLong())
-    }
+    val buckets = pingBuckets(points, end)
     StatChart(caption = caption, summary = summary, scale = scale, modifier = modifier) { plot ->
         drawPingBars(buckets, plot, max, accent)
     }

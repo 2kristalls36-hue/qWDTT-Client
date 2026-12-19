@@ -1509,7 +1509,8 @@ object TunnelManager {
                         }
                         history.record(Sample(
                             android.os.SystemClock.elapsedRealtime(),
-                            trafficDownMb.value ?: 0.0, trafficUpMb.value ?: 0.0, pingMs.value,
+                            trafficDownMb.value ?: 0.0, trafficUpMb.value ?: 0.0,
+                            if (activeWorkers.value == 0) 0L else pingMs.value,
                         ))
                         // Transport health compares the engine's own counters (reset with each process).
                         if (rawDownMb != null && rawUpMb != null) {

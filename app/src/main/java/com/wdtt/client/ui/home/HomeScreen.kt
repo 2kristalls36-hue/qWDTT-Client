@@ -139,6 +139,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         onDispose {
             SheetAnchor.bottomPx = null
             SheetAnchor.windowPx = null
+            SheetAnchor.powerTopPx = null
         }
     }
 
@@ -372,7 +373,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     val p = measurable.measure(constraints)
                     val up = PowerCardLift.roundToPx()
                     layout(p.width, (p.height - up).coerceAtLeast(0)) { p.place(0, -up) }
-                },
+                }
+                // The sheets rise to just above this card's top (seen after the lift above).
+                .onGloballyPositioned { SheetAnchor.powerTopPx = it.boundsInWindow().top },
             pos = powerPos,
         )
     }

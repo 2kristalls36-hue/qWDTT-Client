@@ -197,6 +197,8 @@ class HomeSheetsScreenshots {
         com.wdtt.client.ui.home.SheetAnchor.bottomPx = 784f
         // The main window's height, as the home screen stores it: not the sheet's own window.
         com.wdtt.client.ui.home.SheetAnchor.windowPx = 1600
+        // The «Режим» card 8 dp under the tiles, as on the home screen (xhdpi).
+        com.wdtt.client.ui.home.SheetAnchor.powerTopPx = 800f
         try {
             shot("anchored_$kind") {
                 StatSheet(kind, true, data, now - 5_076_000, true, 12_700.0, green, device = 48_300.0,
@@ -205,6 +207,7 @@ class HomeSheetsScreenshots {
         } finally {
             com.wdtt.client.ui.home.SheetAnchor.bottomPx = null
             com.wdtt.client.ui.home.SheetAnchor.windowPx = null
+            com.wdtt.client.ui.home.SheetAnchor.powerTopPx = null
         }
     }
 

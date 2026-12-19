@@ -86,12 +86,18 @@ internal object SheetAnchor {
      * on its first frame, and the sheet used to open at the fallback height and then jump.
      */
     var windowPx by mutableStateOf<Int?>(null)
+    /** Window Y of the top edge of the «Режим» card, px: the sheets rise a little above it. */
+    var powerTopPx by mutableStateOf<Float?>(null)
 }
+
+/** How far the sheet's top edge rises above the «Режим» card. */
+internal val SheetAbovePower = 4.dp
 
 internal object SheetStretch
 
 /**
- * The content height that makes the sheet stop just below the stats tiles with a 12 dp gap.
+ * The content height that makes the sheet's top stand [SheetAbovePower] above the «Режим» card
+ * (below the stats tiles), or 12 dp under the tiles when the card's position is unknown.
  * When the tiles' position is unknown (or the window is not measured yet), falls back to
  * [SHEET_FRACTION] of the screen. The anchored sheet height is clamped between 0.40 and 0.85
  * of the window so odd layouts stay sane.
@@ -104,8 +110,15 @@ internal fun sheetBodyMinHeight(): Dp {
     val windowHeightPx = SheetAnchor.windowPx ?: LocalView.current.rootView.height
     val anchorPx = SheetAnchor.bottomPx
     if (anchorPx != null && windowHeightPx > 0) {
-        val gapPx = with(density) { 12.dp.toPx() }
-        val sheetHeightPx = (windowHeightPx - (anchorPx + gapPx))
+        // Just above the «Режим» card when it stands under the tiles (not beside them in
+        // landscape), never over the tiles themselves; otherwise 12 dp under the tiles.
+        val powerTop = SheetAnchor.powerTopPx?.takeIf { it > anchorPx }
+        val topPx = if (powerTop != null) {
+            maxOf(powerTop - with(density) { SheetAbovePower.toPx() }, anchorPx + with(density) { 2.dp.toPx() })
+        } else {
+            anchorPx + with(density) { 12.dp.toPx() }
+        }
+        val sheetHeightPx = (windowHeightPx - topPx)
             .coerceIn(windowHeightPx * 0.40f, windowHeightPx * 0.85f)
         val sheetHeight = with(density) { sheetHeightPx.toDp() }
         return (sheetHeight - SheetHandle - ArdttSheetDefaults.BottomPadding - nav).coerceAtLeast(0.dp)

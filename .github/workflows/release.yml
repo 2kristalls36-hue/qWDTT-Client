@@ -69,6 +69,34 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Only yes or no, never a value.
+          SIMILAR_SECRETS: ${{ contains(toJSON(secrets), 'KEYSTORE') || contains(toJSON(secrets), 'KEY_ALIAS') }}
+          IN_VARIABLES: ${{ contains(toJSON(vars), 'KEYSTORE') || contains(toJSON(vars), 'KEY_ALIAS') }}
+        run: |
+          missing=""
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then missing="$missing ANDROID_$v"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Not set in $GITHUB_REPOSITORY:$missing" >&2
+            echo "Secrets with similar names: $SIMILAR_SECRETS; saved as variables: $IN_VARIABLES" >&2
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          printf '%s\n' \
+            "KEYSTORE_FILE=$keystore" \
+            "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" \
+            "KEY_ALIAS=$KEY_ALIAS" \
+            "KEY_PASSWORD=$KEY_PASSWORD" > local.properties
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -90,25 +118,6 @@ jobs:
           (yes || true) | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Prepare signing key
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!v}" ]; then echo "Secret for $v is not set" >&2; exit 1; fi
-          done
-          keystore="$RUNNER_TEMP/release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          printf '%s\n' \
-            "KEYSTORE_FILE=$keystore" \
-            "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" \
-            "KEY_ALIAS=$KEY_ALIAS" \
-            "KEY_PASSWORD=$KEY_PASSWORD" > local.properties
 
       - name: Build the test APK
         if: env.BETA == 'true'

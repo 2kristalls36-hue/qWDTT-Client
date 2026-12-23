@@ -48,9 +48,8 @@ class HomeScreenshots {
                 Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                     ProfileChip("Дом", "30 дней", SubscriptionTone.Normal, 25L) { opened = true }
                     StatusWords(
-                        Color.Green, 16.dp, if (connected.value) "Подключено" else "Подключение",
-                        false, if (connected.value) null else "4 из 6",
-                    )
+                        if (connected.value) "Подключено" else "Подключение", if (connected.value) null else "4 из 6", Color.White,
+                    ) { androidx.compose.foundation.layout.Box(it.background(Color.Green)) }
                     TrustedNetworkRow("Home", true) { removed = true }
                 }
             }

@@ -546,14 +546,7 @@ private val BADGE_TOUCH = 52.dp
 private fun StatusLine(
     state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, notice: String? = null,
 ) {
-    val colors = levelColors(level)
-    val scheme = MaterialTheme.colorScheme
-    val led = when (state) {
-        TunnelUiState.Off -> scheme.outline.copy(alpha = 0.5f)
-        else -> colors.accent
-    }
     val failed = stage?.failed == true
-    val ledColor by animateColorAsState(if (failed) PingColors.Bad else led, tween(300), label = "led")
     val text = when {
         stage != null -> com.wdtt.client.lite.ConnectionStages.line(stage)
         // Stopped by the system (e.g. another VPN took over): say why.
@@ -564,17 +557,41 @@ private fun StatusLine(
     }
     // Shown while connecting: which stage out of how many.
     val counter = stage?.takeIf { !it.failed && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
-    // The LED by the first line when the text runs to more.
-    val line = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-    StatusWords(ledColor, line, text, failed, counter)
+    val scheme = MaterialTheme.colorScheme
+    val look = com.wdtt.client.ui.theme.levelLook()
+    if (look != null) {
+        val word by animateColorAsState(
+            when {
+                failed -> com.wdtt.client.ui.theme.ArdttSurface.readable(PingColors.Bad, scheme.background)
+                state == TunnelUiState.Off -> scheme.onSurfaceVariant
+                else -> scheme.onSurface
+            },
+            tween(300), label = "word",
+        )
+        StatusWords(text, counter, word, androidx.compose.ui.text.font.FontWeight.Medium, markSize = 12.dp, gap = 10.dp) {
+            StatusEclipse(look, state, stage, notice != null, it)
+        }
+        return
+    }
+    // The simple mode: a flat dot.
+    val led = if (state == TunnelUiState.Off) scheme.outline.copy(alpha = 0.5f) else levelColors(level).accent
+    val ledColor by animateColorAsState(if (failed) PingColors.Bad else led, tween(300), label = "led")
+    StatusWords(text, counter, if (failed) PingColors.Bad else scheme.onSurfaceVariant) { Box(it.background(ledColor, CircleShape)) }
 }
 
 internal fun statusDescription(text: String, counter: String?): String =
     if (counter == null) text else "$text, $counter"
 
+/** The words of the status with a [mark] by their first line; one line for TalkBack, said when it changes. */
 @Composable
-internal fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, text: String, failed: Boolean, counter: String?) {
-    val scheme = MaterialTheme.colorScheme
+internal fun StatusWords(
+    text: String, counter: String?, color: Color,
+    weight: androidx.compose.ui.text.font.FontWeight? = null,
+    markSize: androidx.compose.ui.unit.Dp = 8.dp, gap: androidx.compose.ui.unit.Dp = 8.dp,
+    mark: @Composable (Modifier) -> Unit,
+) {
+    val style = MaterialTheme.typography.bodySmall
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
     Row(
         Modifier.clearAndSetSemantics {
             semanticText = AnnotatedString(text)
@@ -582,9 +599,9 @@ internal fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, tex
             liveRegion = LiveRegionMode.Polite
         },
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.padding(top = ((line - 8.dp) / 2).coerceAtLeast(0.dp)).size(8.dp).background(ledColor, CircleShape))
+        mark(Modifier.padding(top = ((line - markSize) / 2).coerceAtLeast(0.dp)).size(markSize))
+        Spacer(Modifier.width(gap))
         androidx.compose.animation.AnimatedContent(
             targetState = text,
             transitionSpec = {
@@ -593,14 +610,11 @@ internal fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, tex
             },
             label = "stage",
         ) { t ->
-            Text(
-                t,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (failed) PingColors.Bad else scheme.onSurfaceVariant,
-            )
+            Text(t, style = style, fontWeight = weight, color = color)
         }
         if (counter != null) {
-            Text(counter, style = MaterialTheme.typography.bodySmall, color = scheme.outline)
+            Spacer(Modifier.width(8.dp))
+            Text(counter, style = style, color = MaterialTheme.colorScheme.outline)
         }
     }
 }

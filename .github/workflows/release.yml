@@ -8,12 +8,15 @@ name: Release
 # Tags with -alpha/-beta/-rc become pre-releases, which the app does not offer.
 # Manual run without «publish»: a signed test build as an artifact, no release.
 # With «beta»: the same, versionName gets «b» (-Pbeta=true), arm64-v8a only and without the
-# unit tests: they are run before the branch is pushed.
+# unit tests: they are run before the branch is pushed. A push to the branch «beta» of the
+# private lab does the same.
 
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - beta
   workflow_dispatch:
     inputs:
       publish:
@@ -37,6 +40,8 @@ jobs:
     name: Build signed APKs
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      BETA: ${{ inputs.beta || github.ref == 'refs/heads/beta' }}
 
     steps:
       - name: Check out source
@@ -45,13 +50,13 @@ jobs:
           fetch-depth: 0
 
       - name: Refuse to publish a test build
-        if: inputs.beta && inputs.publish
+        if: env.BETA == 'true' && inputs.publish
         run: |
           echo "«beta» and «publish» cannot go together" >&2
           exit 1
 
       - name: Validate tag
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
           git fetch origin main
@@ -106,23 +111,23 @@ jobs:
             "KEY_PASSWORD=$KEY_PASSWORD" > local.properties
 
       - name: Build the test APK
-        if: inputs.beta
+        if: env.BETA == 'true'
         run: ./gradlew :app:assembleRelease -Pbeta=true -PtargetAbis=arm64-v8a --no-daemon
 
       - name: Test and build release APKs
-        if: ${{ !inputs.beta }}
+        if: env.BETA != 'true'
         run: ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
 
       - name: Verify signatures and name APKs
         shell: bash
         run: |
           mkdir -p dist
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$BETA" = true ]; then
+            version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)b"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
             version="${GITHUB_REF_NAME#v}"
           elif [ "${{ inputs.publish }}" = "true" ]; then
             version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          elif [ "${{ inputs.beta }}" = "true" ]; then
-            version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)b"
           else
             gradle_version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
             version="${gradle_version}-test-${GITHUB_SHA::7}"
@@ -144,7 +149,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload test build
-        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        if: env.BETA == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.publish)
         uses: actions/upload-artifact@v4
         with:
           name: qwdtt-client-${{ env.APP_VERSION }}
@@ -155,7 +160,7 @@ jobs:
       # In the private lab only: the test build is easier to take from a release page than from
       # an artifact. The app looks for updates in the public repository and does not see it.
       - name: Put the test build on the lab's release page
-        if: inputs.beta && github.event.repository.private
+        if: env.BETA == 'true' && github.event.repository.private
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,7 +169,7 @@ jobs:
             --title "Test build ${APP_VERSION}" --notes "Commit ${GITHUB_SHA::7}" --target "$GITHUB_SHA"
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' || inputs.publish
+        if: env.BETA != 'true' && (startsWith(github.ref, 'refs/tags/') || inputs.publish)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

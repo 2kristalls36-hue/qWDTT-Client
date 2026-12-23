@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -333,9 +332,8 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
         Modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = 5)
-            .liteCard(shape, scheme.surface)
+            .liteCard(shape)
             .frost(seed = 5, strength = 0.5f)
-            .then(if (active) Modifier.border(1.5.dp, scheme.primary.copy(alpha = 0.6f), shape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,

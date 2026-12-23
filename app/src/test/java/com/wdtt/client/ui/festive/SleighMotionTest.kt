@@ -126,6 +126,38 @@ class SleighMotionTest {
         assertTrue("a planted hoof does not slide forward: $slid of $planted", slid <= planted / 20)
     }
 
+    @Test fun aPlantedHoofKeepsUpWithTheSnowAtEverySpeed() {
+        val m = SleighMotion(seed = 5)
+        val hoof = FloatArray(2)
+        val legs = listOf(
+            Triple(J.FETLOCK_FORE_NEAR, true, false), Triple(J.FETLOCK_FORE_FAR, true, true),
+            Triple(J.FETLOCK_HIND_NEAR, false, false), Triple(J.FETLOCK_HIND_FAR, false, true),
+        )
+        val last = FloatArray(8) { Float.NaN }
+        var gone = 0f
+        var slid = 0f
+        // Setting off, the gallop, stopping. The snow goes by at 42 grid units a tab.
+        repeat(60 * 16) { frame ->
+            val before = m.pose.distance
+            m.advance(dt, frame < 60 * 10, 0f)
+            val snow = (m.pose.distance - before) * 42f
+            var k = 0
+            for (f in 2..3) for ((j, fore, far) in legs) {
+                hoofAt(SleighTrain.figures[f], m.pose.joints[f], j, fore, far, hoof)
+                val onSnow = m.speed > 0.05f && hoof[1] > SleighTrain.GROUND - 0.05f
+                if (onSnow && !last[k].isNaN()) {
+                    gone += snow
+                    slid += Math.abs(last[k] - hoof[0] - snow)
+                }
+                last[k] = if (onSnow) hoof[0] else Float.NaN
+                k++
+            }
+        }
+        println("planted hooves slide by ${slid / gone * 100f} % of the way of the snow")
+        assertTrue("hooves were down: $gone", gone > 500f)
+        assertTrue("slid ${slid / gone}", slid / gone < 0.12f)
+    }
+
     @Test fun itStopsTheColoursFadeAndTheBirdComesBack() {
         val m = SleighMotion(seed = 3)
         run(m, 12f, travel = true)

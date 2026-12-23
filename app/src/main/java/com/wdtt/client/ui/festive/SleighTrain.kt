@@ -84,9 +84,18 @@ object SleighTrain {
     internal val PERCH = Offset(31.75f, 7f)
     /** Where the reins leave Santa's mitten, in the hand's own place. */
     internal val MITTEN = Offset(19.5f, 11.8f)
-    /** Where the rope from behind reaches a reindeer's side, and where it leaves its collar. */
-    internal val TRACE_END = Offset(7.05f, 12.1f)
-    internal val COLLAR = Offset(26.8f, 11f)
+    /** Where the traces fasten to the front of the sleigh. */
+    internal val HITCH = Offset(28.1f, 17f)
+    /** On a reindeer: the ring on its girth the trace from behind comes to, where the one ahead leaves its collar. */
+    internal val TUG = Offset(16.82f, 13.3f)
+    internal val COLLAR = Offset(26.2f, 12.1f)
+    /** The ring on its pad the reins run through, and the ring of its bridle (on its head). */
+    internal val TERRET = Offset(16.8f, 9.65f)
+    internal val BIT = Offset(30.1f, 6.2f)
+    /** How wide the traces and the reins are, and the dark edge along them, grid units. */
+    internal const val TRACE_WIDE = 0.4f
+    internal const val REIN_WIDE = 0.24f
+    internal const val ROPE_EDGE = 0.12f
     /** Where Santa lays the reins down on the side of the sleigh. */
     internal val REINS_LAID = Offset(19.5f, 12.9f)
     /** The ground under the runners and hooves. */
@@ -331,7 +340,11 @@ private val ClockFace = Color(0xFFFFF4DC)
  * How far behind the near hind leg the far one stands, grid units: a little, so it shows
  * beside it without sticking out behind the rump.
  */
-internal const val FAR_HIND = -0.7f
+internal const val FAR_HIND = -0.8f
+/** How far in front of the near foreleg the far one stands, and where the near hooves are, grid units. */
+internal const val FAR_FORE = 1.2f
+internal const val FORE_HOOF = 24f
+internal const val HIND_HOOF = 11.65f
 
 /** The drift going by under the train: its shade by day, its top and shade by moonlight. */
 private val GroundShade = Color(0xFFA3B6D3)
@@ -420,20 +433,97 @@ private class Figure {
 
 private fun figure(body: Figure.() -> Unit): FigureData = Figure().apply(body).build()
 
+/**
+ * A curve through the points [p] (x, y, …) that thins from [w0] across at the first to [w1]
+ * at the last, its end round.
+ */
+private fun horn(w0: Float, w1: Float, vararg p: Float): Path {
+    val n = p.size / 2
+    val steps = 8 * (n - 1)
+    val xs = FloatArray(steps + 1)
+    val ys = FloatArray(steps + 1)
+    fun at(i: Int, k: Int) = p[i.coerceIn(0, n - 1) * 2 + k]
+    for (s in 0..steps) {
+        val i = (s / 8).coerceAtMost(n - 2)
+        val t = s / 8f - i
+        for (k in 0..1) {
+            val a = at(i - 1, k)
+            val b = at(i, k)
+            val c = at(i + 1, k)
+            val d = at(i + 2, k)
+            val v = 0.5f * (2f * b + (c - a) * t + (2f * a - 5f * b + 4f * c - d) * t * t + (3f * b - a - 3f * c + d) * t * t * t)
+            if (k == 0) xs[s] = v else ys[s] = v
+        }
+    }
+    val path = Path()
+    // One side out to the tip, the other back.
+    for (side in 0..1) for (q in 0..steps) {
+        val s = if (side == 0) q else steps - q
+        val dx = xs[(s + 1).coerceAtMost(steps)] - xs[(s - 1).coerceAtLeast(0)]
+        val dy = ys[(s + 1).coerceAtMost(steps)] - ys[(s - 1).coerceAtLeast(0)]
+        val l = kotlin.math.hypot(dx, dy).coerceAtLeast(1e-4f)
+        val h = (w0 + (w1 - w0) * s / steps) / 2f * (if (side == 0) 1f else -1f)
+        val x = xs[s] - dy / l * h
+        val y = ys[s] + dx / l * h
+        if (side == 0 && q == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    val tip = Path().apply { circle(xs[steps], ys[steps], w1 / 2f) }
+    return Path().apply { op(path, tip, androidx.compose.ui.graphics.PathOperation.Union) }
+}
+
+/**
+ * A reindeer's antler growing at ([x], [y]): the beam sweeps back and up and comes forward
+ * at its end, a tine over the brow, two along the beam, one behind. [lean] degrees forward.
+ */
+private fun Path.antler(x: Float, y: Float, lean: Float, size: Float) {
+    val a = lean * PI.toFloat() / 180f
+    val c = kotlin.math.cos(a) * size
+    val s = sin(a) * size
+    fun horned(w0: Float, w1: Float, vararg p: Float) {
+        val q = FloatArray(p.size)
+        for (i in p.indices step 2) {
+            q[i] = x + p[i] * c - p[i + 1] * s
+            q[i + 1] = y + p[i] * s + p[i + 1] * c
+        }
+        op(this, horn(w0 * size, w1 * size, *q), androidx.compose.ui.graphics.PathOperation.Union)
+    }
+    horned(0.82f, 0.36f, 0.05f, 0.15f, -0.75f, -1.15f, -2.35f, -1.95f, -3.75f, -2.75f, -4.45f, -4.1f, -4.05f, -5.5f)
+    horned(0.6f, 0.3f, -0.1f, -0.4f, 0.45f, -1.35f, 1.35f, -1.85f)
+    horned(0.56f, 0.3f, -1.35f, -1.45f, -1.15f, -2.7f, -0.45f, -3.55f)
+    horned(0.52f, 0.3f, -3.05f, -2.3f, -3f, -3.6f, -2.35f, -4.55f)
+    horned(0.46f, 0.28f, -4.05f, -3.05f, -4.9f, -3.3f, -5.45f, -3.95f)
+}
+
+/** The reindeer's trunk, from the rump over the withers to the chest and back along the belly. */
+private fun Path.deerBody() {
+    moveTo(10.6f, 9.75f)
+    cubicTo(12.9f, 9.45f, 15.2f, 10.25f, 17.4f, 10.05f)
+    cubicTo(18.9f, 9.9f, 19.9f, 9.1f, 21.2f, 8.85f)
+    cubicTo(23.5f, 8.5f, 25.7f, 9.8f, 26.2f, 11.9f)
+    cubicTo(26.5f, 13.4f, 25.8f, 14.7f, 24.3f, 15.1f)
+    cubicTo(22.5f, 15.5f, 20.5f, 15.3f, 18.7f, 14.85f)
+    cubicTo(16.8f, 14.35f, 15.1f, 13.7f, 13.9f, 13.3f)
+    cubicTo(13.3f, 14.1f, 12.3f, 14.7f, 11.2f, 14.6f)
+    cubicTo(9.6f, 14.45f, 8.6f, 13.2f, 8.5f, 11.8f)
+    cubicTo(8.45f, 10.6f, 9.3f, 9.9f, 10.6f, 9.75f)
+    close()
+}
+
 /** A reindeer's head, facing right (grid units of its figure). */
 private fun Path.deerHead() {
-    moveTo(24.6f, 4.9f)
+    moveTo(24.8f, 4.8f)
     // The back of the skull over to the forehead.
-    cubicTo(24.7f, 3.6f, 25.9f, 2.75f, 27.3f, 2.8f)
-    cubicTo(28.3f, 2.85f, 29f, 3.2f, 29.6f, 3.5f)
+    cubicTo(24.8f, 3.5f, 25.9f, 2.75f, 27.1f, 2.8f)
+    cubicTo(28.1f, 2.85f, 28.7f, 3.25f, 29.3f, 3.65f)
     // The bridge of the nose, gently down to the muzzle.
-    cubicTo(30.5f, 3.9f, 31.6f, 4.3f, 32.3f, 4.75f)
-    // The round muzzle and the chin.
-    cubicTo(33.2f, 5.3f, 33.3f, 6.6f, 32.4f, 7.15f)
-    cubicTo(31.6f, 7.65f, 30.4f, 7.75f, 29.5f, 7.55f)
-    // The jaw, back into the throat and up to the poll.
-    cubicTo(28.4f, 7.35f, 27.6f, 6.9f, 26.9f, 6.5f)
-    cubicTo(26.1f, 6.1f, 25.2f, 5.7f, 24.6f, 4.9f)
+    cubicTo(30.1f, 4.1f, 31.1f, 4.2f, 31.9f, 4.55f)
+    // The blunt muzzle and the chin.
+    cubicTo(32.9f, 5f, 33f, 6.2f, 32.2f, 6.75f)
+    cubicTo(31.5f, 7.25f, 30.5f, 7.2f, 29.7f, 7f)
+    // The round cheek, back into the throat and up to the poll.
+    cubicTo(28.8f, 7.1f, 28f, 7.35f, 27.1f, 7f)
+    cubicTo(25.8f, 6.6f, 24.8f, 5.9f, 24.8f, 4.8f)
     close()
 }
 
@@ -1018,322 +1108,416 @@ private fun sleigh() = figure {
 
 /**
  * A reindeer standing, facing right; the lead one has a red nose and a scarf, and no traces
- * in front of it.
+ * in front of it. Lean and long-legged: a deep chest, the belly drawn up to the flank, a
+ * round haunch, a pale mane down the throat, dark lower legs with a white sock over broad
+ * hooves, antlers swept back.
  */
 private fun reindeer(leads: Boolean) = figure {
-    root(16f, 13f)
-    // A leg: the haunch and gaskin (or the forearm) on [hip], the cannon on [knee], the
-    // pastern with the hoof on [fetlock]. Standing, a hind leg makes its natural zigzag.
-    // The coat of the leg and its hoof are one piece in [gid] (outlined round the whole of
-    // it). A segment and the round of its joint are separate shapes: drawn as one, their
-    // overlap would be left empty (they wind opposite ways).
-    fun leg(hip: Int, knee: Int, fetlock: Int, dx: Float, fore: Boolean, coat: Color, gap: Float, gid: Int) {
+    root(17f, 12f)
+    // A leg: the haunch and gaskin (or the shoulder and forearm) on [hip], the cannon on
+    // [knee], the pastern with the hoof on [fetlock]. Standing, a hind leg makes its natural
+    // zigzag. The coat of the leg and its hoof are one piece in [gid] (outlined round the
+    // whole of it). A segment and the round of its joint are separate shapes: drawn as one,
+    // their overlap would be left empty (they wind opposite ways).
+    fun leg(hip: Int, knee: Int, fetlock: Int, dx: Float, fore: Boolean, coat: Color, low: Color, sock: Color, gap: Float, gid: Int) {
         if (fore) {
-            joint(hip, 23.3f + dx, 13.2f) {
+            joint(hip, 22.9f + dx, 11.9f) {
                 group(gid) {
-                    // The shoulder and the forearm: it leaves the chest still broad, an elbow
-                    // behind, and tapers to the knee, as the thigh does behind.
                     fill(coat, gap = gap) {
-                        moveTo(20.9f + dx, 12.2f)
-                        lineTo(25.5f + dx, 12.2f)
-                        cubicTo(26f + dx, 13.8f, 25.5f + dx, 15.4f, 24.85f + dx, 16.5f)
-                        cubicTo(24.4f + dx, 17.3f, 24.05f + dx, 18.1f, 23.95f + dx, 18.8f)
-                        lineTo(22.9f + dx, 18.8f)
-                        cubicTo(22.75f + dx, 18.1f, 22.4f + dx, 17.5f, 21.85f + dx, 17f)
-                        cubicTo(21.2f + dx, 16.4f, 20.9f + dx, 15.6f, 20.85f + dx, 14.6f)
-                        cubicTo(20.8f + dx, 13.8f, 20.8f + dx, 13f, 20.9f + dx, 12.2f)
+                        moveTo(20.8f + dx, 11.8f)
+                        lineTo(25.3f + dx, 11.8f)
+                        cubicTo(25.7f + dx, 13.2f, 25.2f + dx, 14.5f, 24.55f + dx, 15.5f)
+                        cubicTo(24.1f + dx, 16.2f, 23.8f + dx, 16.8f, 23.66f + dx, 17.55f)
+                        lineTo(22.46f + dx, 17.55f)
+                        cubicTo(22.4f + dx, 16.7f, 22.15f + dx, 15.9f, 21.75f + dx, 15.2f)
+                        cubicTo(21.1f + dx, 14.2f, 20.7f + dx, 13.1f, 20.8f + dx, 11.8f)
                         close()
                     }
                 }
-                joint(knee, 23.42f + dx, 18.8f) {
+                joint(knee, 23.05f + dx, 17.5f) {
                     group(gid) {
-                        fill(coat, gap = gap) { poly(22.98f + dx, 18.7f, 23.88f + dx, 18.7f, 23.76f + dx, 21f, 23.06f + dx, 21f) }
-                        fill(coat, gap = gap) { circle(23.42f + dx, 18.8f, 0.48f) }
+                        fill(coat, gap = gap) { poly(22.5f + dx, 17.4f, 23.62f + dx, 17.4f, 23.44f + dx, 20.75f, 22.7f + dx, 20.75f) }
+                        fill(coat, gap = gap) { circle(23.08f + dx, 17.5f, 0.6f) }
+                        fill(low) {
+                            moveTo(22.6f + dx, 18.9f)
+                            quadraticTo(22.9f + dx, 18.7f, 23.1f + dx, 18f)
+                            quadraticTo(23.25f + dx, 18.6f, 23.54f + dx, 18.8f)
+                            lineTo(23.44f + dx, 20.75f)
+                            lineTo(22.7f + dx, 20.75f)
+                            close()
+                        }
                     }
-                    joint(fetlock, 23.4f + dx, 21f) {
+                    joint(fetlock, 23.07f + dx, 20.75f) {
                         group(gid) {
-                            fill(coat, gap = gap) { poly(23.05f + dx, 20.9f, 23.75f + dx, 20.9f, 24.15f + dx, 21.7f, 23.45f + dx, 21.8f) }
-                            fill(coat, gap = gap) { circle(23.41f + dx, 21f, 0.36f) }
-                            fill(Hoof, outline = 0.2f) { poly(23.15f + dx, 21.6f, 24.45f + dx, 21.5f, 24.8f + dx, 22.6f, 23.1f + dx, 22.6f) }
+                            hoof(23.07f + dx, low, sock, gap)
                         }
                     }
                 }
             }
         } else {
-            joint(hip, 10.6f + dx, 13.4f) {
+            joint(hip, 11.4f + dx, 11.8f) {
                 group(gid) {
                     fill(coat, gap = gap) {
-                        moveTo(8f + dx, 12.4f)
-                        lineTo(12.8f + dx, 12.6f)
-                        cubicTo(13.4f + dx, 13.6f, 13.1f + dx, 15f, 12.5f + dx, 15.9f)
-                        cubicTo(11.9f + dx, 16.9f, 11.4f + dx, 17.8f, 11.2f + dx, 18.9f)
-                        lineTo(10f + dx, 18.95f)
-                        cubicTo(9.7f + dx, 17.7f, 9.3f + dx, 16.7f, 9f + dx, 15.8f)
-                        cubicTo(8.5f + dx, 14.6f, 7.9f + dx, 13.4f, 8f + dx, 12.4f)
+                        moveTo(10.2f + dx, 11.1f)
+                        lineTo(14.1f + dx, 11.4f)
+                        cubicTo(14.7f + dx, 12.8f, 14.3f + dx, 14.3f, 13.3f + dx, 15.2f)
+                        cubicTo(12.3f + dx, 16f, 11.2f + dx, 16.6f, 10.72f + dx, 17.6f)
+                        lineTo(9.5f + dx, 17.6f)
+                        cubicTo(9.6f + dx, 16.8f, 9.75f + dx, 16f, 9.5f + dx, 15.1f)
+                        cubicTo(9.25f + dx, 14.2f, 8.75f + dx, 13.5f, 8.85f + dx, 12.7f)
+                        cubicTo(8.95f + dx, 11.9f, 9.5f + dx, 11.3f, 10.2f + dx, 11.1f)
                         close()
                     }
                 }
-                joint(knee, 10.6f + dx, 18.9f) {
+                joint(knee, 10.1f + dx, 17.5f) {
                     group(gid) {
-                        fill(coat, gap = gap) { poly(10.05f + dx, 18.8f, 11.1f + dx, 18.8f, 10.95f + dx, 21f, 10.2f + dx, 21f) }
-                        fill(coat, gap = gap) { circle(10.58f + dx, 18.9f, 0.53f) }
+                        fill(coat, gap = gap) { poly(9.48f + dx, 17.4f, 10.72f + dx, 17.4f, 11.12f + dx, 20.7f, 10.32f + dx, 20.8f) }
+                        fill(coat, gap = gap) { circle(10.1f + dx, 17.5f, 0.63f) }
+                        fill(low) {
+                            moveTo(9.87f + dx, 19f)
+                            quadraticTo(10.15f + dx, 18.7f, 10.3f + dx, 18f)
+                            quadraticTo(10.55f + dx, 18.55f, 10.88f + dx, 18.7f)
+                            lineTo(11.12f + dx, 20.7f)
+                            lineTo(10.32f + dx, 20.8f)
+                            close()
+                        }
                     }
-                    joint(fetlock, 10.58f + dx, 21f) {
+                    joint(fetlock, 10.72f + dx, 20.75f) {
                         group(gid) {
-                            fill(coat, gap = gap) { poly(10.2f + dx, 20.9f, 10.9f + dx, 20.9f, 11.3f + dx, 21.7f, 10.6f + dx, 21.8f) }
-                            fill(coat, gap = gap) { circle(10.57f + dx, 21f, 0.36f) }
-                            fill(Hoof, outline = 0.2f) { poly(10.3f + dx, 21.6f, 11.6f + dx, 21.5f, 11.95f + dx, 22.6f, 10.25f + dx, 22.6f) }
+                            hoof(10.72f + dx, low, sock, gap)
                         }
                     }
                 }
             }
         }
     }
+    val low = lerp(Deer, DeerDeep, 0.55f)
     // The far legs, a shade darker, behind the body; each outlined thinly.
-    leg(J.HIND_FAR, J.HOCK_FAR, J.FETLOCK_HIND_FAR, FAR_HIND, fore = false, coat = DeerDeep, gap = 0.18f, gid = 100)
-    leg(J.FORE_FAR, J.KNEE_FAR, J.FETLOCK_FORE_FAR, 1.1f, fore = true, coat = DeerDeep, gap = 0.18f, gid = 101)
-    // A short white tail.
-    joint(J.TAIL, 7.2f, 10.9f) {
+    leg(J.HIND_FAR, J.HOCK_FAR, J.FETLOCK_HIND_FAR, FAR_HIND, fore = false, coat = DeerDeep, low = DeerDeep.shade(0.14f), sock = Cream.shade(0.22f), gap = 0.16f, gid = 100)
+    leg(J.FORE_FAR, J.KNEE_FAR, J.FETLOCK_FORE_FAR, FAR_FORE, fore = true, coat = DeerDeep, low = DeerDeep.shade(0.14f), sock = Cream.shade(0.22f), gap = 0.16f, gid = 101)
+    // A short white tail, its hair in tufts.
+    joint(J.TAIL, 8.9f, 10.8f) {
         fill(Cream, gap = 0.15f) {
-            moveTo(7.3f, 10.6f)
-            cubicTo(6.1f, 9.3f, 4.7f, 9.5f, 4.4f, 10.5f)
-            cubicTo(5.2f, 10.8f, 6.1f, 11.6f, 6.9f, 12.1f)
+            moveTo(9.5f, 10.1f)
+            cubicTo(8.9f, 8.8f, 7.8f, 8.1f, 6.7f, 8.2f)
+            quadraticTo(6.9f, 8.65f, 6.3f, 9.05f)
+            quadraticTo(6.95f, 9.35f, 6.75f, 9.95f)
+            quadraticTo(7.45f, 10.05f, 7.6f, 10.75f)
+            quadraticTo(8.3f, 10.9f, 8.9f, 11.7f)
             close()
         }
+        line(DeerLight, 0.18f, Mono.Skip) {
+            moveTo(7.3f, 9.05f)
+            quadraticTo(8.1f, 9.5f, 8.6f, 10.3f)
+        }
     }
-    // The body, its belly lighter, a pale patch on the rump; then the near legs over it,
-    // all one piece: their outline is drawn first and the body over it, so the legs come out
-    // of the body (outlined only outside it) instead of being set under its edge.
+    // The far antler, darker, behind the head.
+    joint(J.NECK, 23f, 10f) {
+        joint(J.DEER_HEAD, 26f, 5.4f) {
+            fill(Antler.shade(0.2f), gap = 0.12f) { antler(27.9f, 3.25f, lean = 42f, size = 0.86f) }
+        }
+    }
+    // The body, the neck, the head and the near legs, all one piece: their outline is drawn
+    // first and they over it, so the legs and the neck come out of the body (outlined only
+    // outside it) instead of being set under its edge.
     group(102) {
-    // A reindeer's build, not a box: the withers high, a gentle dip in the back, the chest
-    // rounded out in front of the forelegs and deep between them, the belly rising to the
-    // flank, a round rump falling into the buttock.
-    fill(Deer, edges = true) {
-        moveTo(10.2f, 9.95f)
-        cubicTo(13.6f, 10.35f, 17.6f, 10.25f, 20.4f, 9.55f)
-        cubicTo(22.6f, 9f, 25.4f, 9.9f, 26.4f, 12.2f)
-        cubicTo(27.1f, 13.9f, 26.6f, 15.9f, 25.2f, 16.7f)
-        cubicTo(24f, 17.15f, 22.3f, 17.05f, 21f, 16.75f)
-        cubicTo(18.4f, 16.6f, 15.4f, 16.2f, 13.4f, 15.6f)
-        cubicTo(12.4f, 15.9f, 11.6f, 16.5f, 10.3f, 16.5f)
-        cubicTo(8.8f, 16.5f, 7.4f, 15.6f, 7f, 13.9f)
-        cubicTo(6.7f, 12.3f, 7.4f, 10.6f, 8.6f, 10.15f)
-        cubicTo(9.1f, 10f, 9.6f, 9.95f, 10.2f, 9.95f)
-        close()
-    }
-    // The pale underside from the chest to the flank, a pale patch on the rump.
+    fill(Deer, gap = 0.16f, edges = true) { deerBody() }
+    // The pale underside from the flank to the chest.
     fill(DeerLight, Mono.Skip) {
-        moveTo(13.5f, 15.7f)
-        cubicTo(15.5f, 16.2f, 18.5f, 16.5f, 21f, 16.75f)
-        cubicTo(22.3f, 17.05f, 24f, 17.15f, 25.2f, 16.7f)
-        cubicTo(26f, 16.3f, 26.6f, 15.3f, 26.8f, 14.2f)
-        cubicTo(26.3f, 15.6f, 25.2f, 16.4f, 23.6f, 16.6f)
-        cubicTo(20.8f, 16.7f, 17f, 15.9f, 13.5f, 15.7f)
+        moveTo(14.2f, 13.42f)
+        cubicTo(15.4f, 13.8f, 17f, 14.4f, 18.7f, 14.85f)
+        cubicTo(20.5f, 15.3f, 22.5f, 15.5f, 24.3f, 15.1f)
+        cubicTo(23.2f, 14.9f, 21.2f, 14.7f, 19.4f, 14.2f)
+        cubicTo(17.4f, 13.65f, 15.8f, 13.2f, 14.2f, 13.42f)
         close()
-        oval(8.1f, 12.3f, 1.05f, 1.3f)
     }
-    line(DeerDeep, 0.35f, Mono.Skip) {
-        moveTo(10.5f, 10.15f)
-        cubicTo(14f, 10.45f, 18f, 10.25f, 21f, 9.45f)
-    }
-    leg(J.HIND_NEAR, J.HOCK_NEAR, J.FETLOCK_HIND_NEAR, 0f, fore = false, coat = Deer, gap = 0.3f, gid = 102)
-    leg(J.FORE_NEAR, J.KNEE_NEAR, J.FETLOCK_FORE_NEAR, 0f, fore = true, coat = Deer, gap = 0.3f, gid = 102)
-    }
-    // The harness: a saddle pad edged in gold with tassels, the girth strap (cut) with a
-    // buckle; on the lead's pad a gold star, on the other one a sprig of holly.
-    fill(Harness, Mono.Skip) { round(13.2f, 9.85f, 5.6f, 3.3f, 0.8f) }
-    line(Gold, 0.3f, Mono.Skip) { round(13.35f, 10f, 5.3f, 3f, 0.7f) }
-    line(Gold, 0.16f, Mono.Skip) {
-        for (k in 0 until 6) seg(13.7f + k * 0.95f, 13.15f, 13.7f + k * 0.95f, 13.75f)
-    }
-    fill(Harness.shade(0.15f), Mono.Cut) { rect(15.6f, 9.75f, 0.9f, 6.75f) }
-    fill(Gold) { rect(15.5f, 13.95f, 1.1f, 1f) }
-    if (leads) {
-        fill(Gold, Mono.Skip) { star(17.65f, 11.45f, 0.75f) }
-    } else {
-        fill(Holly, Mono.Skip) {
-            oval(17.2f, 11.25f, 0.7f, 0.32f)
-            oval(18.1f, 11.65f, 0.7f, 0.32f)
+    // The coat is darker along the back, in three soft layers.
+    for (k in 0..2) fill(DeerDeep.copy(alpha = 0.2f), Mono.Skip) {
+        val low = k * 0.33f
+        val back = Path().apply {
+            moveTo(8f, 9f)
+            lineTo(22f, 8f)
+            lineTo(22f, 9.55f + low)
+            cubicTo(19.8f, 10f + low, 18.8f, 10.75f + low, 17.2f, 10.8f + low)
+            cubicTo(15f, 10.9f + low, 12.8f, 10.2f + low, 11f, 10.35f + low)
+            cubicTo(9.8f, 10.5f + low, 9.2f, 11f + low, 8.4f, 11.6f)
+            close()
         }
-        fill(CandyRed, Mono.Skip) {
-            circle(17.6f, 11.7f, 0.22f)
-            circle(17.95f, 11.3f, 0.22f)
-        }
+        op(Path().apply { deerBody() }, back, androidx.compose.ui.graphics.PathOperation.Intersect)
     }
-    // The traces along its side up to the collar, under the girth strap; the rope coming to
-    // them from behind is drawn across the tabs (see the reins), in the same leather.
-    line(Leather, 0.45f, Mono.Skip, gap = 0.25f) {
-        moveTo(SleighTrain.TRACE_END.x, SleighTrain.TRACE_END.y)
-        cubicTo(10f, 12.15f, 13f, 12.05f, 15.6f, 11.95f)
-        moveTo(16.5f, 11.9f)
-        cubicTo(18.5f, 11.8f, 20.6f, 11.1f, 22.2f, 10.1f)
-    }
-    // The neck and head: they lift, lower and turn together.
-    joint(J.NECK, 22.8f, 10f) {
-        // Curved, its crest rising to the poll and its throat falling to the chest; set into
-        // the body: no light or shade along its foot.
-        fill(Deer, edgeShape = {
-            moveTo(20.8f, 10.4f)
-            cubicTo(22.6f, 8.9f, 23.9f, 6.9f, 24.7f, 4.6f)
-            lineTo(26.6f, 5.6f)
-            cubicTo(27.6f, 6.1f, 28.2f, 6.6f, 28.1f, 7.3f)
-            cubicTo(27.9f, 9.2f, 27.2f, 11.2f, 25.8f, 13f)
+    joint(J.NECK, 23f, 10f) {
+        // Slender, its crest rising in a curve to the poll; set into the body: no light or
+        // shade along its foot.
+        fill(Deer, gap = 0.16f, edges = true, edgeShape = {
+            moveTo(20.6f, 9.7f)
+            cubicTo(22.5f, 8.8f, 23.7f, 7.2f, 24.3f, 4.6f)
+            lineTo(26.8f, 5.6f)
+            cubicTo(26.9f, 8f, 26.7f, 10.2f, 25.9f, 12.4f)
             lineTo(26f, 20f)
             lineTo(19.5f, 20f)
             close()
         }) {
-            moveTo(20.8f, 10.4f)
-            cubicTo(22.6f, 8.9f, 23.9f, 6.9f, 24.7f, 4.6f)
-            lineTo(26.6f, 5.6f)
-            cubicTo(27.6f, 6.1f, 28.2f, 6.6f, 28.1f, 7.3f)
-            cubicTo(27.9f, 9.2f, 27.2f, 11.2f, 25.8f, 13f)
+            moveTo(20.6f, 9.7f)
+            cubicTo(22.5f, 8.8f, 23.7f, 7.2f, 24.3f, 4.6f)
+            lineTo(26.8f, 5.6f)
+            cubicTo(26.9f, 8f, 26.7f, 10.2f, 25.9f, 12.4f)
             close()
         }
-        // A soft white ruff down the throat, its front edge in small tufts.
+        joint(J.DEER_HEAD, 26f, 5.4f) {
+            // The head: a round skull, a gentle bridge down to a soft blunt muzzle, a round
+            // cheek; a bridle, a smile, a blush, a big eye. Where it is set on the neck it gets
+            // no light or shade.
+            fill(Deer, gap = 0.16f, edges = true, edgeShape = {
+                val head = Path().apply { deerHead() }
+                val neck = Path().apply { poly(24.3f, 4.9f, 27f, 6.4f, 28.4f, 7.2f, 28.2f, 10f, 23.4f, 10f) }
+                op(head, neck, androidx.compose.ui.graphics.PathOperation.Union)
+            }) { deerHead() }
+        }
+    }
+    leg(J.HIND_NEAR, J.HOCK_NEAR, J.FETLOCK_HIND_NEAR, 0f, fore = false, coat = Deer, low = low, sock = Cream, gap = 0.16f, gid = 102)
+    leg(J.FORE_NEAR, J.KNEE_NEAR, J.FETLOCK_FORE_NEAR, 0f, fore = true, coat = Deer, low = low, sock = Cream, gap = 0.16f, gid = 102)
+    // The muscles under the coat: the shoulder blade and the round of the haunch.
+    line(DeerDeep.copy(alpha = 0.45f), 0.26f, Mono.Skip) {
+        moveTo(21f, 10.3f)
+        cubicTo(20.2f, 11.6f, 20.3f, 13.1f, 21.2f, 14.5f)
+        moveTo(13.2f, 10.7f)
+        cubicTo(14.3f, 11.5f, 14.6f, 12.6f, 13.9f, 13.9f)
+    }
+    }
+    // The harness: a blanket over the back, edged in gold with a fringe, the girth strap
+    // (cut) under it; on the lead's blanket a gold star, on the other one a sprig of holly.
+    line(Gold, 0.2f, Mono.Skip) {
+        for (k in 0 until 8) {
+            val x = 14.35f + k * 0.68f
+            val y = 12.75f + 0.45f * sin(PI.toFloat() * (k + 0.5f) / 8f)
+            seg(x, y, x - 0.05f, y + 0.55f)
+        }
+    }
+    fill(Harness.shade(0.15f), Mono.Cut) { poly(16.35f, 10f, 17.25f, 10f, 17.3f, 14.46f, 16.4f, 14.2f) }
+    fill(Harness, Mono.Skip, gap = 0.12f) { blanket() }
+    line(Gold, 0.26f, Mono.Skip) {
+        moveTo(14.28f, 12.45f)
+        cubicTo(15.7f, 13.05f, 17.9f, 13.05f, 19.32f, 12.45f)
+    }
+    line(Harness.shade(0.3f), 0.16f, Mono.Skip) {
+        moveTo(14.35f, 11.95f)
+        cubicTo(15.7f, 12.5f, 17.9f, 12.5f, 19.3f, 11.95f)
+    }
+    if (leads) {
+        fill(Gold, Mono.Skip) { star(16.8f, 11.1f, 0.75f) }
+    } else {
+        fill(Holly, Mono.Skip) {
+            oval(16.3f, 10.95f, 0.62f, 0.32f)
+            oval(17.3f, 11.1f, 0.62f, 0.32f)
+        }
+        fill(Gold, Mono.Skip) {
+            circle(16.7f, 11.4f, 0.24f)
+            circle(17f, 11.05f, 0.24f)
+        }
+    }
+    // The trace along its side from the collar to the ring on the girth; from there on it is
+    // drawn across the tabs, as the reins are (see the ropes). A ring on the pad for the reins.
+    line(Leather, SleighTrain.TRACE_WIDE, Mono.Skip, gap = SleighTrain.ROPE_EDGE) {
+        moveTo(23.2f, 11.2f)
+        cubicTo(21.4f, 12.3f, 19.2f, 13.1f, SleighTrain.TUG.x, SleighTrain.TUG.y)
+    }
+    line(Gold, 0.24f, Mono.Skip, gap = 0.08f) { circle(SleighTrain.TUG.x, SleighTrain.TUG.y, 0.44f) }
+    line(Gold, 0.22f, gap = 0.08f) { circle(SleighTrain.TERRET.x, SleighTrain.TERRET.y, 0.36f) }
+    // On the neck and head, which lift, lower and turn together.
+    joint(J.NECK, 23f, 10f) {
+        // The mane: long pale hair from the jaw to the chest, in locks.
         fill(Cream) {
-            fun at(t: Float, out: FloatArray) {
-                val u = 1f - t
-                out[0] = u * u * u * 28.1f + 3f * u * u * t * 27.9f + 3f * u * t * t * 27.2f + t * t * t * 25.8f
-                out[1] = u * u * u * 7.3f + 3f * u * u * t * 9.2f + 3f * u * t * t * 11.2f + t * t * t * 13f
-            }
-            val p = FloatArray(2)
-            val q = FloatArray(2)
-            val n = 40
-            for (k in 0..n) {
-                val t = 0.03f + 0.9f * k / n
-                at(t, p)
-                at(t + 0.01f, q)
-                val dx = q[0] - p[0]
-                val dy = q[1] - p[1]
-                val len = kotlin.math.sqrt(dx * dx + dy * dy)
-                // Outward (to the front of the throat), tufted.
-                val tuft = 0.28f * kotlin.math.abs(sin(t * PI.toFloat() * 7f))
-                val x = p[0] + dy / len * tuft
-                val y = p[1] - dx / len * tuft
-                if (k == 0) moveTo(x, y) else lineTo(x, y)
-            }
-            for (k in n downTo 0) {
-                val t = 0.03f + 0.9f * k / n
-                at(t, p)
-                at(t + 0.01f, q)
-                val dx = q[0] - p[0]
-                val dy = q[1] - p[1]
-                val len = kotlin.math.sqrt(dx * dx + dy * dy)
-                // Inward, narrowing towards the chest.
-                val w = 1.3f - 0.6f * t
-                lineTo(p[0] - dy / len * w, p[1] + dx / len * w)
-            }
+            moveTo(25.2f, 6.4f)
+            quadraticTo(26.1f, 7f, 27.2f, 7.1f)
+            quadraticTo(27.6f, 7.6f, 27.35f, 8.5f)
+            quadraticTo(28f, 9.1f, 27.6f, 10.1f)
+            quadraticTo(28f, 10.9f, 27.4f, 11.8f)
+            quadraticTo(27.5f, 12.8f, 26.7f, 13.5f)
+            quadraticTo(26.4f, 14.2f, 25.6f, 14.5f)
+            quadraticTo(25.5f, 13.7f, 24.9f, 13.2f)
+            quadraticTo(25.1f, 12.3f, 24.6f, 11.7f)
+            quadraticTo(25.2f, 11f, 24.9f, 10.2f)
+            quadraticTo(25.5f, 9.6f, 25.1f, 8.8f)
+            quadraticTo(25.5f, 8.2f, 25.2f, 7.4f)
+            quadraticTo(25.4f, 7f, 25.2f, 6.4f)
             close()
+        }
+        line(DeerLight, 0.2f, Mono.Skip) {
+            moveTo(26.7f, 7.9f)
+            quadraticTo(26.8f, 8.6f, 26.4f, 9.5f)
+            moveTo(26.6f, 10.6f)
+            quadraticTo(26.6f, 11.6f, 26f, 12.5f)
         }
         if (leads) {
-            // A green scarf with white stripes, its ends flying back.
-            fill(Mitten, gap = 0.2f) { poly(24.2f, 6.2f, 27.9f, 7.1f, 27.4f, 8.3f, 23.6f, 7.4f) }
-            joint(J.SCARF, 24.2f, 7f) {
-                fill(Mitten, gap = 0.18f) {
-                    poly(24.4f, 6.6f, 21.6f, 7f, 21.2f, 7.9f, 24.2f, 7.7f)
-                    poly(24.1f, 7.3f, 22.2f, 8.4f, 22.3f, 9.2f, 24.4f, 7.9f)
+            // A green scarf with white stripes wound round the neck, its fringed ends flying back.
+            joint(J.SCARF, 23.5f, 7.05f) {
+                fill(Mitten.shade(0.12f), gap = 0.14f) {
+                    moveTo(23.8f, 7f)
+                    cubicTo(22.8f, 7.3f, 22.3f, 8.35f, 21.1f, 8.3f)
+                    lineTo(21.15f, 9.4f)
+                    cubicTo(22.7f, 9.5f, 23.3f, 8.6f, 24f, 8.2f)
+                    close()
                 }
-                line(Color.White, 0.2f, Mono.Skip) {
-                    seg(22.6f, 6.95f, 22.4f, 7.8f)
-                    seg(23.4f, 6.85f, 23.2f, 7.75f)
-                    seg(22.9f, 8.1f, 23.2f, 8.65f)
+                fill(Mitten, gap = 0.14f) {
+                    moveTo(23.9f, 6.5f)
+                    cubicTo(22.7f, 5.95f, 21.7f, 7f, 20.3f, 6.35f)
+                    lineTo(19.95f, 7.5f)
+                    cubicTo(21.4f, 8.1f, 22.4f, 7.15f, 23.6f, 7.8f)
+                    close()
+                }
+                line(Color.White, 0.24f, Mono.Skip) {
+                    seg(21.15f, 6.62f, 20.85f, 7.72f)
+                    seg(22.35f, 6.5f, 22.15f, 7.55f)
+                    seg(21.9f, 8.25f, 22.1f, 9.3f)
+                }
+                line(Mitten.shade(0.2f), 0.16f, Mono.Skip) {
+                    for (k in 0..3) {
+                        seg(20.27f - k * 0.1f, 6.45f + k * 0.32f, 19.75f - k * 0.1f, 6.35f + k * 0.34f)
+                        seg(21.12f, 8.4f + k * 0.3f, 20.6f, 8.45f + k * 0.32f)
+                    }
                 }
             }
-            line(Color.White, 0.2f, Mono.Skip) {
-                seg(25.1f, 6.45f, 24.7f, 7.6f)
-                seg(26.3f, 6.75f, 25.9f, 7.9f)
-                seg(27.4f, 7f, 27.0f, 8.15f)
+            fill(Mitten, gap = 0.14f) {
+                moveTo(23.75f, 6.05f)
+                cubicTo(24.8f, 7f, 26.3f, 7.45f, 27.65f, 7f)
+                cubicTo(28.15f, 7.35f, 28.05f, 8.3f, 27.5f, 8.6f)
+                cubicTo(25.8f, 9.05f, 23.9f, 8.5f, 22.85f, 7.45f)
+                cubicTo(22.75f, 6.85f, 23.2f, 6.2f, 23.75f, 6.05f)
+                close()
+            }
+            line(Color.White, 0.24f, Mono.Skip) {
+                moveTo(24.6f, 6.75f)
+                quadraticTo(24.15f, 7.4f, 24.1f, 8.2f)
+                moveTo(25.8f, 7.2f)
+                quadraticTo(25.4f, 7.9f, 25.45f, 8.68f)
+                moveTo(27f, 7.2f)
+                quadraticTo(26.75f, 7.9f, 26.85f, 8.68f)
             }
         }
-        // The head nods on the neck.
-        joint(J.DEER_HEAD, 26.2f, 5.6f) {
-        // Antlers: two branching beams.
-        line(Antler, 0.62f, gap = 0.12f) {
-            moveTo(26.5f, 3.6f)
-            cubicTo(25.9f, 2.2f, 24.7f, 1.3f, 22.9f, 1f)
-            seg(25.4f, 2f, 25.8f, 0.4f)
-            seg(24.2f, 1.4f, 23.9f, 0.4f)
-            seg(23.6f, 1.15f, 22.6f, 0.4f)
-            moveTo(27.7f, 3.6f)
-            cubicTo(28f, 2.2f, 29.2f, 1.2f, 30.8f, 0.8f)
-            seg(28.6f, 1.9f, 28.2f, 0.4f)
-            seg(29.8f, 1.2f, 30.1f, 0.3f)
-            seg(28f, 2.9f, 29.5f, 2.7f)
-            seg(30.4f, 0.95f, 31.4f, 0.4f)
+        joint(J.DEER_HEAD, 26f, 5.4f) {
+        fill(Antler, gap = 0.12f, edges = true) { antler(26.7f, 3.35f, lean = 0f, size = 1f) }
+        // A tuft of hair over the brow.
+        fill(DeerDeep) {
+            moveTo(26.2f, 3.2f)
+            quadraticTo(26.9f, 2.6f, 27.7f, 2.85f)
+            quadraticTo(28.2f, 3.1f, 28.7f, 3.75f)
+            quadraticTo(28f, 3.6f, 27.7f, 3.65f)
+            quadraticTo(27.4f, 3.45f, 27f, 3.75f)
+            quadraticTo(26.8f, 3.4f, 26.2f, 3.2f)
+            close()
         }
         // The ear laid back.
-        joint(J.EAR, 26f, 4.4f) {
+        joint(J.EAR, 25.9f, 4.4f) {
             fill(DeerDeep, gap = 0.15f) {
-                moveTo(26.3f, 3.9f)
-                cubicTo(25.3f, 2.9f, 24.1f, 2.7f, 23.5f, 3.1f)
-                cubicTo(24.1f, 3.9f, 25.1f, 4.5f, 25.9f, 4.7f)
+                moveTo(26.2f, 3.9f)
+                cubicTo(25.2f, 3.1f, 23.9f, 3.2f, 23.1f, 3.8f)
+                cubicTo(23.8f, 4.6f, 24.9f, 5f, 25.9f, 4.8f)
                 close()
             }
             fill(Rosy, Mono.Skip) {
-                moveTo(25.8f, 4.1f)
-                cubicTo(25.1f, 3.5f, 24.5f, 3.3f, 24.2f, 3.4f)
-                cubicTo(24.7f, 3.9f, 25.2f, 4.2f, 25.7f, 4.4f)
+                moveTo(25.6f, 4.1f)
+                cubicTo(24.9f, 3.7f, 24.3f, 3.7f, 23.9f, 3.9f)
+                cubicTo(24.4f, 4.3f, 25f, 4.5f, 25.6f, 4.5f)
                 close()
             }
         }
-        // The head: a round skull, a gentle bridge down to a round muzzle, the jaw curving
-        // back into the throat; a bridle, a smile, a blush, a big eye. Where it is set on the
-        // neck it gets no light or shade.
-        fill(Deer.tint(0.06f), edgeShape = {
-            val head = Path().apply { deerHead() }
-            val neck = Path().apply { poly(24.3f, 4.9f, 27f, 6.4f, 28.6f, 7.4f, 28.4f, 10f, 23.4f, 10f) }
-            op(head, neck, androidx.compose.ui.graphics.PathOperation.Union)
-        }) { deerHead() }
-        fill(DeerLight, Mono.Skip) { oval(31.4f, 6.25f, 1.45f, 0.95f) }
+        fill(DeerLight, Mono.Skip) { oval(31.3f, 6.05f, 1.4f, 0.98f) }
         line(Hoof, 0.15f, Mono.Skip) {
-            moveTo(30.4f, 7.15f)
-            cubicTo(30.9f, 7.5f, 31.5f, 7.45f, 31.9f, 7.1f)
+            moveTo(30.2f, 6.85f)
+            cubicTo(30.7f, 7.2f, 31.3f, 7.15f, 31.7f, 6.8f)
         }
-        fill(Rosy.copy(alpha = 0.7f), Mono.Skip) { oval(29.4f, 6.4f, 0.55f, 0.38f) }
+        fill(Rosy.copy(alpha = 0.7f), Mono.Skip) { oval(28.7f, 6.35f, 0.55f, 0.36f) }
         line(Harness, 0.28f, Mono.Skip) {
-            moveTo(30.05f, 3.85f)
-            lineTo(30.55f, 7.55f)
-            moveTo(30.3f, 5.9f)
-            lineTo(27.2f, 4.1f)
+            moveTo(29.95f, 4f)
+            lineTo(30.15f, 7.15f)
+            moveTo(30.1f, 6.2f)
+            cubicTo(28.9f, 5.95f, 27.3f, 5.75f, 26.2f, 4.5f)
         }
-        fill(Gold, Mono.Skip) { circle(30.32f, 5.9f, 0.22f) }
-        joint(J.EYE, 28.55f, 4.95f) {
-            fill(Color.White, Mono.Cut) { circle(28.55f, 4.95f, 0.48f) }
-            joint(J.PUPIL, 28.65f, 4.95f) {
-                fill(Eye, Mono.Skip) { circle(28.68f, 4.98f, 0.31f) }
-                fill(Color.White, Mono.Skip) { circle(28.78f, 4.86f, 0.1f) }
+        fill(Gold, Mono.Skip) { circle(SleighTrain.BIT.x, SleighTrain.BIT.y, 0.24f) }
+        joint(J.EYE, 28.3f, 4.75f) {
+            fill(Color.White, Mono.Cut) { oval(28.3f, 4.75f, 0.5f, 0.56f) }
+            joint(J.PUPIL, 28.4f, 4.8f) {
+                fill(Eye, Mono.Skip) { oval(28.38f, 4.8f, 0.4f, 0.47f) }
+                fill(Color.White, Mono.Skip) {
+                    circle(28.52f, 4.6f, 0.15f)
+                    circle(28.24f, 4.98f, 0.07f)
+                }
             }
-            line(Eye, 0.12f, Mono.Skip) {
-                seg(28.25f, 4.5f, 28.05f, 4.2f)
-                seg(28.55f, 4.45f, 28.5f, 4.1f)
-                seg(28.85f, 4.5f, 28.95f, 4.2f)
+            line(Eye, 0.17f, Mono.Skip) {
+                moveTo(27.45f, 4.55f)
+                quadraticTo(27.75f, 4.2f, 28.3f, 4.17f)
+                quadraticTo(28.7f, 4.2f, 28.85f, 4.5f)
+                seg(27.75f, 4.33f, 27.4f, 4.15f)
             }
         }
         if (leads) {
             // The red nose, glowing, in its colour even in the silhouette.
-            fill(CandyRed.copy(alpha = 0.3f), Mono.Own, lit = true) { circle(32.5f, 5.9f, 2.1f) }
-            fill(CandyRed, Mono.Own, lit = true) { circle(32.5f, 5.9f, 0.95f) }
-            fill(Color.White.copy(alpha = 0.75f), Mono.Own, lit = true) { circle(32.2f, 5.6f, 0.3f) }
+            fill(CandyRed.copy(alpha = 0.14f), Mono.Own, lit = true) { circle(32.5f, 5.6f, 2.1f) }
+            fill(CandyRed.copy(alpha = 0.2f), Mono.Own, lit = true) { circle(32.5f, 5.6f, 1.5f) }
+            fill(CandyRed, Mono.Own, lit = true) { circle(32.5f, 5.6f, 0.95f) }
+            fill(Color.White.copy(alpha = 0.75f), Mono.Own, lit = true) { circle(32.2f, 5.3f, 0.3f) }
         } else {
-            fill(Hoof) { circle(32.4f, 5.95f, 0.65f) }
-            fill(Color.White.copy(alpha = 0.5f), Mono.Skip) { circle(32.2f, 5.75f, 0.18f) }
+            fill(Hoof) { oval(32.3f, 5.5f, 0.68f, 0.58f) }
+            fill(Color.White.copy(alpha = 0.5f), Mono.Skip) { circle(32.1f, 5.3f, 0.18f) }
         }
         }
     }
-    // The collar with three bells.
-    fill(Harness, Mono.Cut) { poly(21.8f, 9.6f, 22.6f, 8.5f, 27f, 10.3f, 26.4f, 11.5f) }
-    line(Gold, 0.2f, Mono.Skip) { seg(22.1f, 9.25f, 26.7f, 11.1f) }
-    fill(Gold, gap = 0.15f) {
-        circle(23f, 10f, 0.5f)
-        circle(24.4f, 10.65f, 0.5f)
-        circle(25.8f, 11.3f, 0.5f)
+    // The collar lying round the foot of the neck, edged in gold, with three bells under it.
+    fun collar(dy: Float): Path.() -> Unit = {
+        moveTo(21.45f - 0.35f * dy, 8.75f + dy)
+        cubicTo(21.9f - 0.3f * dy, 10.5f + dy, 23.9f, 11.65f + dy, 26.75f, 11.45f + dy)
     }
-    line(GoldDeep, 0.1f, Mono.Skip) {
-        seg(22.75f, 10.2f, 23.25f, 10.2f)
-        seg(24.15f, 10.85f, 24.65f, 10.85f)
-        seg(25.55f, 11.5f, 26.05f, 11.5f)
+    line(Harness, 1.05f, Mono.Cut, gap = 0.12f, body = collar(0f))
+    line(Gold, 0.18f, Mono.Skip, body = collar(-0.4f))
+    line(Gold, 0.18f, Mono.Skip, body = collar(0.4f))
+    for (k in 0..2) {
+        val x = floatArrayOf(22.45f, 24f, 25.7f)[k]
+        val y = floatArrayOf(11.05f, 12.05f, 12.45f)[k]
+        fill(Gold, gap = 0.13f) { circle(x, y, 0.5f) }
+        fill(Color.White.copy(alpha = 0.55f), Mono.Skip) { circle(x - 0.16f, y - 0.18f, 0.13f) }
+        line(GoldDeep.shade(0.35f), 0.12f, Mono.Skip) { seg(x - 0.3f, y + 0.16f, x + 0.3f, y + 0.16f) }
     }
+}
 
+/** The blanket on a reindeer's back, following it, its lower edge hanging in a curve. */
+private fun Path.blanket() {
+    moveTo(14.55f, 9.92f)
+    cubicTo(15.9f, 10.15f, 17.6f, 10.15f, 19f, 9.68f)
+    cubicTo(19.35f, 10.7f, 19.45f, 11.8f, 19.4f, 12.65f)
+    cubicTo(17.9f, 13.3f, 15.7f, 13.3f, 14.2f, 12.65f)
+    cubicTo(14.15f, 11.7f, 14.25f, 10.7f, 14.55f, 9.92f)
+    close()
+}
+
+/** The pastern in its white sock and the broad cloven hoof of a leg whose fetlock is at [x]. */
+private fun Figure.hoof(x: Float, low: Color, sock: Color, gap: Float) {
+    fill(low, gap = gap) { poly(x - 0.4f, 20.65f, x + 0.4f, 20.6f, x + 0.98f, 21.6f, x + 0.15f, 21.8f) }
+    fill(low, gap = gap) { circle(x, 20.75f, 0.42f) }
+    // The hoof: two toes, the split between them a lighter line; a dewclaw behind.
+    fill(Hoof, gap = gap) {
+        moveTo(x + 0.05f, 21.5f)
+        lineTo(x + 1f, 21.35f)
+        cubicTo(x + 1.4f, 21.7f, x + 1.68f, 22.15f, x + 1.74f, 22.6f)
+        lineTo(x + 0.02f, 22.6f)
+        cubicTo(x - 0.05f, 22.2f, x - 0.02f, 21.8f, x + 0.05f, 21.5f)
+        close()
+    }
+    line(Hoof.tint(0.3f), 0.1f, Mono.Skip) {
+        moveTo(x + 0.62f, 21.75f)
+        quadraticTo(x + 0.95f, 22.1f, x + 1.02f, 22.55f)
+    }
+    fill(Hoof) { circle(x - 0.36f, 21.35f, 0.17f) }
+    // The sock, its hair falling over the hoof in points.
+    fill(sock) {
+        moveTo(x - 0.42f, 20.75f)
+        quadraticTo(x - 0.1f, 20.35f, x + 0.4f, 20.6f)
+        lineTo(x + 1f, 21.45f)
+        lineTo(x + 0.78f, 21.72f)
+        lineTo(x + 0.52f, 21.55f)
+        lineTo(x + 0.3f, 21.88f)
+        lineTo(x + 0.08f, 21.6f)
+        close()
+    }
 }
 
 /**
@@ -1702,49 +1886,80 @@ fun DrawScope.drawSleighTab(
         out[1] = top + at.y(joint, gx, gy) * unit
     }
 
-    val laidAt = FloatArray(2)
-    /**
-     * One rope, whole, across the tabs it passes (each tab draws all of it and shows its own
-     * part, so the parts meet without a step): [r] 1 — the reins, from Santa's mitten (or the
-     * side of the sleigh where he laid them) to the first reindeer's side; 2 — the traces from
-     * its collar to the lead one's side. Leather with a darker edge; in the silhouette the
-     * plain colour, cut free of what is under it where [cut].
-     */
-    fun rope(r: Int, coloured: Boolean, cut: Boolean) {
-        if (r == 1) {
-            point(1, J.HAND, SleighTrain.MITTEN.x, SleighTrain.MITTEN.y, from)
-            val laid = pose.reinsLaid
-            if (laid > 0f) {
-                point(1, J.ROOT, SleighTrain.REINS_LAID.x, SleighTrain.REINS_LAID.y, laidAt)
-                from[0] += (laidAt[0] - from[0]) * laid
-                from[1] += (laidAt[1] - from[1]) * laid
-            }
-            point(2, J.ROOT, SleighTrain.TRACE_END.x, SleighTrain.TRACE_END.y, to)
+    /** A strap of leather along [path], [wide] grid units across: a thin dark edge, or in the silhouette the plain colour cut free of what is under it. */
+    fun strap(path: Path, wide: Float, coloured: Boolean) {
+        val edge = Stroke((wide + 2f * SleighTrain.ROPE_EDGE) * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val body = Stroke(wide * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (coloured) {
+            drawPath(path, seen(Leather).shade(0.45f), style = edge)
+            drawPath(path, seen(Leather), style = body)
         } else {
-            point(2, J.ROOT, SleighTrain.COLLAR.x, SleighTrain.COLLAR.y, from)
-            point(3, J.ROOT, SleighTrain.TRACE_END.x, SleighTrain.TRACE_END.y, to)
+            drawPath(path, Color.Black, style = Stroke((wide + 4f * SleighTrain.ROPE_EDGE) * unit, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = BlendMode.Clear)
+            drawPath(path, plain, style = Stroke((wide + 0.06f) * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        // It sags, less as the train pulls it taut.
-        val sag = (to[0] - from[0]) * (0.025f + 0.045f * pose.reinSlack)
+    }
+
+    /** From [from] to [to], hanging [sag] of the way between them down in the middle; [flick] a wave running along it. */
+    fun hang(sag: Float, flick: Float = 0f): Path {
+        val drop = (to[0] - from[0]) * sag
         val path = Path()
         val steps = 28
         for (k in 0..steps) {
             val t = k / steps.toFloat()
             val x = from[0] + (to[0] - from[0]) * t
-            var y = from[1] + (to[1] - from[1]) * t + 4f * sag * t * (1f - t)
-            // Santa's flick runs along the reins.
-            if (r == 1 && pose.reinFlick != 0f) y += pose.reinFlick * unit * sin(t * 9f - pose.reinPhase) * (1f - t)
+            var y = from[1] + (to[1] - from[1]) * t + 4f * drop * t * (1f - t)
+            if (flick != 0f) y += flick * unit * sin(t * 9f - pose.reinPhase) * (1f - t)
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        val edge = Stroke(0.95f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val body = Stroke(0.45f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        if (coloured) {
-            drawPath(path, seen(Leather).shade(0.45f), style = edge)
-            drawPath(path, seen(Leather), style = body)
-        } else {
-            if (cut) drawPath(path, Color.Black, style = edge, blendMode = BlendMode.Clear)
-            drawPath(path, plain, style = body)
+        return path
+    }
+
+    val laidAt = FloatArray(2)
+    /**
+     * The harness between the figures, over them. Each strap is drawn whole in every tab it
+     * passes (a tab shows its own part, so the parts meet without a step). The traces pull:
+     * from the ring on a reindeer's girth back past its haunch to the front of the sleigh, or
+     * to the collar of the reindeer behind; taut as the train goes, hanging a little as it
+     * stands. The reins steer: thinner and looser, from Santa's mitten (or the side of the
+     * sleigh where he laid them) to the ring on the first reindeer's pad, and on each
+     * reindeer from that ring along the neck to its bridle.
+     */
+    fun ropes(coloured: Boolean) {
+        val slack = pose.reinSlack
+        if (index in 1..2) {
+            point(1, J.ROOT, SleighTrain.HITCH.x, SleighTrain.HITCH.y, from)
+            point(2, J.ROOT, SleighTrain.TUG.x, SleighTrain.TUG.y, to)
+            strap(hang(0.004f + 0.03f * slack), SleighTrain.TRACE_WIDE, coloured)
         }
+        if (index in 2..3) {
+            point(2, J.ROOT, SleighTrain.COLLAR.x, SleighTrain.COLLAR.y, from)
+            point(3, J.ROOT, SleighTrain.TUG.x, SleighTrain.TUG.y, to)
+            strap(hang(0.006f + 0.045f * slack), SleighTrain.TRACE_WIDE, coloured)
+            // From the ring on the pad to the bridle.
+            point(index, J.ROOT, SleighTrain.TERRET.x, SleighTrain.TERRET.y, from)
+            point(index, J.DEER_HEAD, SleighTrain.BIT.x, SleighTrain.BIT.y, to)
+            strap(hang(0.05f + 0.03f * slack), SleighTrain.REIN_WIDE, coloured)
+        }
+        if (index !in 1..2) return
+        point(1, J.HAND, SleighTrain.MITTEN.x, SleighTrain.MITTEN.y, from)
+        val laid = pose.reinsLaid
+        if (laid > 0f) {
+            point(1, J.ROOT, SleighTrain.REINS_LAID.x, SleighTrain.REINS_LAID.y, laidAt)
+            from[0] += (laidAt[0] - from[0]) * laid
+            from[1] += (laidAt[1] - from[1]) * laid
+        }
+        point(2, J.ROOT, SleighTrain.TERRET.x, SleighTrain.TERRET.y, to)
+        // Santa's flick runs along the reins.
+        strap(hang(0.025f + 0.035f * slack, pose.reinFlick), SleighTrain.REIN_WIDE, coloured)
+        // Hung over the side of the sleigh: the loose end hangs down outside it.
+        if (index != 1 || laid <= 0f) return
+        val mx = laidAt[0]
+        val my = laidAt[1]
+        val end = Path().apply {
+            moveTo(mx, my)
+            cubicTo(mx + 0.15f * unit, my + 0.35f * unit, mx - 0.05f * unit, my + 0.75f * unit, mx - 0.3f * unit, my + 1.05f * unit * laid)
+        }
+        strap(end, SleighTrain.REIN_WIDE, coloured)
     }
 
     fun hitch(coloured: Boolean) {
@@ -1753,32 +1968,6 @@ fun DrawScope.drawSleighTab(
             anchor(0, SleighTrain.WIDE, SleighTrain.COUPLING_Y, from)
             anchor(1, 0f, SleighTrain.COUPLING_Y, to)
             drawLine(if (coloured) seen(Iron) else plain, Offset(from[0], from[1]), Offset(to[0], to[1]), strokeWidth = 0.9f * unit)
-        }
-        // The ropes passing through this tab, behind the figures: the reins from Santa's hand
-        // to the first reindeer, the traces from it to the lead one.
-        if (index in 1..2) rope(1, coloured, cut = false)
-        if (index in 2..3) rope(2, coloured, cut = false)
-    }
-
-    fun reins(coloured: Boolean) {
-        // Over the front of the sleigh, on top of it: the same rope as behind the figures.
-        rope(1, coloured, cut = true)
-        // Hung over the side of the sleigh: the loose end hangs down outside it.
-        val laid = pose.reinsLaid
-        if (laid <= 0f) return
-        point(1, J.ROOT, SleighTrain.REINS_LAID.x, SleighTrain.REINS_LAID.y, laidAt)
-        val mx = laidAt[0]
-        val my = laidAt[1]
-        val end = Path().apply {
-            moveTo(mx, my)
-            cubicTo(mx + 0.15f * unit, my + 0.35f * unit, mx - 0.05f * unit, my + 0.75f * unit, mx - 0.3f * unit, my + 1.05f * unit * laid)
-        }
-        if (coloured) {
-            drawPath(end, seen(Leather).shade(0.45f), style = Stroke(0.95f * unit, cap = StrokeCap.Round))
-            drawPath(end, seen(Leather), style = Stroke(0.45f * unit, cap = StrokeCap.Round))
-        } else {
-            drawPath(end, Color.Black, style = Stroke(0.95f * unit, cap = StrokeCap.Round), blendMode = BlendMode.Clear)
-            drawPath(end, plain, style = Stroke(0.45f * unit, cap = StrokeCap.Round))
         }
     }
 
@@ -2021,20 +2210,20 @@ fun DrawScope.drawSleighTab(
                             }
                         }
                         if (index == 3) {
-                            glow(placed.x(J.DEER_HEAD, 32.5f, 5.9f), placed.y(J.DEER_HEAD, 32.5f, 5.9f), 3.4f, CandyRed, 0.45f)
+                            glow(placed.x(J.DEER_HEAD, 32.5f, 5.6f), placed.y(J.DEER_HEAD, 32.5f, 5.6f), 3.4f, CandyRed, 0.45f)
                         }
                     }
                     if (index == 3 && pose.noseGlow > 0f) {
                         // The lead's nose glowing brighter (it is looking at it).
-                        val nx = placed.x(J.DEER_HEAD, 32.5f, 5.9f)
-                        val ny = placed.y(J.DEER_HEAD, 32.5f, 5.9f)
+                        val nx = placed.x(J.DEER_HEAD, 32.5f, 5.6f)
+                        val ny = placed.y(J.DEER_HEAD, 32.5f, 5.6f)
                         drawCircle(CandyRed.copy(alpha = 0.32f * pose.noseGlow), 2.2f + 1.3f * pose.noseGlow, Offset(nx, ny))
                         drawCircle(Color(0xFFFF6B7A).copy(alpha = 0.8f * pose.noseGlow), 0.95f, Offset(nx, ny))
                         drawCircle(Color.White.copy(alpha = 0.85f * pose.noseGlow), 0.38f, Offset(nx - 0.3f, ny - 0.3f))
                     }
                 }
             }
-            if (index == 1) reins(coloured)
+            ropes(coloured)
             bird(coloured)
         }
     }
@@ -2071,15 +2260,15 @@ fun DrawScope.drawSleighTab(
 
 /** Where the bottom of a reindeer's hoof is when it stands (grid units). */
 internal fun SleighTrain.hoofRest(fore: Boolean, far: Boolean): Offset {
-    val dx = if (far) (if (fore) 1.1f else FAR_HIND) else 0f
-    return Offset((if (fore) 23.95f else 11.1f) + dx, 22.6f)
+    val dx = if (far) (if (fore) FAR_FORE else FAR_HIND) else 0f
+    return Offset((if (fore) FORE_HOOF else HIND_HOOF) + dx, 22.6f)
 }
 
 /** Where the bottom of a hoof is (grid units of the figure, its joints placed). */
 internal fun hoofAt(fig: FigureData, pose: FloatArray, fetlock: Int, fore: Boolean, far: Boolean, out: FloatArray) {
     hoofPlaces.place(fig, pose)
-    val dx = if (far) (if (fore) 1.1f else FAR_HIND) else 0f
-    val hx = (if (fore) 23.95f else 11.1f) + dx
+    val dx = if (far) (if (fore) FAR_FORE else FAR_HIND) else 0f
+    val hx = (if (fore) FORE_HOOF else HIND_HOOF) + dx
     out[0] = hoofPlaces.x(fetlock, hx, 22.6f)
     out[1] = hoofPlaces.y(fetlock, hx, 22.6f)
 }

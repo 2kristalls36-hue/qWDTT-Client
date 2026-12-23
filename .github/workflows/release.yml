@@ -152,6 +152,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # In the private lab only: the test build is easier to take from a release page than from
+      # an artifact. The app looks for updates in the public repository and does not see it.
+      - name: Put the test build on the lab's release page
+        if: inputs.beta && github.event.repository.private
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "test-${APP_VERSION}-${GITHUB_RUN_NUMBER}" dist/* --prerelease \
+            --title "Test build ${APP_VERSION}" --notes "Commit ${GITHUB_SHA::7}" --target "$GITHUB_SHA"
+
       - name: Publish GitHub Release
         if: github.event_name == 'push' || inputs.publish
         shell: bash

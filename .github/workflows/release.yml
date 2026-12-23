@@ -78,6 +78,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           # Only yes or no, never a value.
           SIMILAR_SECRETS: ${{ contains(toJSON(secrets), 'KEYSTORE') || contains(toJSON(secrets), 'KEY_ALIAS') }}
+          ANY_SECRETS: ${{ contains(toJSON(secrets), '",') }}
           IN_VARIABLES: ${{ contains(toJSON(vars), 'KEYSTORE') || contains(toJSON(vars), 'KEY_ALIAS') }}
         run: |
           missing=""
@@ -86,7 +87,7 @@ jobs:
           done
           if [ -n "$missing" ]; then
             echo "Not set in $GITHUB_REPOSITORY:$missing" >&2
-            echo "Secrets with similar names: $SIMILAR_SECRETS; saved as variables: $IN_VARIABLES" >&2
+            echo "Any secrets of the repository: $ANY_SECRETS; with similar names: $SIMILAR_SECRETS; saved as variables: $IN_VARIABLES" >&2
             exit 1
           fi
           keystore="$RUNNER_TEMP/release.jks"

@@ -379,6 +379,8 @@ internal fun AutoSizeValue(
     modifier: Modifier = Modifier,
     maxSize: TextUnit,
     minSize: TextUnit,
+    /** The changed digits roll, as in the row of the main screen. */
+    rolling: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val rowSizes = LocalRowValueSize.current
@@ -452,8 +454,11 @@ internal fun AutoSizeValue(
                 }
                 val rowMin = rowSizes?.values?.minByOrNull { it.value }
                 val renderSize = if (rowMin == null || ownSize.value <= rowMin.value) ownSize else rowMin
+                val roll = if (rolling) com.wdtt.client.ui.components.control.valueRoll(text) else null
                 Text(
                     text = text,
+                    modifier = roll?.modifier ?: Modifier,
+                    onTextLayout = roll?.layout,
                     style = style.atSize(renderSize),
                     color = color,
                     maxLines = 1,
@@ -532,7 +537,8 @@ internal fun figureGlow(accent: Color) = androidx.compose.ui.graphics.Shadow(
  * The main figure of a sheet, large and centred: the session duration, the operator. In the
  * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.5.2), in the
  * simple one on a plate tinted by [accent], as a message ([large] false) in both. [label] above
- * it, if any.
+ * it, if any. [rolling] — a counter: digits of one width, and in the normal mode the changed
+ * ones roll.
  */
 @Composable
 internal fun HeroTile(
@@ -543,6 +549,7 @@ internal fun HeroTile(
     large: Boolean = true,
     valueModifier: Modifier = Modifier,
     valueStyle: androidx.compose.ui.text.TextStyle? = null,
+    rolling: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bare = large && !com.wdtt.client.ui.LocalSimpleMode.current
@@ -551,6 +558,7 @@ internal fun HeroTile(
     } else {
         MaterialTheme.typography.bodyLarge
     }).let { if (bare) it.copy(shadow = figureGlow(accent)) else it }
+        .let { if (bare && rolling) it.copy(fontFeatureSettings = "tnum") else it }
     Column(
         modifier
             .semantics(mergeDescendants = true) {}
@@ -574,6 +582,7 @@ internal fun HeroTile(
                 modifier = valueModifier,
                 maxSize = maxSize,
                 minSize = 24.sp,
+                rolling = bare && rolling,
             )
         } else {
             Text(

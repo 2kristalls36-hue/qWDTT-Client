@@ -178,40 +178,93 @@ internal object EdgeLight {
         }
     }
 
-    /** Light over the middle of a sheet's top edge, as the sun from behind the horizon. */
-    class Dawn(width: Float, private val dp: Float, look: LevelLook) {
+    /**
+     * Light over the middle of a sheet's top edge, as the sun from behind the horizon. Along the
+     * straight edge it is flat; at the corners of the [radius] it goes round with the edge and
+     * dies away there: cut off level with the edge, it left a step beside the corner.
+     */
+    class Dawn(width: Float, radius: Float, private val dp: Float, look: LevelLook) {
         private val half = width / 2f
+        private val r = radius.coerceIn(0f, half)
         private val spread = half * 0.92f
-        private val paints = listOf(
-            glow(half, 78f, look.near, look.near, 0.52f, 1f),
-            glow(half - spread * 0.36f, 56f, look.left, look.left, 0.52f, 0.72f),
-            glow(half + spread * 0.36f, 56f, look.right, look.right, 0.52f, 0.72f),
-            glow(half, 12f, look.near, look.near, 0.9f, 0.9f),
-        )
 
-        private fun glow(cx: Float, tall: Float, near: Color, wide: Color, alpha: Float, share: Float): Pair<Float, Paint> {
+        /** One source: where it is, how high and how wide it shines. */
+        private inner class Glow(val cx: Float, tall: Float, val near: Color, val wide: Color, val alpha: Float, share: Float) {
             val reach = tall * dp
-            val fall = LinearGradient(0f, 0f, 0f, -reach, IntArray(9) {
-                val p = 1f - it / 8f
-                lerp(near, wide, it / 8f).copy(alpha = alpha * p * p).toArgb()
-            }, null, Shader.TileMode.CLAMP)
-            // An ellipse as wide as the sheet allows; nothing is left of it at the sheet's corners.
-            val mask = RadialGradient(0f, 0f, spread * share, IntArray(9) {
-                val p = 1f - it / 8f
-                black(p * p * (3f - 2f * p))
-            }, null, Shader.TileMode.CLAMP)
-            mask.setLocalMatrix(Matrix().apply { setScale(1f, reach * 1.25f / (spread * share)); postTranslate(cx, 0f) })
-            return reach to paint(ComposeShader(fall, mask, PorterDuff.Mode.DST_IN))
+            val rx = spread * share
+            val ry = reach * 1.25f
+
+            /** An ellipse as wide as the sheet allows: what is left of the light [x] along the edge, [up] over it. */
+            fun mask(x: Float, up: Float): Float {
+                val dx = (x - cx) / rx
+                val dy = up / ry
+                val p = 1f - kotlin.math.sqrt(dx * dx + dy * dy)
+                return if (p <= 0f) 0f else p * p * (3f - 2f * p)
+            }
+
+            fun colour(share: Float, mask: Float) =
+                lerp(near, wide, share).copy(alpha = alpha * (1f - share) * (1f - share) * mask).toArgb()
+
+            val straight = paint(ComposeShader(
+                LinearGradient(0f, 0f, 0f, -reach, IntArray(STOPS) { colour(stopAt(it), 1f) }, null, Shader.TileMode.CLAMP),
+                RadialGradient(0f, 0f, rx, IntArray(STOPS) { black(mask(cx + rx * stopAt(it), 0f)) }, null, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(Matrix().apply { setScale(1f, ry / rx); postTranslate(cx, 0f) })
+                },
+                PorterDuff.Mode.DST_IN,
+            ))
+            val left = corner(r, fromLeft = true)
+            val right = corner(half * 2f - r, fromLeft = false)
+
+            /**
+             * Out from the corner — as the light stands where the corner begins, so there is no
+             * seam; round it — as it would have gone on along the edge. Null: none reaches it.
+             */
+            private fun corner(at: Float, fromLeft: Boolean): Paint? {
+                val start = mask(at, 0f)
+                if (r < 1f || start <= 0.004f) return null
+                val end = r + reach
+                val out = RadialGradient(
+                    at, r, end,
+                    intArrayOf(0, 0) + IntArray(STOPS) { colour(stopAt(it), mask(at, reach * stopAt(it))) },
+                    floatArrayOf(0f, (r - 1f) / end) + FloatArray(STOPS) { (r + reach * stopAt(it)) / end },
+                    Shader.TileMode.CLAMP,
+                )
+                // Clockwise from the right: the left is a half of the turn, the top three quarters.
+                val round = IntArray(STOPS) {
+                    val gone = (if (fromLeft) 1f - stopAt(it) else stopAt(it)) * r * (Math.PI.toFloat() / 2f)
+                    black(mask(if (fromLeft) at - gone else at + gone, 0f) / start)
+                }
+                val turn = FloatArray(STOPS) { (if (fromLeft) 0.5f else 0.75f) + 0.25f * stopAt(it) }
+                return paint(ComposeShader(out, SweepGradient(at, r, round, turn), PorterDuff.Mode.DST_IN))
+            }
         }
 
-        /** With the top edge of the sheet at [y]. */
-        fun DrawScope.draw(y: Float, alpha: Float) = drawIntoCanvas {
-            val c = it.nativeCanvas
+        private val glows = listOf(
+            Glow(half, 78f, look.near, look.near, 0.52f, 1f),
+            Glow(half - spread * 0.36f, 56f, look.left, look.left, 0.52f, 0.72f),
+            Glow(half + spread * 0.36f, 56f, look.right, look.right, 0.52f, 0.72f),
+            Glow(half, 12f, look.near, look.near, 0.9f, 0.9f),
+        )
+
+        private companion object {
+            /** Enough for the two sides of a corner's beginning to agree where the light is faint. */
+            const val STOPS = 25
+
+            fun stopAt(stop: Int) = stop / (STOPS - 1f)
+        }
+
+        /** With the top edge of the sheet at [y]; drawn before the sheet, which covers what is under it. */
+        fun DrawScope.draw(y: Float, alpha: Float) = drawIntoCanvas { draw(it.nativeCanvas, y, alpha) }
+
+        fun draw(c: android.graphics.Canvas, y: Float, alpha: Float) {
             c.save()
             c.translate(0f, y)
-            for ((reach, paint) in paints) {
-                paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
-                c.drawRect(0f, -reach, half * 2f, 0f, paint)
+            val strength = (alpha * 255f).toInt().coerceIn(0, 255)
+            for (g in glows) {
+                g.straight.alpha = strength
+                c.drawRect(r, -g.reach, half * 2f - r, 0f, g.straight)
+                g.left?.let { it.alpha = strength; c.drawRect(0f, -g.reach, r, r, it) }
+                g.right?.let { it.alpha = strength; c.drawRect(half * 2f - r, -g.reach, half * 2f, r, it) }
             }
             c.restore()
         }
@@ -294,7 +347,7 @@ internal fun lightCardOver(page: Color): Color = lerp(page, DarkFace, 0.10f)
 
 /** The tint of the light inside a sheet, under its top edge, with a thin line of light on the edge. */
 @Composable
-internal fun Modifier.dawnInside(look: LevelLook, shine: () -> Float): Modifier {
+internal fun Modifier.dawnInside(look: LevelLook, radius: Dp, shine: () -> Float): Modifier {
     val dark = isDarkSurface()
     return drawWithCache {
         val half = size.width / 2f
@@ -310,13 +363,27 @@ internal fun Modifier.dawnInside(look: LevelLook, shine: () -> Float): Modifier 
             }
         }
         val line = lerp(look.near, Color.White, if (dark) 0.4f else 0.15f)
-        val edge = Brush.horizontalGradient(0f to line.copy(alpha = 0f), 0.4f to line, 0.6f to line, 1f to line.copy(alpha = 0f))
+        // Along the edge of the sheet and round its corners, fading out there; the sheet itself
+        // cuts away the outer half of the stroke.
+        val stops = Array(17) {
+            val p = (1f - kotlin.math.abs(it / 8f - 1f)).coerceIn(0f, 0.8f) / 0.8f
+            it / 16f to line.copy(alpha = p * p * (3f - 2f * p))
+        }
+        val edge = Brush.horizontalGradient(*stops)
+        val r = radius.toPx().coerceAtMost(half)
+        val contour = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, r)
+            arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2f * r, 2f * r), 180f, 90f, false)
+            lineTo(size.width - r, 0f)
+            arcTo(androidx.compose.ui.geometry.Rect(size.width - 2f * r, 0f, size.width, 2f * r), 270f, 90f, false)
+        }
+        val stroke = Stroke(3.dp.toPx())
         onDrawBehind {
             val a = shine()
             if (a > 0f) {
                 paint.alpha = (a * 255f).toInt().coerceIn(0, 255)
                 drawIntoCanvas { it.nativeCanvas.drawRect(half - rx, 0f, half + rx, ry, paint) }
-                drawRect(edge, size = Size(size.width, 1.5.dp.toPx()), alpha = 0.75f * a)
+                drawPath(contour, edge, style = stroke, alpha = 0.75f * a)
             }
         }
     }
@@ -337,14 +404,15 @@ internal fun rememberDawn(sheet: SheetState): SheetDawn? {
         if (instant) snap() else if (open) tween(700, delayMillis = 160) else tween(180),
         label = "dawn",
     )
-    return remember(look, sheet) { SheetDawn(look, sheet, shine) }
+    val radius = sheetRadius()
+    return remember(look, sheet, radius) { SheetDawn(look, sheet, radius, shine) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-internal class SheetDawn(private val look: LevelLook, private val sheet: SheetState, private val shine: State<Float>) {
+internal class SheetDawn(private val look: LevelLook, private val sheet: SheetState, private val radius: Dp, private val shine: State<Float>) {
     /** For the sheet itself: its own node stands at the top of the window, the sheet is moved inside it. */
     fun over(): Modifier = Modifier.drawWithCache {
-        val dawn = EdgeLight.Dawn(size.width, density, look)
+        val dawn = EdgeLight.Dawn(size.width, radius.toPx(), density, look)
         onDrawBehind {
             val a = shine.value
             if (a > 0f) runCatching { sheet.requireOffset() }.getOrNull()?.let { y -> with(dawn) { draw(y, a) } }
@@ -354,7 +422,7 @@ internal class SheetDawn(private val look: LevelLook, private val sheet: SheetSt
     /** The place of the handle, as wide as the sheet: the light falls inside from the edge there. */
     @Composable
     fun Handle(content: @Composable () -> Unit) = Box(
-        Modifier.fillMaxWidth().dawnInside(look) { shine.value },
+        Modifier.fillMaxWidth().dawnInside(look, radius) { shine.value },
         contentAlignment = Alignment.Center,
     ) { content() }
 }

@@ -6,7 +6,6 @@ import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -16,6 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -25,9 +25,9 @@ internal val EclipseDisc = 78.dp
 
 /**
  * The connect button «Затмение» (the owner's choice, 1.5.2): the round core stays, the ring
- * around it is now light from behind it that melts into the wallpaper. Not connected — a thin
- * crescent with a bright point; connecting — the point goes round the disc by the stages and
- * leaves light behind; connected — the whole corona, alive but slow.
+ * around it is now light from behind it that melts into the wallpaper. Not connected — a
+ * source of light moves about behind the disc ([LightWander]) and shows past its edge as a
+ * crescent; connecting — the light goes round the disc by the stages; connected — the whole corona, alive but slow.
  *
  * What the light is like at every angle, worked out once a frame and used by every layer.
  * Angles in radians, 0 at three o'clock, clockwise as on the canvas.
@@ -38,23 +38,19 @@ internal class EclipseLight {
     val near = FloatArray(STEPS + 1)
     val far = FloatArray(STEPS + 1)
 
-    /** Where the bright point stands. */
-    var point = START
-        private set
-    var pointColor = 0
-        private set
-
     /**
-     * [t] — time in seconds; [off], [run], [on] — shares of the states (0..1); [travel] — how
-     * much of the way round is done, [next] — where the current stage ends (both 0..1);
+     * [t] — time in seconds; [off], [run], [on] — shares of the states (0..1); [start] — which
+     * way from the middle the source is (there the way round begins too), [depth] — how far
+     * from it, 0..1 of the radius; [travel] — how much of the way round is done, [next] —
+     * where the current stage ends (both 0..1);
      * [neon] — the colours round the disc and [flat] — the even one, mixed by [k].
      */
     fun update(
         t: Float, off: Float, run: Float, on: Float, travel: Float, next: Float,
         flat: Color, neon: List<Color>, k: Float,
         failedFrom: Float = -1f, failedTo: Float = -1f, failed: Color = flat,
+        start: Float = START, depth: Float = LightWander.EDGE,
     ) {
-        val start = START + 0.12f * sin(t * 2.4f) * off
         val turn = -t * 0.3f
         val base = flat.toArgb()
         val round = IntArray(neon.size) { mix(base, neon[it].toArgb(), k) }
@@ -67,7 +63,8 @@ internal class EclipseLight {
                 val n = x.toInt().coerceIn(0, round.size - 1)
                 mix(round[n], round[(n + 1) % round.size], smooth(x - n))
             }
-            val moon = (0.5f + 0.5f * cos(a - start)).pow(7)
+            // How much of the source is seen here: by the distance to it, squared, in radii.
+            val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 2f)
             // The way from the start of the round to here: lit behind the point and fading out
             // ahead of it; before the start the light comes in softly, so it has no cut edge.
             val way = turns(a - start)
@@ -81,8 +78,11 @@ internal class EclipseLight {
                 0.10f + 0.26f * pulse * min(1f, min(way - travel, next - way) / 0.05f)
             } else 0f
             val rays = 0.62f + 0.20f * sin(a * 2f + t * 0.5f) + 0.13f * sin(a * 3f - t * 0.7f + 1f) + 0.05f * sin(a * 5f + t * 0.4f + 2f)
-            var close = off * (0.09f + 0.80f * moon) + run * (0.08f + 0.85f * maxOf(lit(0.08f, 0.10f), ahead)) + on * (0.82f + 0.18f * rays)
-            var wide = off * 0.55f * moon + run * 0.40f * lit(0.14f, 0.20f) + on * (0.35f + 0.65f * rays)
+            // The front of the light on its way round: a little fuller, that is what one follows.
+            val gap = turns(a - start - travel * TAU + TAU / 2f) - 0.5f
+            val front = exp(-(gap / 0.085f) * (gap / 0.085f))
+            var close = off * (0.07f + 0.86f * moon) + run * (0.08f + 0.85f * maxOf(lit(0.08f, 0.10f), ahead, 0.95f * front)) + on * (0.82f + 0.18f * rays)
+            var wide = off * 0.58f * moon + run * (0.36f * lit(0.14f, 0.20f) + 0.26f * front) + on * (0.35f + 0.65f * rays)
             if (failedTo > failedFrom) {
                 val inside = min(way - failedFrom, failedTo - way)
                 val s = smooth(((inside + 0.03f) / 0.07f).coerceIn(0f, 1f))
@@ -94,14 +94,12 @@ internal class EclipseLight {
             near[i] = close.coerceIn(0f, 1f)
             far[i] = wide.coerceIn(0f, 1f)
         }
-        point = start + travel * TAU
-        pointColor = hue[(turns(point) * STEPS).toInt().coerceIn(0, STEPS)]
     }
 
     companion object {
         /** Every six degrees: the light changes smoothly, more would not show. */
         const val STEPS = 60
-        /** Where the crescent stands and the way round begins: between one and two o'clock. */
+        /** Where the crescent stands without animations: between one and two o'clock. */
         const val START = -0.95f
         const val TAU = (2 * PI).toFloat()
 
@@ -198,12 +196,14 @@ internal class EclipsePainter {
         if (neon > 0f) with(body) { light(light.hue, full, 0.9f * neon) }
         with(spill) { light(light.hue, light.near, if (dark) 0.38f else 0.10f + 0.22f * (1f - on)) }
         // Filled on a light ground the disc runs into the corona: no edge between them.
-        val strength = if (dark) 1.1f else 1.1f * (1f - on)
+        // Off on a light ground it is only a hair where there is no light: over the light it
+        // stood out as a pale ring of its own.
+        val strength = if (dark) 1.1f else 1f - on
         if (strength <= 0.01f) return
         val width = 1.6.dp.toPx()
         for (i in lineColors.indices) {
             lineColors[i] = (EclipseLight.mix(light.hue[i], -1, if (dark) 0.55f else 0.1f) and 0xFFFFFF) or
-                ((light.near[i] * strength * 255f).toInt().coerceIn(0, 255) shl 24)
+                (((if (dark) light.near[i] else 0.10f * (1f - light.near[i])) * strength * 255f).toInt().coerceIn(0, 255) shl 24)
         }
         line.strokeWidth = width
         line.shader = SweepGradient(center.x, center.y, lineColors, lineStops)
@@ -211,27 +211,4 @@ internal class EclipsePainter {
         val r = EclipseDisc.toPx() - width / 2f
         drawIntoCanvas { it.nativeCanvas.drawCircle(c.x, c.y, r, line) }
     }
-
-    /** The bright point on the edge of the disc. */
-    fun DrawScope.point(dark: Boolean, alpha: Float) {
-        if (alpha <= 0.01f) return
-        val color = Color(light.pointColor)
-        val r = EclipseDisc.toPx()
-        val at = center + Offset(r * cos(light.point), r * sin(light.point))
-        spot(at, 26.dp, color, 0.55f * alpha)
-        if (dark) spot(at, 7.dp, Color.White, alpha, solid = 0.25f) else {
-            spot(at, 7.5.dp, color, 0.9f * alpha, solid = 0.5f)
-            spot(at, 4.6.dp, Color.White, alpha, solid = 0.55f)
-        }
-    }
-
-    private fun DrawScope.spot(at: Offset, radius: Dp, color: Color, alpha: Float, solid: Float = 0f) {
-        val stops = Array(FALLOFF + 2) {
-            val p = (it - 1).coerceAtLeast(0) / FALLOFF.toFloat()
-            (if (it == 0) 0f else solid + (1f - solid) * p) to color.copy(alpha = alpha * (1f - p) * (1f - p))
-        }
-        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(*stops, center = at, radius = radius.toPx()), radius.toPx(), at)
-    }
-
-    private companion object { const val FALLOFF = 8 }
 }

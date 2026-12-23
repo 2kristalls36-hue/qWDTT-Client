@@ -66,6 +66,7 @@ class ReadmeScreenshots {
         homeTimeOverride = null
         festiveDateOverride = null
         screenShapeOverride = null
+        com.wdtt.client.ui.home.LightWander.chance = kotlin.random.Random.Default
     }
 
     private fun settle() = repeat(10) {
@@ -84,6 +85,8 @@ class ReadmeScreenshots {
         festiveDateOverride = date
         homeTimeOverride = now
         screenShapeOverride = ScreenShape(44.dp, true)
+        // A way on which the crescent stands at the upper right while the pictures are taken.
+        com.wdtt.client.ui.home.LightWander.chance = kotlin.random.Random(1040)
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         FakeAndroidKeyStore.install()
         runBlocking {
@@ -141,6 +144,8 @@ class ReadmeScreenshots {
     }
 
     @Test fun light() = render {
+        // The light sets out from the middle: three seconds to the edge.
+        settle()
         capture("home-light")
         compose.tab("Профили").performClick()
         settle()

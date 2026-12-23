@@ -101,7 +101,10 @@ fun ArdttBottomSheet(
 
 /** A sheet runs edge to edge: its top corners take the screen's own radius. */
 @Composable
-internal fun sheetShape(): androidx.compose.ui.graphics.Shape =
-    com.wdtt.client.ui.components.layout.fitRadius(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 0.dp).let {
-        androidx.compose.foundation.shape.RoundedCornerShape(topStart = it, topEnd = it)
-    }
+internal fun sheetRadius(): Dp =
+    com.wdtt.client.ui.components.layout.fitRadius(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 0.dp)
+
+@Composable
+internal fun sheetShape(): androidx.compose.ui.graphics.Shape = sheetRadius().let {
+    androidx.compose.foundation.shape.RoundedCornerShape(topStart = it, topEnd = it)
+}

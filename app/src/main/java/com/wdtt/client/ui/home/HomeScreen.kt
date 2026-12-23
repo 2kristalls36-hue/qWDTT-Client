@@ -678,6 +678,12 @@ internal fun sessionDuration(elapsedMs: Long): String {
         return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
 }
 
+/**
+ * How long to wait for the next whole second of the session: the time in the row and on the
+ * sheet over it changes at the same moment, whenever either of them was opened.
+ */
+internal fun toNextSecond(elapsedMs: Long): Long = (1000L - Math.floorMod(elapsedMs, 1000L)).coerceAtLeast(16L)
+
 internal data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
@@ -695,8 +701,8 @@ internal fun StatsRow(
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(homeTimeMillis()) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(visible, lifecycle) {
-        if (visible) lifecycle.everyWhileVisible({ 1000L }) { now = homeTimeMillis() }
+    LaunchedEffect(visible, sinceMs, lifecycle) {
+        if (visible) lifecycle.everyWhileVisible({ toNextSecond(homeTimeMillis() - sinceMs) }) { now = homeTimeMillis() }
     }
     val uptime = if (visible && sinceMs > 0) {
         sessionDuration(now - sinceMs)

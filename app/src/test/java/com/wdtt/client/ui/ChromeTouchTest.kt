@@ -342,8 +342,7 @@ class WhitelistNoticeTest {
         listOf(
             "Обнаружены белые списки в мобильной сети",
             com.wdtt.client.ui.home.WhitelistsText.NETWORK_MOBILE,
-            com.wdtt.client.ui.home.WhitelistsText.LISTED_VALUE,
-            com.wdtt.client.ui.home.WhitelistsText.OTHERS_VALUE,
+            "Уровень сигнала за 5 минут",
             "5 минут назад",
         ).forEach { compose.onNode(androidx.compose.ui.test.hasText(it)).assertExists() }
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("Подключение проходит через сервисы VK из белых списков."))
@@ -447,7 +446,6 @@ class WhitelistNoticeTest {
         compose.mainClock.advanceTimeBy(800)
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(800)
-        compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DETECTED)).assertExists()
         compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DURATION)).assertExists()
         compose.onNode(androidx.compose.ui.test.hasText("1 ч 05 мин")).assertExists()
     }
@@ -465,7 +463,6 @@ class WhitelistNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(800)
         compose.onNode(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)).assertExists()
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DETECTED)).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.DURATION)).fetchSemanticsNodes().size)
     }
 
@@ -496,9 +493,9 @@ class WhitelistNoticeTest {
         val zone = java.time.ZoneId.of("Europe/Moscow")
         val now = java.time.ZonedDateTime.of(2026, 12, 12, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
         fun at(day: Int, h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 12, day, h, m, 0, 0, zone).toInstant().toEpochMilli()
-        assertEquals("в 14:32", com.wdtt.client.ui.home.WhitelistsText.detected(at(12, 14, 32), now, zone))
-        assertEquals("вчера в 23:10", com.wdtt.client.ui.home.WhitelistsText.detected(at(11, 23, 10), now, zone))
-        assertEquals("9 декабря в 23:10", com.wdtt.client.ui.home.WhitelistsText.detected(at(9, 23, 10), now, zone))
+        assertEquals("сегодня в 9:05", com.wdtt.client.ui.home.WhitelistsText.checked(at(12, 9, 5), now, zone))
+        assertEquals("вчера в 23:10", com.wdtt.client.ui.home.WhitelistsText.checked(at(11, 23, 10), now, zone))
+        assertEquals("9 декабря в 23:10", com.wdtt.client.ui.home.WhitelistsText.checked(at(9, 23, 10), now, zone))
     }
 }
 

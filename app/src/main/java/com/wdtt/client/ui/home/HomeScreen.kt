@@ -721,9 +721,9 @@ internal fun StatsRow(
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val scale = tileScale(maxWidth, uptime, total, pingText)
             Row(Modifier.fillMaxWidth().tileDividers(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f), open(StatKind.Ping))
                 StatTile("Время", uptime, null, scale, Modifier.weight(1f), open(StatKind.Time))
                 TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f), open(StatKind.Traffic))
-                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f), open(StatKind.Ping))
             }
         }
     }

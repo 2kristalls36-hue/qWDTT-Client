@@ -123,6 +123,11 @@ class ReadmeScreenshots {
             if (showNotice) scenario.onActivity { activity ->
                 val phone = activity.getSystemService(android.telephony.TelephonyManager::class.java)!!
                 org.robolectric.Shadows.shadowOf(phone).setNetworkOperatorName("Оператор")
+                val end = android.os.SystemClock.elapsedRealtime()
+                com.wdtt.client.ui.home.SignalHistory.clear()
+                listOf(-96, -92, -88, -91, -99, -106, -101, -93, -87, -84).forEachIndexed { i, dbm ->
+                    com.wdtt.client.ui.home.SignalHistory.add(end - (9 - i) * 30_000L, 3, dbm)
+                }
                 Whitelists.pretend(ShadowNetwork.newInstance(105), detected = true,
                     at = now, since = now - 7_200_000)
                 val notice = Whitelists.Notice(Whitelists.Badge.Detected, now, overWifi = false)

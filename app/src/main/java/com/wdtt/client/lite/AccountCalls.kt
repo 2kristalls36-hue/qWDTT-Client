@@ -3,6 +3,7 @@ package com.wdtt.client.lite
 import android.content.Context
 import com.wdtt.client.stripVkUrlStatic
 import com.wdtt.client.VkCallLiveness
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,7 +56,16 @@ object AccountCalls {
         if (p.dropped.isNotEmpty()) RawLog.add("[VK] звонков завершено: ${p.dropped.size}, будут заменены")
         var calls = p.kept
         if (p.missing > 0) {
-            val made = create(context, p.missing)
+            // Nothing but a cancellation gets out of here: the callers run in the tunnel's own
+            // scope, where an exception closes the app.
+            val made = try {
+                create(context, p.missing)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RawLog.add("[VK] ошибка при создании звонков: ${e.javaClass.simpleName}")
+                Result.failure(IllegalStateException("Не удалось создать звонок VK."))
+            }
             made.onSuccess { new ->
                 val clean = new.map { stripVkUrlStatic(it.trim()) }.filter { it.isNotBlank() }
                 RawLog.add("[VK] звонков создано: ${clean.size}")

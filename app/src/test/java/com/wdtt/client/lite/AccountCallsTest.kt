@@ -55,6 +55,16 @@ class AccountCallsTest {
         assertEquals(3, lite.accountCalls().size)
     } }
 
+    /** 1.5.1 closed with «Failed to connect to oauth.vk.com»: an error is a result here. */
+    @Test fun anErrorWhileCreatingIsAFailureNotACrash() { runBlocking {
+        AccountCalls.isEnded = { _, _ -> false }
+        AccountCalls.create = { _, _ -> throw java.net.ConnectException("Failed to connect") }
+        val r = AccountCalls.ensure(context, 2)
+        assertEquals("Не удалось создать звонок VK.", r.exceptionOrNull()?.message)
+        lite.saveAccountCalls(listOf("one"))
+        assertEquals(listOf("one"), AccountCalls.ensure(context, 2).getOrThrow())
+    } }
+
     @Test fun failsOnlyWhenThereIsNoCallAtAll() { runBlocking {
         AccountCalls.isEnded = { _, _ -> false }
         AccountCalls.create = { _, _ -> Result.failure(IllegalStateException("VK")) }

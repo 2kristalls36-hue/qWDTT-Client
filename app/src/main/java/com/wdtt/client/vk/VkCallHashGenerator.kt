@@ -2,8 +2,12 @@ package com.wdtt.client
 
 import android.content.Context
 import android.webkit.WebSettings
+import com.wdtt.client.lite.RawLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -16,16 +20,15 @@ object VkCallHashGenerator {
     private const val VK_CLIENT_ID = "6287487"
     private const val API_VERSION = "5.199"
     private const val REDIRECT_URI = "https://oauth.vk.com/blank.html"
+    internal const val NO_ANSWER = "Сервер VK не отвечает."
+    internal const val NO_ACCESS = "Доступ к аккаунту VK не получен."
 
     suspend fun generateHashes(context: Context, count: Int = 1): Result<List<String>> = withContext(Dispatchers.IO) {
         if (!VkAuthWebViewManager.hasVkSessionCookie()) {
             return@withContext Result.failure(IllegalStateException("Сначала войдите в аккаунт VK"))
         }
 
-        val token = obtainAccessToken(context)
-            ?: return@withContext Result.failure(
-                IllegalStateException("Не удалось получить токен VK. Перелогиньтесь в аккаунт VK.")
-            )
+        val token = obtainAccessToken(context).getOrElse { return@withContext Result.failure(it) }
 
         val hashes = mutableListOf<String>()
         val total = count.coerceIn(1, SettingsStore.MAX_VK_HASHES)
@@ -79,11 +82,36 @@ object VkCallHashGenerator {
         }
     }
 
-    private suspend fun obtainAccessToken(context: Context): String? {
+    /**
+     * Токен для создания звонка. Отказ сети — результат, а не исключение: в 1.5.1 ошибка
+     * соединения с oauth.vk.com выходила из корутины подключения и закрывала приложение.
+     * Пути по порядку; заменяются в тестах.
+     */
+    internal suspend fun obtainAccessToken(
+        context: Context,
+        web: suspend (Context) -> String? = { VkCallLiveness.token(it) },
+        http: (Context) -> String? = ::obtainAccessTokenViaHttp,
+        window: suspend (Context) -> String? = { VkAuthWebViewManager.obtainAccessToken(it).getOrNull() },
+    ): Result<String> {
         // Веб-токен по кукам — без окна; OAuth-пути ниже — запасные.
-        VkCallLiveness.token(context)?.let { return it }
-        obtainAccessTokenViaHttp(context)?.let { return it }
-        return VkAuthWebViewManager.obtainAccessToken(context).getOrNull()
+        web(context)?.let { return Result.success(it) }
+        try {
+            http(context)?.let { return Result.success(it) }
+        } catch (e: java.io.IOException) {
+            // Окно открыло бы тот же адрес: ждать его незачем.
+            RawLog.add("[VK] доступ для звонков: нет ответа (${e.javaClass.simpleName})")
+            return Result.failure(IllegalStateException(NO_ANSWER))
+        }
+        val token = try {
+            window(context)
+        } catch (e: TimeoutCancellationException) {
+            // Окно не дождалось ответа. Это отказ, а не отмена подключения: иначе корутина
+            // завершалась молча и кнопка оставалась в «Подключение».
+            currentCoroutineContext().ensureActive()
+            RawLog.add("[VK] доступ для звонков: время ожидания истекло")
+            null
+        }
+        return token?.let { Result.success(it) } ?: Result.failure(IllegalStateException(NO_ACCESS))
     }
 
     private data class HttpHop(val token: String? = null, val nextUrl: String? = null)

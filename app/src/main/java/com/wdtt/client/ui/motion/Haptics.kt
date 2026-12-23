@@ -212,7 +212,13 @@ internal val DROPLET_CLICK = Beat(P_CLICK, 0.85f)
 /** A press of the droplet shorter than this is a tap: felt once, on the touch. */
 const val DROPLET_TAP_MS = 250L
 
-/** What each kind is made of on a motor with the fine effects, at full strength. */
+/**
+ * All vibration is this much firmer than its steps say (the owner's choice, 1.6.0). A motor
+ * gives no more than its full strength: the steps that were near it already stop there.
+ */
+internal const val FORCE = 1.3f
+
+/** What each kind is made of on a motor with the fine effects, before [FORCE]. */
 internal fun beats(kind: Haptic): List<Beat> = when (kind) {
     // A crisp, light stop.
     Haptic.Tick -> listOf(Beat(P_TICK, 0.6f))
@@ -248,7 +254,7 @@ internal fun beats(kind: Haptic): List<Beat> = when (kind) {
 @androidx.annotation.RequiresApi(31)
 private fun android.os.Vibrator.playComposition(beats: List<Beat>, scale: Float) {
     val composition = android.os.VibrationEffect.startComposition()
-    beats.forEach { composition.addPrimitive(it.primitive, (it.scale * scale).coerceIn(0f, 1f), it.delayMs) }
+    beats.forEach { composition.addPrimitive(it.primitive, (it.scale * scale * FORCE).coerceIn(0f, 1f), it.delayMs) }
     playTouch(composition.compose())
 }
 
@@ -261,18 +267,25 @@ private fun android.os.Vibrator.playPattern(beats: List<Beat>, scale: Float) {
     val amplitudes = mutableListOf<Int>()
     beats.forEach { b ->
         timings += b.delayMs.toLong(); amplitudes += 0
-        val (ms, weight) = when (b.primitive) {
-            P_TICK -> 8L to 0.7f
-            P_LOW_TICK -> 12L to 0.6f
-            P_CLICK -> 14L to 1f
-            P_THUD -> 40L to 1f
-            P_RISE, P_SLOW_RISE -> 30L to 0.5f
-            P_FALL -> 30L to 0.4f
-            else -> 12L to 0.8f
-        }
-        timings += ms; amplitudes += (255 * b.scale * scale * weight).toInt().coerceIn(1, 255)
+        val (ms, amplitude) = pulse(b.primitive, b.scale * scale)
+        timings += ms; amplitudes += amplitude
     }
     playTouch(android.os.VibrationEffect.createWaveform(timings.toLongArray(), amplitudes.toIntArray(), -1))
+}
+
+/** One step as a pulse: its length in ms and its strength, 1..255. Past the full strength it gets longer instead. */
+internal fun pulse(primitive: Int, scale: Float): Pair<Long, Int> {
+    val (ms, weight) = when (primitive) {
+        P_TICK -> 8f to 0.7f
+        P_LOW_TICK -> 12f to 0.6f
+        P_CLICK -> 14f to 1f
+        P_THUD -> 40f to 1f
+        P_RISE, P_SLOW_RISE -> 30f to 0.5f
+        P_FALL -> 30f to 0.4f
+        else -> 12f to 0.8f
+    }
+    val force = scale * weight * FORCE
+    return Math.round(ms * force.coerceAtLeast(1f)).toLong() to (255 * force).toInt().coerceIn(1, 255)
 }
 
 private fun android.os.Vibrator.playTouch(effect: android.os.VibrationEffect) {

@@ -24,7 +24,7 @@ class CrashActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 3, pad, pad)
+            setPadding(pad, pad * 2, pad, pad)
             setBackgroundColor(Color.parseColor("#0F1722"))
         }
         root.addView(TextView(this).apply {
@@ -34,7 +34,7 @@ class CrashActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            this.text = "Нажмите «Скопировать» и отправьте текст разработчику."
+            this.text = "Текст ошибки можно скопировать и отправить разработчику."
             setTextColor(Color.parseColor("#B9C9DB"))
             textSize = 14f
             setPadding(0, pad / 2, 0, pad)
@@ -63,6 +63,15 @@ class CrashActivity : Activity() {
                 finishAndRemoveTask()
             }
         })
+        // Android 15+ draws behind the system bars: keep the text and the buttons clear of them.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            @Suppress("DEPRECATION")
+            v.setPadding(
+                pad + insets.systemWindowInsetLeft, pad + maxOf(insets.systemWindowInsetTop, pad),
+                pad + insets.systemWindowInsetRight, pad + insets.systemWindowInsetBottom,
+            )
+            insets
+        }
         setContentView(root)
     }
 }

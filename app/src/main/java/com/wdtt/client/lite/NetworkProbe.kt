@@ -1,5 +1,6 @@
 package com.wdtt.client.lite
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -637,12 +638,11 @@ object Whitelists {
 fun rememberServerPing(host: String?, active: Boolean, periodMs: Long = 15_000L): ServerPing.Result? {
     val results by ServerPing.results.collectAsState()
     val network by rememberDefaultNetwork(active)
-    LaunchedEffect(host, active, network.network) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(host, active, network.network, lifecycle) {
         if (host.isNullOrBlank() || !active) return@LaunchedEffect
-        while (true) {
-            ServerPing.measure(host)
-            delay(periodMs)
-        }
+        // With the app in front only: the server is not asked while nobody looks.
+        lifecycle.everyWhileVisible({ periodMs }) { ServerPing.measure(host) }
     }
     return host?.let { results[it] }
 }

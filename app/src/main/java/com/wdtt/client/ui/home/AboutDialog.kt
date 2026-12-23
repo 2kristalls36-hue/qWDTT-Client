@@ -173,9 +173,9 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                         }
                         AboutDivider()
                     }
-                    AboutLink(Icons.Outlined.Code, "Исходный код", "github.com/2kristalls36-hue/qWDTT-Client") { open(AboutLinks.SOURCE) }
+                    AboutLink(Icons.Outlined.Code, "Исходный код", "2kristalls36-hue/qWDTT-Client") { open(AboutLinks.SOURCE) }
                     AboutDivider()
-                    AboutLink(Icons.Outlined.Handshake, "Основано на qWDTT", "github.com/SpaceNeuroX/proxy-turn-vk-android") { open(AboutLinks.QWDTT) }
+                    AboutLink(Icons.Outlined.Handshake, "Основано на qWDTT", "SpaceNeuroX/proxy-turn-vk-android") { open(AboutLinks.QWDTT) }
                     AboutDivider()
                     AboutLink(Icons.Outlined.Gavel, "Лицензия", "GNU GPL v3") { open(AboutLinks.LICENCE) }
                     if (AboutLinks.DONATE.isNotBlank()) {
@@ -215,7 +215,8 @@ private fun AboutLink(icon: ImageVector, title: String, address: String, externa
                 address,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                maxLines = 1,
+                // A long address breaks at a slash instead of losing its end.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -3,6 +3,7 @@ package com.wdtt.client.ui.festive
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +36,12 @@ internal val IceBlue = Color(0xFFB9D3F2)
 val GarlandColors = listOf(
     Color(0xFFFF5A5A), Color(0xFFFFC94D), Color(0xFF4CD97B), Color(0xFF5AC8FA), Color(0xFFFF7AD9),
 )
+
+/** The garland in place of the neon of the maximum level (one list: made anew it would compose its readers again). */
+val GarlandNeon = GarlandColors.take(4)
+
+/** The warm yellow of the garland as a colour of text and thin lines; a deep gold on a light ground, where the yellow fades. */
+internal fun garlandAccent(dark: Boolean): Color = if (dark) GarlandColors[1] else Color(0xFFA86F00)
 
 @Composable
 private fun darkGround(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -297,8 +304,12 @@ fun TopGarland(modifier: Modifier = Modifier) {
     val f = LocalFestive.current
     if (!f.active || f.level != PowerLevel.Maximum) return
     val wireColor = if (darkGround()) Color(0xFF55624F) else Color(0xFF3B4A3C)
+    // The wire is laid out once for a width, not on every frame of the running lights.
+    val laid = remember { arrayOfNulls<Any>(2) }
     Canvas(modifier) {
-        val geo = garlandGeometry(size.width, density, 2.dp.toPx(), spans = 2, perSpan = 4, sagDp = 9f)
+        val key = size.width to density
+        val geo = (laid[1] as? GarlandGeometry)?.takeIf { laid[0] == key }
+            ?: garlandGeometry(size.width, density, 2.dp.toPx(), spans = 2, perSpan = 4, sagDp = 9f).also { laid[0] = key; laid[1] = it }
         val bulb = 2.6.dp.toPx()
         val glow = 8.dp.toPx()
         val t = if (f.moving) f.time() else null

@@ -112,7 +112,7 @@ fun TransferSheet(profile: ConnectionProfile, onDismiss: () -> Unit, onFinished:
                     }
                 }
             }),
-            dismissAction = ArdttDialogAction("Отмена", onClick = { confirm = false }),
+            dismissAction = ArdttDialogAction("Отмена", enabled = !busy, onClick = { confirm = false }),
         ) {
             Text(
                 "Это устройство будет отвязано от профиля, профиль «${profile.name.ifBlank { "Профиль" }}» удалится с него.",

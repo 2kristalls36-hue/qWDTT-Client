@@ -329,7 +329,7 @@ class ManlCaptchaActivity : ComponentActivity() {
                                     @JavascriptInterface
                                     fun onError(err: String) {
                                         Log.e("ManlCaptchaWV", "Error: $err")
-                                        ManlCaptchaWebViewManager.notifyResult(Result.failure(Exception("VK Captcha error: ${'$'}err")))
+                                        ManlCaptchaWebViewManager.notifyResult(Result.failure(Exception("VK Captcha error: $err")))
                                         finish()
                                     }
                                     @JavascriptInterface

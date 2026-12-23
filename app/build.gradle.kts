@@ -29,7 +29,7 @@ android {
         versionCode = buildMinute
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
-        versionName = "1.5.1"
+        versionName = "1.5.2"
         // -Pbeta=true: a test build, «1.4.0b». The in-app update check takes it for older
         // than the release 1.4.0 and offers the release over it. Whether one APK installs
         // over another is decided by versionCode above, not by this name.
@@ -120,6 +120,10 @@ android {
         unitTests.all {
             // Screenshot tests hold whole-screen bitmaps: the default 512 MB ran out on CI (1.5.0).
             it.maxHeapSize = "3g"
+            // Classes side by side on a machine with room for it: -PtestForks=3.
+            it.maxParallelForks = providers.gradleProperty("testForks").orNull?.toInt() ?: 1
+            // Each process is replaced now and then: the pictures' memory outside the heap only grows.
+            if (it.maxParallelForks > 1) it.setForkEvery(20)
             it.systemProperty("roborazzi.test.record", "true")
             // AppUpdate.NO_AUTO_CHECK: no update check against GitHub from the app's own start.
             it.systemProperty("qwdtt.noAutoUpdateCheck", "true")

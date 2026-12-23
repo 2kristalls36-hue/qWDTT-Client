@@ -23,13 +23,13 @@ import kotlinx.coroutines.launch
 class TunnelWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        refresh(context)
+        refresh(context, force = true)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_FESTIVE) {
-            refresh(context)
+            refresh(context, force = true)
             return
         }
         if (intent.action != ACTION_TOGGLE) return
@@ -61,8 +61,23 @@ class TunnelWidgetProvider : AppWidgetProvider() {
         @Suppress("UNUSED_PARAMETER")
         fun updateWidgetState(context: Context, running: Boolean, statsText: String?) = refresh(context)
 
-        /** Redraws every placed widget from the current tunnel state and settings. */
-        fun refresh(context: Context) {
+        /** What the widget shows; the same again is not sent. */
+        private data class Face(
+            val level: PowerLevel, val profile: String, val running: Boolean, val connecting: Boolean,
+            val paused: Boolean, val ping: Long, val day: java.time.LocalDate,
+        )
+
+        @Volatile private var shown: Face? = null
+        @Volatile private var shownAt = 0L
+
+        /** A new ping alone is shown no more often than this: every update wakes the launcher. */
+        private const val PING_MIN_GAP_MS = 5_000L
+
+        /**
+         * Redraws every placed widget from the current tunnel state and settings, unless it
+         * already shows them ([force]: anyway, the launcher asked for it).
+         */
+        fun refresh(context: Context, force: Boolean = false) {
             val app = context.applicationContext
             val manager = AppWidgetManager.getInstance(app)
             val ids = manager.getAppWidgetIds(ComponentName(app, TunnelWidgetProvider::class.java))
@@ -70,6 +85,20 @@ class TunnelWidgetProvider : AppWidgetProvider() {
             TunnelManager.scope.launch {
                 val level = LiteSettings(app).powerLevel.first()
                 val profileName = SettingsStore(app).currentProfileName.first()
+                val connecting = TunnelManager.isConnecting.value || TunnelManager.isReconnecting.value
+                val running = TunnelManager.running.value
+                val face = Face(
+                    level, profileName, running, connecting, TunnelManager.trustedPause.value != null,
+                    if (running && !connecting) TunnelManager.pingMs.value else 0L, java.time.LocalDate.now(),
+                )
+                val now = android.os.SystemClock.elapsedRealtime()
+                val last = shown
+                if (!force && last != null) {
+                    if (face == last) return@launch
+                    if (face.copy(ping = last.ping) == last && face.ping > 0 && now - shownAt < PING_MIN_GAP_MS) return@launch
+                }
+                shown = face
+                shownAt = now
                 val views = render(app, level, profileName)
                 ids.forEach { manager.updateAppWidget(it, views) }
                 scheduleFestiveRefresh(app)

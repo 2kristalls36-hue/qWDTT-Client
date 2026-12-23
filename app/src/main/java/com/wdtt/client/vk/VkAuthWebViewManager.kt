@@ -16,19 +16,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
-import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.net.http.SslError
 import android.os.Message
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +33,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wdtt.client.ui.theme.ArdttTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +45,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -663,18 +661,6 @@ object VkAuthWebViewManager {
                             return url.startsWith("intent://") || url.startsWith("vk://")
                         }
 
-                        override fun onReceivedSslError(
-                            view: WebView?,
-                            handler: SslErrorHandler?,
-                            error: SslError?
-                        ) {
-                            val host = error?.url?.let { Uri.parse(it).host }.orEmpty()
-                            if (host.endsWith("vk.com") || host.endsWith("vk.ru") || host.endsWith("okcdn.ru")) {
-                                handler?.proceed()
-                            } else {
-                                handler?.cancel()
-                            }
-                        }
                     }
                     webChromeClient = WebChromeClient()
                     // Без attach к иерархии со 2-го раза Chromium часто не дорисовывает SPA-кнопки.
@@ -1042,9 +1028,9 @@ object VkAuthWebViewManager {
             context, 3, cancelIntent, PendingIntent.FLAG_IMMUTABLE
         )
         val body = when (mode) {
-            VkAuthScreenMode.LOGIN -> "Войдите в аккаунт VK"
+            VkAuthScreenMode.LOGIN -> "Вход в VK"
             VkAuthScreenMode.JOIN_CALL -> "Подтверждаем вход в звонок…"
-            VkAuthScreenMode.TOKEN -> "Получаем доступ VK API…"
+            VkAuthScreenMode.TOKEN -> "Получение доступа к VK…"
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -1273,12 +1259,9 @@ class VkAuthActivity : ComponentActivity() {
             }
         }
         val statusText = when (screenMode) {
-            VkAuthScreenMode.LOGIN -> "Войдите в аккаунт VK"
-            VkAuthScreenMode.TOKEN -> "Получаем доступ VK API…"
-            VkAuthScreenMode.JOIN_CALL -> when {
-                awaitingLoginBeforeJoin -> "Сначала войдите в аккаунт VK"
-                else -> "Подтверждаем вход в звонок…"
-            }
+            VkAuthScreenMode.LOGIN -> "Вход в VK"
+            VkAuthScreenMode.TOKEN -> "Получение доступа к VK…"
+            VkAuthScreenMode.JOIN_CALL -> if (awaitingLoginBeforeJoin) "Вход в VK" else "Подтверждение входа в звонок…"
         }
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -1288,12 +1271,15 @@ class VkAuthActivity : ComponentActivity() {
             verbose = true,
         )
 
+        val settings = com.wdtt.client.SettingsStore(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            // The theme and the font of the app, as chosen in it.
+            val themeMode by settings.themeMode.collectAsStateWithLifecycle(initialValue = "system")
+            ArdttTheme(themeMode = themeMode) {
                 var isLoading by rememberSaveable { mutableStateOf(true) }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.surfaceVariant
@@ -1318,7 +1304,7 @@ class VkAuthActivity : ComponentActivity() {
                                     Icon(
                                         Icons.Default.Close,
                                         contentDescription = "Закрыть",
-                                        tint = MaterialTheme.colorScheme.error
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1423,18 +1409,6 @@ class VkAuthActivity : ComponentActivity() {
                                                 return false
                                             }
 
-                                            override fun onReceivedSslError(
-                                                view: WebView?,
-                                                handler: SslErrorHandler?,
-                                                error: SslError?
-                                            ) {
-                                                val host = error?.url?.let { Uri.parse(it).host }.orEmpty()
-                                                if (host.endsWith("vk.com") || host.endsWith("vk.ru") || host.endsWith("okcdn.ru")) {
-                                                    handler?.proceed()
-                                                } else {
-                                                    handler?.cancel()
-                                                }
-                                            }
                                         }
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onCreateWindow(

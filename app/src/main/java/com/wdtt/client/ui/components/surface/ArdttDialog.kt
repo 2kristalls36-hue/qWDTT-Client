@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wdtt.client.ui.theme.ArdttElevation
 import com.wdtt.client.ui.theme.ArdttLayout
 import com.wdtt.client.ui.theme.ArdttSpacing
 import com.wdtt.client.ui.theme.dialogContainerColor
@@ -92,9 +91,9 @@ fun ArdttDialog(
             if (allowsHideState.value) onDismissState.value()
         },
         sheetState = sheetState,
+        shape = sheetShape(),
         containerColor = dialogContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = ArdttElevation.Raised,
         dragHandle = if (allowsHide) {
             { BottomSheetDefaults.DragHandle() }
         } else {
@@ -117,7 +116,7 @@ fun ArdttDialog(
                     end = ArdttLayout.DialogPadding,
                 ),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 

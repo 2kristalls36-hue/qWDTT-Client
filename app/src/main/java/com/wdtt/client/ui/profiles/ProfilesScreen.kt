@@ -184,7 +184,9 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             }
             AddOption(Icons.Outlined.FolderOpen, "Открыть файл") {
                 addOpen = false
-                filePicker.launch(arrayOf("*/*"))
+                runCatching { filePicker.launch(arrayOf("*/*")) }.onFailure {
+                    Toast.makeText(context, "Выбор файла недоступен на этом устройстве.", Toast.LENGTH_LONG).show()
+                }
             }
             AddOption(Icons.Outlined.Link, "Добавить подписку по ссылке") {
                 addOpen = false
@@ -213,9 +215,10 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     }
                 }
             }),
-            dismissAction = ArdttDialogAction("Отмена", onClick = { subscriptionInput = null }),
+            // While the subscription is being loaded it cannot be taken back: it would be added all the same.
+            dismissAction = ArdttDialogAction("Отмена", enabled = !busy, onClick = { subscriptionInput = null }),
         ) {
-            ArdttTextField(value = url, onValueChange = { url = it }, label = "Ссылка на подписку", placeholder = "https://…")
+            ArdttTextField(value = url, onValueChange = { url = it }, label = "Ссылка на подписку", placeholder = "https://…", enabled = !busy)
         }
     }
 

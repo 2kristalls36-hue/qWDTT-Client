@@ -1,17 +1,25 @@
 package com.wdtt.client.ui.components.surface
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +42,16 @@ object ArdttSheetDefaults {
     val HorizontalPadding: Dp = ArdttLayout.SheetPadding
     val ItemSpacing: Dp = ArdttSpacing.Large
     val BottomPadding: Dp = ArdttSpacing.XXXLarge
+    val CompactBottomPadding: Dp = ArdttSpacing.XLarge
+    /** Height of the handle with its margins (Material's). */
+    val Handle: Dp = 48.dp
+    val CompactHandle: Dp = 28.dp
+}
+
+/** The bar of Material's handle (32×4 dp), closer to the edge and to the content. */
+@Composable
+private fun CompactHandle() = Box(Modifier.height(ArdttSheetDefaults.CompactHandle), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,6 +62,8 @@ fun ArdttBottomSheet(
     scrollable: Boolean = true,
     /** Caps the sheet at this share of the screen height; null — up to the full screen. */
     maxHeightFraction: Float? = null,
+    /** A smaller handle and bottom margin, for a sheet short of height. */
+    compact: Boolean = false,
     verticalArrangement: Arrangement.Vertical =
         Arrangement.spacedBy(ArdttSheetDefaults.ItemSpacing),
     content: @Composable ColumnScope.() -> Unit,
@@ -52,11 +72,9 @@ fun ArdttBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        // The sheet runs edge to edge: its top corners take the screen's own radius.
-        shape = com.wdtt.client.ui.components.layout.fitRadius(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 0.dp).let {
-            androidx.compose.foundation.shape.RoundedCornerShape(topStart = it, topEnd = it)
-        },
+        shape = sheetShape(),
         containerColor = sheetContainerColor(),
+        dragHandle = { if (compact) CompactHandle() else BottomSheetDefaults.DragHandle() },
     ) {
         Column(
             modifier = modifier
@@ -68,9 +86,16 @@ fun ArdttBottomSheet(
                 )
                 .navigationBarsPadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(bottom = ArdttSheetDefaults.BottomPadding),
+                .padding(bottom = if (compact) ArdttSheetDefaults.CompactBottomPadding else ArdttSheetDefaults.BottomPadding),
             verticalArrangement = verticalArrangement,
             content = content,
         )
     }
 }
+
+/** A sheet runs edge to edge: its top corners take the screen's own radius. */
+@Composable
+internal fun sheetShape(): androidx.compose.ui.graphics.Shape =
+    com.wdtt.client.ui.components.layout.fitRadius(com.wdtt.client.ui.theme.ArdttRadius.Section, inset = 0.dp).let {
+        androidx.compose.foundation.shape.RoundedCornerShape(topStart = it, topEnd = it)
+    }

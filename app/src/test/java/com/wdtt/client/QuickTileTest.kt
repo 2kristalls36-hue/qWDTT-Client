@@ -37,22 +37,22 @@ class QuickTileTest {
         assertEquals(R.drawable.ic_tile_lite, t.icon.resId)
     }
 
-    @Test fun off() = check(Tile.STATE_INACTIVE, "Отключен")
+    @Test fun off() = check(Tile.STATE_INACTIVE, "Не подключено")
 
     @Test fun connecting() {
         TunnelManager.isConnecting.value = true
-        check(Tile.STATE_UNAVAILABLE, "Подключение…")
+        check(Tile.STATE_ACTIVE, "Подключение…")
     }
 
     @Test fun reconnecting() {
         TunnelManager.running.value = true
         TunnelManager.isReconnecting.value = true
-        check(Tile.STATE_UNAVAILABLE, "Подключение…")
+        check(Tile.STATE_ACTIVE, "Подключение…")
     }
 
     @Test fun on() {
         TunnelManager.running.value = true
-        check(Tile.STATE_ACTIVE, "Активен")
+        check(Tile.STATE_ACTIVE, "Подключено")
     }
 
     @Test fun paused() {

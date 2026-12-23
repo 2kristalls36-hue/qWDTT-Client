@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -40,11 +41,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import com.wdtt.client.lite.Whitelists
-import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.motion.LocalAppHaptics
 import kotlin.math.ceil
@@ -135,16 +134,12 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
     val details = remember(notice) { Whitelists.details(context) }
     // Once a minute while open: the duration and «только что» move on.
     var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(homeTimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(60_000L)
-            now = homeTimeMillis()
-        }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(owner) {
+        owner.lifecycle.everyWhileVisible({ 60_000L }) { now = homeTimeMillis() }
     }
     val scheme = MaterialTheme.colorScheme
-    val minHeight = sheetBodyMinHeight()
-    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
-      StretchColumn(minHeight) {
+    HomeSheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
                 Modifier
@@ -174,19 +169,19 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
         when (notice.badge) {
             Whitelists.Badge.Detected -> {
                 TileGroup(Modifier.layoutId(SheetStretch)) {
-                    TileRow(Modifier.weight(1f)) {
+                    TileRow {
                         RevealedTile(0, WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen, cell())
                         RevealedTile(1, WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn, cell())
                     }
                     // When, for how long and when checked: three short values in one row.
-                    if (details.since > 0L || checked != null) TileRow(Modifier.weight(1f)) {
+                    if (details.since > 0L || checked != null) TileRow {
                         if (details.since > 0L) {
                             StatTile(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), cell(), compact = true)
                             StatTile(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), cell(), compact = true)
                         }
                         if (checked != null) StatTile(checkedLabel(details.since > 0L), checked, cell(), compact = details.since > 0L)
                     }
-                    TileRow(Modifier.weight(1f)) {
+                    TileRow {
                         StatTile(WhitelistsText.OPERATOR, operator, cell())
                         StatTile(WhitelistsText.NETWORK, network, cell())
                     }
@@ -199,7 +194,7 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                     (if (chart) Modifier else Modifier.layoutId(SheetStretch)).fillMaxWidth()
                         .heightIn(min = 64.dp, max = 72.dp),
                 )
-                TileRow(Modifier.height(IntrinsicSize.Min)) {
+                TileRow {
                     StatTile(WhitelistsText.NETWORK, network, cell())
                     if (checked != null) StatTile(checkedLabel(false), checked, cell())
                 }
@@ -214,7 +209,6 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                 if (checked != null) StatTile(checkedLabel(false), checked, Modifier.fillMaxWidth())
             }
         }
-      }
     }
 }
 
@@ -230,7 +224,7 @@ private fun RevealedTile(index: Int, label: String, value: String, tint: Color, 
     StatTile(label, value, modifier.graphicsLayer {
         alpha = reveal.value
         translationY = 4.dp.toPx() * (1f - reveal.value)
-    }, tint = tint, dot = true, labelLines = 2)
+    }, tint = tint, dot = true)
 }
 
 @Composable
@@ -333,10 +327,9 @@ private fun SignalChart(modifier: Modifier) {
     } else baseSummary
     val headerText = if (selectedIndex != null && selectedAgo != null) selectedAgo else currentText
     val headerColor = if (selectedIndex != null) scheme.onSurfaceVariant
-        else last?.dbm?.let(::signalPowerColor) ?: current?.let(::signalColor) ?: scheme.onSurfaceVariant
-    val headerHeight = with(LocalDensity.current) {
-        MaterialTheme.typography.titleSmall.lineHeight.toDp()
-    }
+        // The colours of the bars are for fills: as small text the dark green was lost on a dark card.
+        else (last?.dbm?.let(::signalPowerColor) ?: current?.let(::signalColor))
+            ?.let { com.wdtt.client.ui.theme.ArdttSurface.readable(it, scheme.surfaceVariant) } ?: scheme.onSurfaceVariant
     Box(modifier) {
         // The left edge of the selected bar, as the plot below places it.
         val selectX: ((androidx.compose.ui.geometry.Rect) -> Float)? = selectedIndex?.let { index ->
@@ -359,7 +352,8 @@ private fun SignalChart(modifier: Modifier) {
         StatChart(
             caption = "Уровень сигнала за 5 минут",
             summary = summary,
-            scale = "",
+            scale = headerText ?: "",
+            scaleColor = headerColor,
             yTicks = yTicks,
             onPlotTap = { x, plot ->
                 val index = ((x - plot.left) / (plot.width / SIGNAL_SLOTS))
@@ -394,23 +388,6 @@ private fun SignalChart(modifier: Modifier) {
                     topLeft = Offset(left, plot.bottom - height),
                     size = Size(barPx, height),
                     cornerRadius = radius,
-                )
-            }
-        }
-        if (current != null) {
-            Row(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = 12.dp, end = 12.dp)
-                    .height(headerHeight)
-                    .clearAndSetSemantics {},
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    headerText ?: "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = headerColor,
-                    maxLines = 1,
-                    softWrap = false,
                 )
             }
         }

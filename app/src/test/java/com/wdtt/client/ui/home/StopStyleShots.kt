@@ -52,7 +52,7 @@ class StopStyleShots {
                                     .padding(horizontal = 12.dp),
                                 fraction = { position },
                                 held = true,
-                                trackColor = if (max) panel.track else com.wdtt.client.ui.theme.liteInsetColor(),
+                                trackColor = (if (max) panel.track else com.wdtt.client.ui.theme.liteInsetColor()).let { c -> { c } },
                                 surface = surface,
                                 panel = panel.panel,
                                 stable = stable,

@@ -13,8 +13,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -22,11 +20,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,10 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -58,10 +53,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text as semanticText
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.wdtt.client.lite.PowerLevel
 import kotlin.math.cos
 import kotlin.math.sin
@@ -78,27 +71,36 @@ enum class TunnelUiState { Off, Connecting, On, Paused }
 @Composable
 fun ConnectButton(
     state: TunnelUiState,
-    blend: Float,
+    /** The power thumb position 0..1, read while drawing: a drag repaints the button without composing it. */
+    blend: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** Real connection stages; null — the client does not report them, a timed arc is shown. */
     stages: com.wdtt.client.lite.StageView? = null,
 ) {
-    // blend is the power thumb position 0..1: blue → green on the first half,
+    // The power thumb position: blue → green on the first half,
     // green → neon on the second. Every layer mixes by it, so dragging the slider
     // repaints the button continuously.
-    val g = (blend * 2f).coerceIn(0f, 1f)
-    val k = ((blend - 0.5f) * 2f).coerceIn(0f, 1f)
+    fun g() = (blend() * 2f).coerceIn(0f, 1f)
+    fun k() = ((blend() - 0.5f) * 2f).coerceIn(0f, 1f)
     val stableColors = levelColors(PowerLevel.Stable)
     val balancedColors = levelColors(PowerLevel.Balanced)
     val neon = levelColors(PowerLevel.Maximum).neon
-    val accent = lerp(stableColors.accent, balancedColors.accent, g)
-    val onAccent = lerp(stableColors.onAccent, balancedColors.onAccent, g)
+    fun accent() = lerp(stableColors.accent, balancedColors.accent, g())
+    fun onAccent() = lerp(stableColors.onAccent, balancedColors.onAccent, g())
+    // What is there at all: these change only as the thumb passes a level.
+    val moved by remember(blend) { androidx.compose.runtime.derivedStateOf { blend() > 0f } }
+    val between by remember(blend) { androidx.compose.runtime.derivedStateOf { blend().let { it > 0f && it < 1f } } }
+    val neonOn by remember(blend) { androidx.compose.runtime.derivedStateOf { blend() > 0.5f } }
     val live = state == TunnelUiState.Connecting || state == TunnelUiState.On
     val on = state == TunnelUiState.On
     val paused = state == TunnelUiState.Paused
     val motion = rememberMotionScale()
     val reduced = motion < 1f
+
+    // The state the last tap was made in, until the state changes (see «Feedback» below).
+    var tappedIn by remember { androidx.compose.runtime.mutableStateOf<TunnelUiState?>(null) }
+    val stopping = tappedIn == TunnelUiState.On || tappedIn == TunnelUiState.Paused
 
     // Shared clock for every rotating layer. Speed (turns per second) eases toward the target.
     val speed by animateFloatAsState(
@@ -107,10 +109,12 @@ fun ConnectButton(
         label = "speed",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    // Only while the main screen is in view: out of view the rings stay where they were.
-    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
-    LaunchedEffect(shown) {
-        if (!shown) return@LaunchedEffect
+    // Only while the main screen is in view and something turns or breathes: out of view the
+    // rings stay where they were, and at the stable level, not connected, nothing moves.
+    val turning = com.wdtt.client.ui.motion.LocalScreenShown.current &&
+        (moved || state == TunnelUiState.Connecting || paused || stopping)
+    LaunchedEffect(turning) {
+        if (!turning) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameNanos { t ->
@@ -121,12 +125,9 @@ fun ConnectButton(
     }
 
     val surface = MaterialTheme.colorScheme.surface
-    // The state the last tap was made in, until the state changes (see «Feedback» below).
-    var tappedIn by remember { androidx.compose.runtime.mutableStateOf<TunnelUiState?>(null) }
-    val stopping = tappedIn == TunnelUiState.On || tappedIn == TunnelUiState.Paused
     // Paused: a pale core, the session is kept but nothing goes through the tunnel.
     // Stopping (after a tap on «Отключиться»): the core already fades half way.
-    val onF by animateFloatAsState(
+    val onState = animateFloatAsState(
         when {
             on && stopping -> 0.5f
             on -> 1f
@@ -139,25 +140,28 @@ fun ConnectButton(
     // violet glyph; connected, it fills with the flowing neon of the brand mark (the app
     // icon) under a white glyph, instead of a black spot on a light screen.
     val night = neonPanel()
-    val lightNeon = if (night.dark) 0f else k
-    val core = if (night.dark) {
-        lerp(lerp(surface, night.panel, k), lerp(accent, night.panel, k), onF)
-    } else {
-        lerp(lerp(surface, night.panel, k), lerp(accent, Neon.Brand[1], k), onF)
+    fun onF() = onState.value
+    fun lightNeon() = if (night.dark) 0f else k()
+    fun core(): Color {
+        val k = k()
+        return lerp(lerp(surface, night.panel, k), lerp(accent(), if (night.dark) night.panel else Neon.Brand[1], k), onF())
     }
-    val glyph = if (night.dark) {
-        lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
-    } else {
-        // The glyph turns white only once the core is filled well enough: paused (a pale
-        // core) it stays violet, so it reads.
-        val w = ((onF - 0.3f) / 0.3f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-        lerp(lerp(accent, night.ink, k), lerp(onAccent, Color.White, k), onF + (w - onF) * k)
+    // The glyph takes the colour for a filled core only once the core is filled well enough:
+    // paused (a pale core) it keeps the colour of the level, so it reads.
+    fun glyph(): Color {
+        val k = k()
+        val onF = onF()
+        val filled = ((onF - 0.3f) / 0.3f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        return if (night.dark) {
+            lerp(lerp(accent(), Neon.NightFaint, k), lerp(onAccent(), Neon.NightText, k), filled + (onF - filled) * k)
+        } else {
+            lerp(lerp(accent(), night.ink, k), lerp(onAccent(), Color.White, k), filled)
+        }
     }
-    val coreFlow = lightNeon * onF
-    val neonGlow = k * (0.3f + 0.6f * onF)
+    fun coreFlow() = lightNeon() * onF()
     // Balanced level: a restrained motion of its own, strongest exactly in the middle.
-    val bal = (1f - kotlin.math.abs(blend - 0.5f) * 2f).coerceIn(0f, 1f)
-    val sparks = k
+    fun bal() = (1f - kotlin.math.abs(blend() - 0.5f) * 2f).coerceIn(0f, 1f)
+    val lit by remember { androidx.compose.runtime.derivedStateOf { onState.value > 0f } }
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -177,6 +181,7 @@ fun ConnectButton(
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val bounce = remember { Animatable(1f) }
     val burst = remember { Animatable(1f) }
+    val bursting by remember { androidx.compose.runtime.derivedStateOf { burst.value < 1f } }
     var burstStrong by remember { androidx.compose.runtime.mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     var previous by remember { androidx.compose.runtime.mutableStateOf(state) }
@@ -238,7 +243,8 @@ fun ConnectButton(
         label = "stageFill",
     )
 
-    val ripplePhase by com.wdtt.client.ui.motion.loopWhileShown(2700, "ripple")
+    val rippling = on && !reduced && !stopping
+    val ripplePhase by com.wdtt.client.ui.motion.loopWhileShown(2700, "ripple", active = rippling)
 
     val label = when {
         stopping -> "Отключение"
@@ -253,12 +259,12 @@ fun ConnectButton(
         contentAlignment = Alignment.Center,
     ) {
         // The ring a tap (or a connection made) sends out from the core.
-        if (burst.value < 1f) {
+        if (bursting) {
             Canvas(Modifier.size(236.dp)) {
                 val p = burst.value
                 val r = size.minDimension / 2f * (0.66f + 0.34f * p)
                 drawCircle(
-                    color = lerp(accent, neon[1], k),
+                    color = lerp(accent(), neon[1], k()),
                     radius = r,
                     alpha = (1f - p) * (if (burstStrong) 0.7f else 0.45f),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (burstStrong) 5f else 3f) * density * (1f - 0.6f * p)),
@@ -266,13 +272,13 @@ fun ConnectButton(
             }
         }
         // Radiating rings, three staggered.
-        if (on && !reduced && !stopping) {
+        if (rippling) {
             Canvas(Modifier.size(236.dp)) {
                 for (i in 0 until 3) {
                     val p = (ripplePhase + i / 3f) % 1f
                     val r = size.minDimension / 2f * (0.71f + 0.29f * p)
                     drawCircle(
-                        color = lerp(accent, neon[1], k),
+                        color = lerp(accent(), neon[1], k()),
                         radius = r,
                         alpha = 0.7f * (1f - p),
                         style = Stroke(width = 2.dp.toPx()),
@@ -281,14 +287,14 @@ fun ConnectButton(
             }
         }
         // Balanced: soft breathing halo while connected.
-        if (bal > 0f && onF > 0f && !reduced) {
+        if (between && lit && !reduced) {
             Canvas(Modifier.size(236.dp)) {
                 val breath = 0.5f + 0.5f * sin(phase * 2.4f)
                 val r = size.minDimension / 2f
                 drawCircle(
                     Brush.radialGradient(
                         0f to Color.Transparent, 0.6f to Color.Transparent,
-                        0.72f to accent.copy(alpha = 0.22f * bal * onF * (0.55f + 0.45f * breath)),
+                        0.72f to accent().copy(alpha = 0.22f * bal() * onF() * (0.55f + 0.45f * breath)),
                         1f to Color.Transparent,
                         center = center, radius = r,
                     ),
@@ -298,12 +304,14 @@ fun ConnectButton(
         }
         // Neon glow behind the rim: a wide rotating sweep ring faded in and out by a radial
         // mask. Drawn, not blurred, so nothing is clipped to a square on any device.
-        if (neonGlow > 0f) {
+        if (neonOn) {
             Canvas(
                 Modifier
                     .size(236.dp)
-                    .alpha(neonGlow)
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen),
+                    .graphicsLayer {
+                        alpha = k() * (0.3f + 0.6f * onF())
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    },
             ) {
                 val r = size.minDimension / 2f
                 rotate(phase * 120f) {
@@ -324,6 +332,10 @@ fun ConnectButton(
         Canvas(Modifier.size(196.dp)) {
             val w = 7.dp.toPx()
             val r = size.minDimension / 2f - w / 2f
+            val k = k()
+            val onF = onF()
+            val bal = bal()
+            val accent = accent()
             if (k < 1f) drawCircle(color = accent, radius = r, alpha = 0.16f * (1f - k), style = Stroke(width = w))
             // Balanced: one soft highlight gliding slowly along the ring.
             if (bal > 0f) {
@@ -387,8 +399,8 @@ fun ConnectButton(
             }
         }
         // Orbiting sparks, maximum level only.
-        if (sparks > 0f) {
-            Canvas(Modifier.size(208.dp).alpha(sparks)) {
+        if (neonOn) {
+            Canvas(Modifier.size(208.dp).graphicsLayer { alpha = k() }) {
                 val outer = size.minDimension / 2f
                 val inner = outer - 12.dp.toPx()
                 val c = Offset(size.width / 2f, size.height / 2f)
@@ -414,29 +426,37 @@ fun ConnectButton(
         Box(
             Modifier
                 .size(156.dp)
-                .scale(press * bounce.value)
-                .shadow(
-                    (14f * onF * (1f - k) + 12f * coreFlow).dp, CircleShape,
-                    ambientColor = lerp(accent, Neon.Brand[0], lightNeon), spotColor = lerp(accent, Neon.Brand[0], lightNeon),
-                )
-                .background(core, CircleShape)
-                .then(
-                    if (coreFlow > 0.01f) Modifier.drawBehind {
-                        // The brand gradient turning slowly inside the core.
-                        rotate(phase * 40f) {
-                            drawCircle(
-                                Brush.linearGradient(Neon.Brand, start = Offset(0f, 0f), end = Offset(size.width, size.height)),
-                                alpha = coreFlow,
-                            )
-                        }
-                    } else Modifier,
-                )
-                .border(2.dp, accent.copy(alpha = 0.35f * (1f - onF) * (1f - k)), CircleShape)
-                .then(
+                .graphicsLayer {
+                    val s = press * bounce.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .graphicsLayer {
+                    val lift = (14f * onF() * (1f - k()) + 12f * coreFlow()).dp.toPx()
+                    val glow = lerp(accent(), Neon.Brand[0], lightNeon())
+                    shadowElevation = lift
+                    shape = CircleShape
+                    clip = lift > 0f
+                    ambientShadowColor = glow
+                    spotShadowColor = glow
+                }
+                .drawBehind {
+                    drawCircle(core())
+                    val flow = coreFlow()
+                    // The brand gradient turning slowly inside the core.
+                    if (flow > 0.01f) rotate(phase * 40f) {
+                        drawCircle(
+                            Brush.linearGradient(Neon.Brand, start = Offset(0f, 0f), end = Offset(size.width, size.height)),
+                            alpha = flow,
+                        )
+                    }
+                    fun edge(width: Float, color: Color) {
+                        if (color.alpha > 0f) drawCircle(color, radius = size.minDimension / 2f - width / 2f, style = Stroke(width))
+                    }
+                    edge(2.dp.toPx(), accent().copy(alpha = 0.35f * (1f - onF()) * (1f - k())))
                     // Light, off: a thin violet edge sets the light core apart from the screen.
-                    if (lightNeon * (1f - onF) > 0.01f) Modifier.border(1.5.dp, night.ink.copy(alpha = 0.28f * lightNeon * (1f - onF)), CircleShape)
-                    else Modifier,
-                )
+                    edge(1.5.dp.toPx(), night.ink.copy(alpha = 0.28f * lightNeon() * (1f - onF())))
+                }
                 .clickable(interactionSource = interaction, indication = null, onClick = tap)
                 .clearAndSetSemantics {
                     semanticText = AnnotatedString(label)
@@ -444,7 +464,6 @@ fun ConnectButton(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val glow = k > 0.5f && on
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val duration = if (com.wdtt.client.ui.components.control.instantValues()) 0 else 250
                 androidx.compose.animation.AnimatedContent(
@@ -456,11 +475,11 @@ fun ConnectButton(
                     },
                     label = "trustedPause",
                 ) { showPause ->
-                    Icon(
+                    val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
                         if (showPause) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
-                        contentDescription = null,
-                        tint = glyph,
-                        modifier = Modifier
+                    )
+                    Box(
+                        Modifier
                             .size(46.dp)
                             // Read in the layer, not in composition: the breath does not make the
                             // button compose again every frame.
@@ -471,7 +490,8 @@ fun ConnectButton(
                                     paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
                                     else -> 1f
                                 }
-                            },
+                            }
+                            .drawBehind { with(icon) { draw(size, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(glyph())) } },
                     )
                 }
                 // The label changes with a short fade and rise instead of a jump.
@@ -483,19 +503,25 @@ fun ConnectButton(
                     },
                     label = "connectLabel",
                 ) { text ->
-                    Text(
+                    // One line inside the core: a large system font used to break the word in two.
+                    com.wdtt.client.ui.components.control.FitText(
                         text,
-                        style = TextStyle(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = glyph,
-                            shadow = when {
-                                !glow -> null
-                                night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
-                                // White on the brand gradient: a soft dark shade keeps it legible.
-                                else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
-                            },
-                        ),
+                        Modifier.widthIn(max = 128.dp),
+                        minScale = 0.45f,
+                        style = com.wdtt.client.ui.theme.ArdttButtonLabelStyle,
+                        paint = { layout ->
+                            val k = k()
+                            drawText(
+                                layout,
+                                color = glyph(),
+                                shadow = when {
+                                    k <= 0.5f || !on -> null
+                                    night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
+                                    // White on the brand gradient: a soft dark shade keeps it legible.
+                                    else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
+                                },
+                            )
+                        },
                     )
                 }
             }

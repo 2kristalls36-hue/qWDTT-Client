@@ -70,7 +70,8 @@ class ChoiceLabelsFitTest {
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                 val layout = results.single()
                 val width = (0 until layout.lineCount).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) } / density
-                val oneLine = layout.lineCount == 1 || (fontScale > 1f && ' ' in label)
+                // Two lines: with a large font, or with a three-digit count on the narrowest phone.
+                val oneLine = layout.lineCount == 1 || (' ' in label && (fontScale > 1f || "999" in label))
                 val ok = oneLine && !layout.hasVisualOverflow && width <= lens - 12f + 0.5f &&
                     (0 until layout.lineCount).none { layout.isLineEllipsized(it) }
                 report += "%s %ddp x%.1f %s: text %.0fdp (%.1fsp, %d lines), lens %.0fdp %s".format(

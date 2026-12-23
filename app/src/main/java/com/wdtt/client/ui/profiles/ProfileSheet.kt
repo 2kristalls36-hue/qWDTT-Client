@@ -390,7 +390,7 @@ private fun FlippingLeaf(date: java.time.LocalDate, before: java.time.LocalDate?
 
 /** A leaf of a tear-off calendar: the month on a coloured band, the day, the year. */
 @Composable
-private fun CalendarLeaf(date: java.time.LocalDate, band: Color) {
+private fun CalendarLeaf(date: java.time.LocalDate, band: Color) = com.wdtt.client.ui.components.control.CappedFont(1.15f) {
     Column(
         Modifier
             .size(width = 72.dp, height = 84.dp)

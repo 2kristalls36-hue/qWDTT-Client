@@ -28,7 +28,7 @@ class ConnectButtonFeedbackTest {
         var taps = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ArdttTheme("light") { ConnectButton(state = state.value, blend = 0.5f, onClick = { taps++ }) }
+            ArdttTheme("light") { ConnectButton(state = state.value, blend = { 0.5f }, onClick = { taps++ }) }
         }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Отключиться").performClick()
@@ -47,7 +47,7 @@ class ConnectButtonFeedbackTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme("light") {
-                ConnectButton(state = state.value, blend = 0.5f, onClick = { state.value = TunnelUiState.Connecting })
+                ConnectButton(state = state.value, blend = { 0.5f }, onClick = { state.value = TunnelUiState.Connecting })
             }
         }
         compose.mainClock.advanceTimeBy(500)

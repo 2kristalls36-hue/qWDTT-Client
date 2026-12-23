@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -30,6 +32,9 @@ class LiteSettings(context: Context) {
     private val appContext = context.applicationContext
 
     companion object {
+        /** The transparency under the finger; null when the slider is not being dragged. One for all instances. */
+        private val transparencyPreview = MutableStateFlow<Float?>(null)
+
         private val POWER = intPreferencesKey("power_level")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
@@ -147,8 +152,19 @@ class LiteSettings(context: Context) {
     suspend fun dismissSimpleModeNotice() { store.edit { it[AUTO_NOTICE] = false } }
     suspend fun saveSimpleMode(enabled: Boolean) = store.edit { chooseSimpleMode(it, enabled) }
     /** 0 — frosted, 1 — almost clear. */
-    val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
-    suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
+    /** The saved transparency, or the one under the finger while the slider is dragged ([previewGlassTransparency]). */
+    val glassTransparency: Flow<Float> = kotlinx.coroutines.flow.combine(store.data, transparencyPreview) { prefs, preview ->
+        preview ?: prefs[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY
+    }.distinctUntilChanged()
+
+    /** Shows [value] at once without writing it; [saveGlassTransparency] writes it and ends the preview. */
+    fun previewGlassTransparency(value: Float) { transparencyPreview.value = value.coerceIn(0f, 1f) }
+    suspend fun saveGlassTransparency(value: Float) {
+        val saved = value.coerceIn(0f, 1f)
+        store.edit { it[GLASS_TRANSPARENCY] = saved }
+        // A newer drag keeps its own preview.
+        transparencyPreview.compareAndSet(saved, null)
+    }
 
     /** See [settleSimpleMode] above. */
     suspend fun settleSimpleMode(context: Context) =

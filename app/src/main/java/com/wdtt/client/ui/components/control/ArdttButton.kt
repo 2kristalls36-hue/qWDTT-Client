@@ -139,7 +139,11 @@ fun ArdttButton(
                 }
             }
             if (showsText) {
-                FitText(text, style = ArdttButtonLabelStyle, maxLines = 2)
+                // One word shrinks as far as it has to («Скопировать» used to break in two).
+                FitText(
+                    text, style = ArdttButtonLabelStyle, maxLines = 2, oneLineScale = 0.78f,
+                    minScale = if (text.any { it.isWhitespace() }) 0.85f else 0.55f,
+                )
             } else if (variant == ArdttButtonVariant.Icon && icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(ArdttSize.Icon))
             }

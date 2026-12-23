@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import com.wdtt.client.lite.Whitelists
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.offset
@@ -173,11 +174,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     val profiles by profilesStore.profiles.collectAsStateWithLifecycle(emptyList())
     val profile = profiles.firstOrNull { it.id == profileId }
     var statSheet by remember { mutableStateOf<StatKind?>(null) }
-    val arrowColor = lerp(
-        lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
-        levelColors(PowerLevel.Maximum).neon[1],
-        ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
-    )
+    // The statistics are shown while the slider is locked: the colour of the level, not of the thumb.
+    val arrowColor = levelColors(level).accent
     statSheet?.let { kind ->
         val snapshot by TunnelManager.sessionStats.collectAsStateWithLifecycle()
         val mobile by TunnelManager.mobile.collectAsStateWithLifecycle()
@@ -257,8 +255,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     }
 
     val wideWindow = com.wdtt.client.ui.components.layout.Adaptive.wide()
+    val statsShown = state == TunnelUiState.On || state == TunnelUiState.Paused
     HomeColumn(
         wide = wideWindow,
+        stats = statsShown,
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -273,7 +273,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BrandTitle(
-                blend = powerPos.value,
+                blend = { powerPos.value },
                 modifier = Modifier
                     // A little air between the logo and the screen edge.
                     .padding(start = 6.dp, end = 8.dp)
@@ -298,7 +298,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 
         ConnectButton(
             state = state,
-            blend = powerPos.value,
+            blend = { powerPos.value },
             stages = stageView,
             onClick = {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
@@ -348,7 +348,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         }
         // The session goes on in a trusted-network pause: the tiles stay, the ping is unknown.
         StatsRow(
-            visible = state == TunnelUiState.On || state == TunnelUiState.Paused,
+            visible = statsShown,
             sinceMs = since,
             traffic = Traffic(downMb, upMb, downActive, upActive),
             arrowColor = arrowColor,
@@ -524,7 +524,7 @@ private fun StatusLine(
     val scheme = MaterialTheme.colorScheme
     val led = when (state) {
         TunnelUiState.Off -> scheme.outline.copy(alpha = 0.5f)
-        else -> if (level == PowerLevel.Maximum) colors.neon[1] else colors.accent
+        else -> colors.accent
     }
     val failed = stage?.failed == true
     val ledColor by animateColorAsState(if (failed) PingColors.Bad else led, tween(300), label = "led")
@@ -585,15 +585,17 @@ internal fun StatusWords(ledColor: Color, line: androidx.compose.ui.unit.Dp, tex
  * the neon of its card flows through the letters.
  */
 @Composable
-private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
-    val g = (blend * 2f).coerceIn(0f, 1f)
-    val k = ((blend - 0.5f) * 2f).coerceIn(0f, 1f)
-    val accent = lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, g)
+private fun BrandTitle(blend: () -> Float, modifier: Modifier = Modifier) {
+    // The position is read while drawing: a drag repaints the logo without composing it.
+    val stable = levelColors(PowerLevel.Stable).accent
+    val balanced = levelColors(PowerLevel.Balanced).accent
+    fun k() = ((blend() - 0.5f) * 2f).coerceIn(0f, 1f)
+    val neonOn by remember(blend) { androidx.compose.runtime.derivedStateOf { blend() > 0.505f } }
     // The neon of «qWDTT» stays as it is, also in the New Year days.
     val neon = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Neon.Dark else Neon.Light
     val motion = rememberMotionScale()
     // The neon drifts only while it is visible (the maximum level, the main screen in view).
-    val drift = if (k > 0.01f && motion > 0.01f && com.wdtt.client.ui.motion.LocalScreenShown.current) {
+    val drift = if (neonOn && motion > 0.01f && com.wdtt.client.ui.motion.LocalScreenShown.current) {
         val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "brand")
         t.animateFloat(
             0f, 1f,
@@ -605,14 +607,15 @@ private fun BrandTitle(blend: Float, modifier: Modifier = Modifier) {
     val festive = com.wdtt.client.ui.festive.LocalFestive.current
     // New Year: «qWDTT» in the warm yellow of the garland, like the chosen tab; a deeper
     // yellow on a light ground.
-    val titleAccent = if (festive.active) {
-        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) com.wdtt.client.ui.festive.GarlandColors[1] else Color(0xFFE0A100)
-    } else accent
+    val festiveAccent = if (!festive.active) null
+        else if (MaterialTheme.colorScheme.background.luminance() < 0.5f) com.wdtt.client.ui.festive.GarlandColors[1] else Color(0xFFE0A100)
     // Two-tone level colour, deeper at the start of the word; neon laid over it by k.
     val fill = Modifier
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
+            val k = k()
+            val titleAccent = festiveAccent ?: lerp(stable, balanced, (blend() * 2f).coerceIn(0f, 1f))
             drawRect(
                 Brush.linearGradient(listOf(lerp(titleAccent, Color.Black, 0.12f), lerp(titleAccent, Color.White, 0.18f)), end = Offset(size.width, size.height)),
                 blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn,
@@ -670,11 +673,9 @@ internal fun StatsRow(
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(homeTimeMillis()) }
-    LaunchedEffect(visible) {
-        while (visible) {
-            now = homeTimeMillis()
-            delay(1000)
-        }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(visible, lifecycle) {
+        if (visible) lifecycle.everyWhileVisible({ 1000L }) { now = homeTimeMillis() }
     }
     val uptime = if (visible && sinceMs > 0) {
         sessionDuration(now - sinceMs)
@@ -688,10 +689,48 @@ internal fun StatsRow(
                 translationY = (1f - alpha) * 10.dp.toPx()
             },
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("Время", uptime, null, Modifier.weight(1f).tile(StatKind.Time))
-            TrafficTile(traffic, arrowColor, Modifier.weight(1f).tile(StatKind.Traffic))
-            StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f).tile(StatKind.Ping))
+        val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }?.let { formatMb(it) } ?: "—"
+        val pingText = if (ping > 0) "$ping мс" else "—"
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = tileScale(maxWidth, uptime, total, pingText)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                StatTile("Время", uptime, null, scale, Modifier.weight(1f).tile(StatKind.Time))
+                TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f).tile(StatKind.Traffic))
+                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f).tile(StatKind.Ping))
+            }
+        }
+    }
+}
+
+/** Between the tiles, and inside one from its edge to the text. */
+private val TileGap = 8.dp
+private val TilePadding = 4.dp
+private val ArrowSize = 15.dp
+private val ArrowOverlap = 3.dp
+private val ArrowGap = 4.dp
+private val DotSize = 7.dp
+private val DotGap = 6.dp
+
+/**
+ * How much the figures of the three tiles shrink so that the longest still fits its tile: with
+ * a large system font «13,2 ГБ» used to lose its unit. One share for all three, so the row does
+ * not show figures of different sizes. Digits are measured as zeros (they are all of one
+ * width), so a ticking clock does not measure again.
+ */
+@Composable
+private fun tileScale(row: androidx.compose.ui.unit.Dp, time: String, traffic: String, ping: String): Float {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(8)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun shape(text: String) = text.map { if (it.isDigit()) '0' else it }.joinToString("")
+    val shapes = listOf(shape(time), shape(traffic), shape(ping))
+    return remember(row, shapes, density, measurer) {
+        with(density) {
+            val room = ((row - TileGap * 2) / 3 - TilePadding * 2).toPx()
+            val beside = listOf(0f, (ArrowSize * 2 - ArrowOverlap + ArrowGap).toPx(), (DotSize + DotGap).toPx())
+            shapes.mapIndexed { i, text ->
+                val width = measurer.measure(text, tileValueStyle().copy(fontFeatureSettings = "tnum"), softWrap = false, maxLines = 1).size.width
+                if (width <= 0) 1f else (room - beside[i]) * 0.98f / width
+            }.min().coerceIn(0.5f, 1f)
         }
     }
 }
@@ -816,43 +855,42 @@ internal fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.fo
  * draws itself again and again; idle, it fades back to a whole grey arrow.
  */
 @Composable
-private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
+private fun TrafficTile(traffic: Traffic, total: String, accent: Color, scale: Float, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
-    val motion = rememberMotionScale()
-    val drift by com.wdtt.client.ui.motion.loopWhileShown((1200 / motion.coerceAtLeast(0.01f)).toInt(), "traffic")
     Column(
         modifier
             .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
-            .padding(vertical = 7.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = TilePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        Text("Трафик", style = tileLabelStyle(), color = scheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
-                FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
-                FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
+        TileLabel("Трафик")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ArrowGap)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(-ArrowOverlap)) {
+                FlowArrow(down = true, active = traffic.downActive, accent = accent)
+                FlowArrow(down = false, active = traffic.upActive, accent = accent)
             }
-            TileValue(total?.let { formatMb(it) } ?: "—", scheme.onSurface)
+            TileValue(total, scheme.onSurface, scale)
         }
     }
 }
 
 @Composable
-private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Float) {
+private fun FlowArrow(down: Boolean, active: Boolean, accent: Color) {
     val idle = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-    val on by animateFloatAsState(if (active) 1f else 0f, tween(500), label = "arrow")
+    val on = animateFloatAsState(if (active) 1f else 0f, tween(500), label = "arrow")
+    val lit by remember { androidx.compose.runtime.derivedStateOf { on.value > 0f } }
     // Drawn style (owner's choice): while data moves, the arrow draws itself shaft first,
     // then the head, holds and fades; idle, it stands whole and grey. Without animations
     // it stays drawn in full.
-    val time = if (rememberMotionScale() > 0f) drift else DRAWN_ARROW_WHOLE
+    val whole = reducedMotion()
+    val drift = com.wdtt.client.ui.motion.loopWhileShown(1200, "traffic", active = !whole && (active || lit))
     androidx.compose.foundation.Canvas(
         Modifier
-            .size(15.dp)
+            .size(ArrowSize)
             .semantics { contentDescription = if (down) "Загрузка" else "Отдача" },
     ) {
-        drawTrafficGlyph(TrafficStyle.Drawn, down, accent, idle, on, time)
+        drawTrafficGlyph(TrafficStyle.Drawn, down, accent, idle, on.value, if (whole) DRAWN_ARROW_WHOLE else drift.value)
     }
 }
 
@@ -860,28 +898,33 @@ private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Floa
 internal const val DRAWN_ARROW_WHOLE = 0.67f
 
 @Composable
-private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier) {
+private fun StatTile(label: String, value: String, dot: Color?, scale: Float, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
             .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
-            .padding(vertical = 7.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = TilePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        Text(label, style = tileLabelStyle(), color = scheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (dot != null) Box(Modifier.size(7.dp).background(dot, CircleShape))
-            TileValue(value, scheme.onSurface)
+        TileLabel(label)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DotGap)) {
+            if (dot != null) Box(Modifier.size(DotSize).background(dot, CircleShape))
+            TileValue(value, scheme.onSurface, scale)
         }
     }
 }
 
 @Composable
-private fun TileValue(value: String, color: Color) {
+private fun TileLabel(label: String) =
+    Text(label, style = tileLabelStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+
+@Composable
+private fun TileValue(value: String, color: Color, scale: Float) {
     val roll = com.wdtt.client.ui.components.control.valueRoll(value)
+    val style = tileValueStyle()
     Text(value, modifier = roll.modifier, onTextLayout = roll.layout,
-        style = tileValueStyle().copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1)
+        style = style.copy(fontSize = style.fontSize * scale, fontFeatureSettings = "tnum"), color = color, maxLines = 1, softWrap = false)
 }
 
 // Tile texts without the font's own top and bottom padding: the label sits right on the value.
@@ -891,6 +934,7 @@ private val TightLines = androidx.compose.ui.text.style.LineHeightStyle(
 )
 
 private fun tileLabelStyle() = TextStyle(
+    fontFamily = com.wdtt.client.ui.theme.InterFontFamily,
     fontSize = 11.sp,
     lineHeight = 13.sp,
     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
@@ -898,6 +942,7 @@ private fun tileLabelStyle() = TextStyle(
 )
 
 private fun tileValueStyle() = TextStyle(
+    fontFamily = com.wdtt.client.ui.theme.InterFontFamily,
     fontSize = 14.sp,
     lineHeight = 17.sp,
     fontWeight = FontWeight.SemiBold,
@@ -909,7 +954,14 @@ private fun tileValueStyle() = TextStyle(
 private val PowerCardLift = 16.dp
 
 /** The connect button is made no smaller than this on a short screen. */
-private const val ButtonMinScale = 0.75f
+private const val ButtonMinScale = 0.72f
+
+/** Gaps of the main screen: above the button and above the card ([PowerCardLift] of it is the card's), and around the status line. */
+private val GapWide = 24.dp
+/** The least the gap above the button and the ones around the status line narrow to; the card keeps its own. */
+private val GapTopMin = 10.dp
+private val GapNarrow = 14.dp
+private val GapNarrowMin = 8.dp
 
 /** On a wide window (Adaptive) the button may be drawn up to this much larger, room allowing. */
 internal const val ButtonWideScale = 1.25f
@@ -921,9 +973,9 @@ private const val SideBySideRatio = 1.15f
  * The main screen top to bottom: the header, the connect button, the status line, the
  * statistics, the power card. On a short screen (or with a large font) the button is drawn
  * smaller, as much as it takes for the power card to fit above the tab bar (down to
- * [ButtonMinScale]; beyond that the screen scrolls). The status line takes the place of one
- * line: a longer one (a notice, a failed stage) runs over the place of the statistics, which
- * are hidden then, so the card does not move and the button does not change its size. A child
+ * [ButtonMinScale], then the gaps narrow; beyond that the screen scrolls). The status line takes the place of one
+ * line: a longer one (a notice, a failed stage) runs over the place of the statistics while
+ * they are hidden (not [stats]), so the card does not move and the button does not change its size. A child
  * tagged [HomeSlot.Badge] (whitelists) takes no place of its own: it hangs under the profile.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
@@ -934,7 +986,7 @@ private const val SideBySideRatio = 1.15f
  * left and the power card on the right, both in the middle of the height.
  */
 @Composable
-private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Composable () -> Unit) {
+private fun HomeColumn(modifier: Modifier, wide: Boolean = false, stats: Boolean = false, content: @Composable () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val line = MaterialTheme.typography.bodySmall.lineHeight
     androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
@@ -946,22 +998,31 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Comp
         val room = constraints.minHeight
         val width = constraints.maxWidth
         val across = wide && room > 0 && width > room * SideBySideRatio
-        val (button, status, stats, card) = fixed.drop(1).map { it.measure(loose) }
+        val (button, status, tiles, card) = fixed.drop(1).map { it.measure(loose) }
         // A wide window: the header (logo, profile) as wide as what is under it, not the window.
         val sideGap = 56.dp.roundToPx()
-        val leftWidth = maxOf((button.width * (if (wide) ButtonWideScale else 1f)).roundToInt(), stats.width)
-        val contentWidth = if (across) leftWidth + sideGap + card.width else maxOf(card.width, stats.width)
+        val leftWidth = maxOf((button.width * (if (wide) ButtonWideScale else 1f)).roundToInt(), tiles.width)
+        val contentWidth = if (across) leftWidth + sideGap + card.width else maxOf(card.width, tiles.width)
         val header = fixed[0].measure(if (wide) loose.copy(maxWidth = contentWidth.coerceAtMost(width)) else loose)
         val badge = badgeAt?.measure(loose)
-        val gap = 24.dp.roundToPx()
-        val small = 14.dp.roundToPx()
         val oneLine = with(density) { line.toPx() }
-        // One line of status; more runs over the statistics.
-        val statusPlace = if (status.height < oneLine * 1.5f) status.height else kotlin.math.ceil(oneLine).toInt()
+        // One line of status; more runs over the statistics, unless they are shown (a pause).
+        val statusPlace = if (stats || status.height < oneLine * 1.5f) status.height else kotlin.math.ceil(oneLine).toInt()
         val maxScale = if (wide) ButtonWideScale else 1f
+        // The gaps between the parts: full, or narrower on a screen where even the smallest
+        // button leaves no room for the whole card above the tab bar (its last line used to
+        // lie under the bar while connected).
+        val squeeze = if (room <= 0 || across) 0f else {
+            val full = header.height + statusPlace + tiles.height + card.height + button.height * ButtonMinScale +
+                (GapWide * 2 + GapNarrow * 2).toPx()
+            val spareGaps = (GapWide - GapTopMin + (GapNarrow - GapNarrowMin) * 2).toPx()
+            ((full - room) / spareGaps).coerceIn(0f, 1f)
+        }
+        val gap = GapWide.roundToPx()
+        val small = (GapNarrow - (GapNarrow - GapNarrowMin) * squeeze).roundToPx()
         // The button with the status and the statistics under it, from the button's top.
-        val underButton = small + statusPlace + small + stats.height
-        val top = header.height + gap
+        val underButton = small + statusPlace + small + tiles.height
+        val top = header.height + (GapWide - (GapWide - GapTopMin) * squeeze).roundToPx()
         val scale = when {
             room <= 0 -> 1f
             across -> ((room - top - underButton).toFloat() / button.height).coerceIn(ButtonMinScale, maxScale)
@@ -989,14 +1050,14 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, content: @Comp
             y += buttonPlace + small
             status.place(status.at(), y)
             y += statusPlace + small
-            stats.place(stats.at(), y)
+            tiles.place(tiles.at(), y)
             // Under the logo, in line with it (the circle starts where the logo does, 6 dp in): it takes no room.
             // Under the profile, its circle flush with the profile's right edge.
             badge?.let {
                 val inset = (it.width - BADGE_SIZE.roundToPx()) / 2
                 it.place(header.centre() + header.width - it.width + inset, header.height + 6.dp.roundToPx() - inset)
             }
-            y += stats.height + gap
+            y += tiles.height + gap
             if (across) {
                 card.place(startX + leftWidth + sideGap, top + (maxOf(group, card.height) - card.height) / 2 + spare / 2)
             } else {

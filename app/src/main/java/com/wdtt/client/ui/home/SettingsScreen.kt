@@ -328,22 +328,28 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                 enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
                                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
                             ) {
-                                val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
-                                var value by remember { mutableStateOf<Float?>(null) }
-                                Column {
+                                val shown by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+                                // The value under the finger, until the setting has caught up with it.
+                                var dragged by remember { mutableStateOf<Float?>(null) }
+                                val value = dragged ?: shown
+                                Column(Modifier.padding(top = 10.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                         Text(
-                                            "${((value ?: saved) * 100).roundToInt()}%",
+                                            "${(value * 100).roundToInt()}\u00A0%",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    // Applies live while dragging: the tab bar below changes at once.
+                                    // Applies live while dragging: the tab bar below changes at once. Written
+                                    // once, when the finger is lifted (each step used to be a file write).
                                     TransparencySlider(
-                                        value = value ?: saved,
-                                        onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
-                                        onValueChangeFinished = { value = null },
+                                        value = value,
+                                        onValueChange = { v -> dragged = v; lite.previewGlassTransparency(v) },
+                                        onValueChangeFinished = {
+                                            val last = dragged
+                                            if (last != null) scope.launch { lite.saveGlassTransparency(last); if (dragged == last) dragged = null }
+                                        },
                                     )
                                 }
                             }
@@ -581,7 +587,7 @@ private fun UpdateSection() {
             ArdttButton(
                 text = "Открыть разрешение",
                 variant = ArdttButtonVariant.Outlined,
-                onClick = { AppUpdate.openInstallPermission(context) },
+                onClick = { runCatching { AppUpdate.openInstallPermission(context) } },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -590,7 +596,7 @@ private fun UpdateSection() {
             // Downloaded while the app was away (or the installer was closed): install it.
             c is AppUpdate.Check.Available && downloaded?.version == c.release.version -> ArdttButton(
                 text = "Установить",
-                onClick = { AppUpdate.install(context, downloaded.file) },
+                onClick = { runCatching { AppUpdate.install(context, downloaded.file) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             c is AppUpdate.Check.Available -> ArdttButton(

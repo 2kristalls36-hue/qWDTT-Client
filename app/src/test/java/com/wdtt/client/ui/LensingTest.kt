@@ -27,7 +27,7 @@ class LensingTest {
         assertTrue(guard in source)
         val base = source.substringBefore(guard).trimEnd()
         assertTrue(base.endsWith("float disp = 0.32 * bend * dispK * (1.0 - 0.8 * rimMix);"))
-        assertTrue("float2 off = -n * float2(1.0, vBend) * bend * depthPx - p * (zoom + 0.04 * x);" in base)
+        assertTrue("float2 off = -n * float2(hBend, vBend) * bend * depthPx - p * (zoom + 0.04 * x) * calm;" in base)
         assertTrue(source.substringAfter(guard).substringAfter("}").trimStart()
             .startsWith("half4 cg = content.eval(coord + off);"))
     }

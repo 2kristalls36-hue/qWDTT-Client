@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -125,6 +126,8 @@ private fun GlassSwitch(
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "Включено" else "Выключено"
+                // The touch gestures below are not seen by TalkBack: the action is said here.
+                if (onCheckedChange != null && enabled) onClick { change?.invoke(!current); true }
             }
             .then(
                 if (onCheckedChange == null || !enabled) Modifier else Modifier
@@ -212,7 +215,7 @@ private fun GlassSwitch(
                 depth = dd * 0.4f,
                 zoom = 0.06f,
                 blur = 0.dp,
-                underlay = surface,
+                underlay = { surface },
                 fringe = 0.35f, steepRim = true, dispersion = 0.35f,
                 modifier = Modifier.fillMaxSize(),
             ) {}
@@ -229,3 +232,16 @@ internal fun liteSwitchOnColor(): Color = LocalLevelAccent.current.takeIf { it.i
  * prism under the lens of SettingsChoices take it. Unspecified outside the app: the old green.
  */
 internal val LocalLevelAccent = androidx.compose.runtime.compositionLocalOf { Color.Unspecified }
+
+/**
+ * Gives a screen the colour of the power level. It flows on the screen in view ([shown]); the
+ * others get the new colour at once, so that dragging the level does not compose their switches
+ * again on every frame.
+ */
+@Composable
+internal fun LevelAccent(colour: Color, shown: Boolean, content: @Composable () -> Unit) {
+    val flowing by androidx.compose.animation.animateColorAsState(
+        colour, if (shown) spring() else androidx.compose.animation.core.snap(), label = "levelAccent",
+    )
+    androidx.compose.runtime.CompositionLocalProvider(LocalLevelAccent provides flowing, content = content)
+}

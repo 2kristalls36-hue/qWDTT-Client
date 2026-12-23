@@ -226,7 +226,8 @@ class ProfilesStore(context: Context) {
                 ?: return@withContext Result.failure(IllegalArgumentException("В подписке не указано название"))
             importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
             val groupId = findGroupByName(groupName)?.id ?: ""
-            val id = UUID.randomUUID().toString()
+            // The same link added once more updates its record instead of making a second one.
+            val id = subscriptions.first().firstOrNull { it.url == trimmedUrl }?.id ?: UUID.randomUUID().toString()
             val sub = ProfileSubscription(
                 id = id,
                 name = groupName,

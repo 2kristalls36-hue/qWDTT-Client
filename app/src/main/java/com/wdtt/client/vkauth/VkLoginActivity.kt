@@ -12,13 +12,15 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.LinearProgressIndicator
@@ -90,10 +92,16 @@ class VkLoginActivity : ComponentActivity() {
             val themeMode by settings.themeMode.collectAsStateWithLifecycle(initialValue = "system")
             ArdttTheme(themeMode = themeMode) {
                 var loading by remember { mutableStateOf(true) }
+                var page by remember { mutableStateOf<WebView?>(null) }
+                var canGoBack by remember { mutableStateOf(false) }
+                // The system back gesture goes back in the page first, then closes the window.
+                BackHandler(enabled = canGoBack) { page?.goBack() }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding(),
+                        .background(MaterialTheme.colorScheme.background)
+                        // The keyboard too: the page's fields and buttons stay above it.
+                        .safeDrawingPadding(),
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -133,6 +141,7 @@ class VkLoginActivity : ComponentActivity() {
                             .fillMaxWidth(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                page = this
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -143,6 +152,10 @@ class VkLoginActivity : ComponentActivity() {
                                         loading = true
                                         maybeCaptureDisplayName(view)
                                         maybeComplete(url.orEmpty())
+                                    }
+
+                                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                        canGoBack = view?.canGoBack() == true
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
@@ -277,7 +290,8 @@ class VkLoginActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            // One window: a link that asks for another one opens in it.
+            setSupportMultipleWindows(false)
             loadWithOverviewMode = true
             useWideViewPort = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE

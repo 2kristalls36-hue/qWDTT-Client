@@ -1,5 +1,8 @@
 package com.wdtt.client.ui.theme
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -91,6 +94,18 @@ object ArdttSurface {
     }
 
     const val TextContrastMin = 4.5f
+
+    /** [color] as text on [background]: moved towards white or black only as far as it takes to be read. */
+    fun readable(color: Color, background: Color, min: Float = TextContrastMin): Color {
+        val end = if (relativeLuminance(background) < 0.18f) Color.White else Color.Black
+        var step = 0
+        var out = color
+        while (step < 10 && contrastRatio(out, background) < min) {
+            step++
+            out = androidx.compose.ui.graphics.lerp(color, end, step / 10f)
+        }
+        return out
+    }
 
     fun contentColorOn(
         container: Color,
@@ -200,6 +215,56 @@ fun Modifier.liteCard(
     return m
 }
 
+/**
+ * [liteCard] of a colour that follows a finger: [fill] and [glass] are read while drawing, so a
+ * new shade in every frame does not compose the card and what lies in it again.
+ */
+@Composable
+fun Modifier.liteCard(
+    shape: androidx.compose.ui.graphics.Shape,
+    fill: () -> Color,
+    glass: () -> Float,
+): Modifier {
+    val dark = isDarkSurface()
+    return this.clip(shape).drawBehind {
+        val g = glass().coerceIn(0f, 1f)
+        val color = fill()
+        drawRect(color.copy(alpha = color.alpha * (1f - g * (if (dark) 0.22f else 0.30f))))
+        if (g > 0f) drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.05f else 0.38f),
+                0.55f to Color.Transparent,
+            ),
+            alpha = g,
+        )
+    }.fadingEdge(
+        shape,
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (dark) 0.15f else 0.95f),
+                Color.White.copy(alpha = if (dark) 0.03f else 0.30f),
+            ),
+        ),
+        glass,
+    )
+}
+
+/** An edge 1 dp wide over the content of a card clipped to [shape], its strength read while drawing. */
+fun Modifier.fadingEdge(
+    shape: androidx.compose.ui.graphics.Shape,
+    brush: androidx.compose.ui.graphics.Brush,
+    alpha: () -> Float,
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    // Twice as wide: the outer half falls outside the shape, which the card is clipped to.
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
+    onDrawWithContent {
+        drawContent()
+        val a = alpha().coerceIn(0f, 1f)
+        if (a > 0f) drawOutline(outline, brush, alpha = a, style = stroke)
+    }
+}
+
 /** Something recessed inside such a card (slider track, icon placeholder). */
 @Composable
 @ReadOnlyComposable
@@ -219,10 +284,10 @@ fun cardShadowElevation(): Dp = ArdttSurface.cardShadowElevation(isDarkSurface()
 fun terminalShadowElevation(): Dp =
     ArdttSurface.terminalShadowElevation(isDarkSurface())
 
-/** Dialog fill under the active Material color scheme. */
+/** Dialog fill: the same as of the other sheets. */
 @Composable
 @ReadOnlyComposable
-fun dialogContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
+fun dialogContainerColor(): Color = sheetContainerColor()
 
 /** Modal sheet fill under the active Material color scheme. */
 @Composable

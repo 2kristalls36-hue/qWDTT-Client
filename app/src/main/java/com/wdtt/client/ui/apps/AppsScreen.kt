@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -192,7 +193,6 @@ fun AppsScreen(settingsStore: SettingsStore) {
     var newSite by remember { mutableStateOf("") }
     var siteError by remember { mutableStateOf<String?>(null) }
     var subdomains by remember { mutableStateOf(false) }
-    fun saveSites(list: List<String>) = scope.launch { settingsStore.saveBypassRoutes(list.joinToString("\n")) }
     fun addSite() {
         val rule = com.wdtt.client.BypassRoutes.normalizeRuleInput(newSite).lowercase(Locale.US)
         val withSub = if (subdomains && !rule.startsWith("*.") && rule.any { it.isLetter() }) "*.$rule" else rule
@@ -208,7 +208,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
             return
         }
         haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-        saveSites(listOf(withSub) + sites)
+        scope.launch { settingsStore.editBypassRoutes { list -> listOf(withSub) + (list - withSub) } }
         newSite = ""
     }
 
@@ -355,7 +355,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                             modifier = Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = tween(160)),
                             onRemove = {
                                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
-                                saveSites(sites - rule)
+                                scope.launch { settingsStore.editBypassRoutes { list -> list - rule } }
                             },
                         )
                     }
@@ -423,12 +423,10 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         ),
                     ) { on ->
                         haptics.toggle(on)
-                        val next = if (on) selected + app.packageName else selected - app.packageName
                         val pkg = app.packageName
+                        if (sortSelected == null) sortSelected = selected
                         scope.launch {
-                            val csv = next.joinToString(",")
-                            if (onlySelectedMode) settingsStore.saveAllowedApps(csv) else settingsStore.saveExcludedApps(csv)
-                            if (sortSelected == null) sortSelected = selected
+                            settingsStore.toggleApp(pkg, on, onlySelectedMode)
                             delay(330) // the switch finishes first
                             leaving = leaving + pkg
                             delay(170) // slight swipe up with a fade
@@ -520,7 +518,10 @@ internal fun AppRow(
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
             ) {
-                com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle)
+                // The Material switch of simple mode is an element of its own for TalkBack: it
+                // says which app it is for. The glass one belongs to the row.
+                val named = if (LocalGlassBackdrop.current == null) Modifier.semantics { contentDescription = app.name } else Modifier
+                com.wdtt.client.ui.components.control.LiteSwitch(checked = checked, onCheckedChange = onToggle, modifier = named)
             }
         },
     )
@@ -607,7 +608,7 @@ private fun ShimmerLine(brush: Brush, widthFraction: Float, style: androidx.comp
 private fun loadApps(context: Context): List<AppItem> {
     val pm = context.packageManager
     val own = context.packageName
-    return pm.getInstalledApplications(PackageManager.GET_META_DATA)
+    return pm.getInstalledApplications(0)
         .asSequence()
         .filter { it.packageName != own }
         .map {
@@ -633,6 +634,7 @@ internal fun AppsMessage(result: Result<List<AppItem>>?, searchable: Boolean) {
             searchable -> "Приложения не найдены."
             else -> "Нет доступных приложений."
         },
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

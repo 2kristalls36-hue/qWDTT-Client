@@ -120,17 +120,25 @@ fun BypassTransferSheet(onDismiss: () -> Unit) {
             scope.launch {
                 val json = BypassTransfer.export(context)
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, json)
-                context.startActivity(Intent.createChooser(send, "Списки обхода").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                runCatching { context.startActivity(Intent.createChooser(send, "Списки обхода").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { error = "Отправка недоступна на этом устройстве." }
             }
         }
-        Option(Icons.Outlined.SaveAlt, "Сохранить в файл") { saveFile.launch("qwdtt-bypass.json") }
-        Option(Icons.Outlined.FolderOpen, "Загрузить из файла") { openFile.launch(arrayOf("*/*")) }
+        Option(Icons.Outlined.SaveAlt, "Сохранить в файл") {
+            runCatching { saveFile.launch("qwdtt-bypass.json") }.onFailure { error = NO_FILES_APP }
+        }
+        Option(Icons.Outlined.FolderOpen, "Загрузить из файла") {
+            runCatching { openFile.launch(arrayOf("*/*")) }.onFailure { error = NO_FILES_APP }
+        }
         Option(Icons.Outlined.ContentPaste, "Вставить из буфера обмена") { offer(readClipboard(context)) }
         error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = com.wdtt.client.ui.home.ToneColors.Critical)
         }
     }
 }
+
+/** The system file window is missing (cut-down systems, TV boxes): said instead of a crash. */
+private const val NO_FILES_APP = "Выбор файла недоступен на этом устройстве."
 
 /** What an import will replace, before it is applied. */
 @Composable

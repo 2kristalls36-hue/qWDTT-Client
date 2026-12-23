@@ -7,15 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 
 @Composable
 internal fun instantValues(): Boolean {
-    val context = LocalContext.current
-    return !android.animation.ValueAnimator.areAnimatorsEnabled() ||
-        context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+    return !android.animation.ValueAnimator.areAnimatorsEnabled() || com.wdtt.client.ui.motion.powerSaveOn()
 }
 
 internal fun changedDigits(old: String, new: String): List<Pair<Int, Int>> {

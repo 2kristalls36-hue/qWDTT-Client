@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.festive
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -173,12 +174,10 @@ fun SnowGlobe(
     val groundNow by rememberUpdatedState(ground)
     // The glints on the heap come and go over seconds: their own slow clock, so the globe is
     // not drawn again on every frame for them (only when its snow moves, and 8 times a second).
-    val glintTime by androidx.compose.runtime.produceState(0f, festive.moving) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val glintTime by androidx.compose.runtime.produceState(0f, festive.moving, lifecycle) {
         if (!festive.moving) return@produceState
-        while (true) {
-            value = android.os.SystemClock.uptimeMillis() % 3_600_000L / 1000f
-            kotlinx.coroutines.delay(125)
-        }
+        lifecycle.everyWhileVisible({ 125L }) { value = android.os.SystemClock.uptimeMillis() % 3_600_000L / 1000f }
     }
     Canvas(
         modifier.onSizeChanged { holder.fit(it.width.toFloat(), it.height.toFloat(), corner, density, groundNow) },

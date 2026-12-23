@@ -1,7 +1,6 @@
 package com.wdtt.client.ui.home
 
 import android.provider.Settings
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +27,7 @@ internal object Neon {
  * in the dark theme; in the light theme a light lavender one with dark ink, so the level
  * does not put a black spot on a light screen.
  */
+@androidx.compose.runtime.Immutable
 internal data class NeonPanel(
     val panel: Color,
     /** Strong text and the progress arc. */
@@ -53,6 +53,7 @@ internal data class NeonPanel(
 @Composable
 internal fun neonPanel(): NeonPanel = if (com.wdtt.client.ui.theme.isDarkSurface()) NeonPanel.Night else NeonPanel.Dawn
 
+@androidx.compose.runtime.Immutable
 internal data class LevelColors(
     val accent: Color,
     val onAccent: Color,
@@ -62,10 +63,12 @@ internal data class LevelColors(
 
 @Composable
 internal fun levelColors(level: PowerLevel): LevelColors {
-    val dark = isSystemInDarkTheme() || MaterialTheme.colorScheme.background.luminanceIsDark()
+    // The theme in use, not the system one: a light theme over a dark system took the bright
+    // green made for a dark ground.
+    val dark = com.wdtt.client.ui.theme.isDarkSurface()
     // New Year: the colours of the garland lights take the place of the neon.
-    val neon = if (com.wdtt.client.ui.festive.LocalFestive.current.active) com.wdtt.client.ui.festive.GarlandColors.take(4)
-        else if (dark) Neon.Dark else Neon.Light
+    val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
+    val neon = if (festive) com.wdtt.client.ui.festive.GarlandNeon else if (dark) Neon.Dark else Neon.Light
     return when (level) {
         // Stable is the calm blue of the theme, balanced is green.
         PowerLevel.Stable -> LevelColors(
@@ -79,28 +82,29 @@ internal fun levelColors(level: PowerLevel): LevelColors {
         } else {
             LevelColors(Color(0xFF1B9E45), Color.White, Color(0xFFD3F2DD), neon)
         }
-        PowerLevel.Maximum -> LevelColors(neon[1], Neon.NightText, Neon.Night, neon)
+        PowerLevel.Maximum -> LevelColors(maximumAccent(dark, festive), Neon.NightText, Neon.Night, neon)
     }
 }
 
 /**
- * Accent of switches and of the label under the settings lens. As the level accent, except on
- * «Максимальный» in a light theme: the cyan of the neon is weak on white, so violet (owner's choice).
+ * The maximum level as one colour, for figures, arrows, lines and labels. On a light ground
+ * the cyan of the neon and the yellow of the garland are too weak to read (1.5:1): violet
+ * (the owner's choice for the switches) and a deep gold there.
+ */
+internal fun maximumAccent(dark: Boolean, festive: Boolean): Color = when {
+    festive -> com.wdtt.client.ui.festive.garlandAccent(dark)
+    dark -> Neon.Dark[1]
+    else -> Neon.Light[0]
+}
+
+/**
+ * Accent of switches and of the label under the settings lens: the level accent.
  * [festive] is passed in: AppRoot computes this before it provides LocalFestive.
  */
 @Composable
-internal fun switchAccent(level: PowerLevel, festive: Boolean): Color {
-    // The chosen theme, not the system one: a light theme over a dark system stays violet.
-    val dark = com.wdtt.client.ui.theme.isDarkSurface()
-    return when {
-        level != PowerLevel.Maximum -> levelColors(level).accent
-        festive -> com.wdtt.client.ui.festive.GarlandColors[1]
-        dark -> Neon.Dark[1]
-        else -> Neon.Light[0]
-    }
-}
-
-private fun Color.luminanceIsDark(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
+internal fun switchAccent(level: PowerLevel, festive: Boolean): Color =
+    if (level == PowerLevel.Maximum) maximumAccent(com.wdtt.client.ui.theme.isDarkSurface(), festive)
+    else levelColors(level).accent
 
 /** Ping quality colors, shared by the home chip, the stats tile and the profile sheet. */
 internal object PingColors {

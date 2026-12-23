@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
@@ -48,7 +49,6 @@ import com.wdtt.client.Sample
 import com.wdtt.client.Snapshot
 import com.wdtt.client.pingRange
 import com.wdtt.client.speed
-import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.components.surface.LocalGlassBackdrop
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.motion.LocalAppHaptics
@@ -220,11 +220,11 @@ internal fun StatSheet(
     val scheme = MaterialTheme.colorScheme
     var now by remember { mutableLongStateOf(wall()) }
     var end by remember(data) { mutableLongStateOf(elapsed()) }
-    LaunchedEffect(connected, data) {
-        while (connected) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(connected, data, owner) {
+        if (connected) owner.lifecycle.everyWhileVisible({ 1000L }) {
             now = wall()
             end = elapsed()
-            delay(1000)
         }
     }
     val all = data.samples
@@ -273,9 +273,7 @@ internal fun StatSheet(
     val onLonger: (() -> Unit)? = ranges.getOrNull(range.ordinal + 1)?.let { next -> { select(next) } }
     val onShorter: (() -> Unit)? = ranges.getOrNull(range.ordinal - 1)?.let { next -> { select(next) } }
     val dots = if (ranges.size > 1) ChartDots(ranges.size, ranges.indexOf(range), accent) else null
-    val minHeight = sheetBodyMinHeight()
-    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
-      StretchColumn(minHeight) {
+    HomeSheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = .16f))
                 .border(1.dp, accent.copy(alpha = .45f), CircleShape), contentAlignment = Alignment.Center) {
@@ -289,30 +287,30 @@ internal fun StatSheet(
                 if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
                 if (connected) accent else scheme.outline, Modifier.layoutId(SheetStretch), large = false,
             )
-            kind == StatKind.Time -> TileGroup(Modifier.layoutId(SheetStretch)) {
+            kind == StatKind.Time -> TileGroup(Modifier.layoutId(SheetStretch), firstShare = 1.3f) {
                 val duration = sessionDuration(now - since)
-                HeroTile(duration, accent, Modifier.weight(1.3f).fillMaxWidth(),
+                HeroTile(duration, accent, Modifier.fillMaxWidth(),
                     valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
                 val zone = ZoneId.systemDefault()
                 val start = Instant.ofEpochMilli(since).atZone(zone)
                 val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
                 val pattern = if (start.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
-                TileRow(Modifier.weight(1f)) {
+                TileRow {
                     StatTile("Начало сеанса", start.format(DateTimeFormatter.ofPattern(pattern, Locale("ru"))), cell())
                     StatTile("Сеть", if (mobile) "Мобильная" else "Wi‑Fi", cell())
                 }
                 StatTile("Перерывы в подключении", if (data.breaks == 0) "Нет"
-                    else "${data.breaks} · всего ${data.breakMs / 1000} с", Modifier.weight(1f).fillMaxWidth())
+                    else "${data.breaks} · всего ${data.breakMs / 1000} с", Modifier.fillMaxWidth())
             }
             kind == StatKind.Ping -> {
                 val recent = all.filter { it.time in (end - range.ms)..end }
                 val stats = pingRange(recent)
                 TileGroup {
-                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                    TileRow {
                         StatTile("Сейчас", ms(recent.lastOrNull()?.pingMs), cell())
                         StatTile("Средняя", ms(stats?.avg), cell())
                     }
-                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                    TileRow {
                         StatTile("Наименьшая", ms(stats?.min), cell())
                         StatTile("Наибольшая", ms(stats?.max), cell())
                     }
@@ -336,9 +334,10 @@ internal fun StatSheet(
                 val currentDown = recent5.lastOrNull()?.let { speed(all, it, Sample::downMb) }
                 val currentUp = recent5.lastOrNull()?.let { speed(all, it, Sample::upMb) }
                 TileGroup {
-                    TileRow(Modifier.height(IntrinsicSize.Min)) {
+                    TileRow {
                         TrafficAmount(true, all.last().downMb, currentDown, accent, cell())
-                        TrafficAmount(false, all.last().upMb, currentUp, accent, cell())
+                        // The arrow in the colour of its line: the tiles are the legend of the chart.
+                        TrafficAmount(false, all.last().upMb, currentUp, secondary, cell())
                     }
                 }
                 SpeedChart(
@@ -359,7 +358,6 @@ internal fun StatSheet(
                 }
             }
         }
-      }
     }
 }
 
@@ -490,6 +488,7 @@ private fun ChartCard(
 private fun ChartBody(
     caption: String, summary: String, scale: String, axis: String,
     actions: List<CustomAccessibilityAction>,
+    scaleColor: Color? = null,
     legend: List<Pair<String, Color>> = emptyList(),
     yTicks: List<YTick> = emptyList(),
     onPlotTap: ((x: Float, plot: Rect) -> Unit)? = null,
@@ -535,14 +534,23 @@ private fun ChartBody(
         if (actions.isNotEmpty()) customActions = actions
     }) {
         // The scale stands on the caption line; it is not read by TalkBack (the summary is).
-        Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(caption, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(selectedAgo ?: scale, Modifier.clearAndSetSemantics {}, style = labelStyle, color = colors.onSurfaceVariant)
+        Row(
+            Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            com.wdtt.client.ui.components.control.FitText(
+                caption, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start, minScale = 0.7f,
+            )
+            Text(
+                selectedAgo ?: scale, Modifier.clearAndSetSemantics {}, style = labelStyle,
+                color = (if (selectedAgo == null) scaleColor else null) ?: colors.onSurfaceVariant, maxLines = 1, softWrap = false,
+            )
         }
         Canvas(
             Modifier.fillMaxWidth()
                 .weight(1f)
-                .heightIn(min = 48.dp + gap + bottomInset)
+                .heightIn(min = 40.dp + gap + bottomInset)
                 .then(plotTap)
                 .semantics { contentDescription = summary }
         ) {
@@ -611,19 +619,16 @@ private fun ChartBody(
                     if (i > 0) fullWidth += spacing
                     fullWidth += dotSize + spacing + layout.size.width
                 }
-                val dotsWidth = dotSize * legend.size + spacing * (legend.size - 1).coerceAtLeast(0)
-                val showWords = fullWidth + spacing * 2f <= available
-                val groupWidth = if (showWords) fullWidth else dotsWidth
-                var x = startX + (available - groupWidth) / 2f
-                val axisHeight = maxOf(leftLayout.size.height, rightLayout.size.height)
-                val rowCenterY = timeY + axisHeight / 2f
-                for (i in legend.indices) {
-                    if (i > 0) x += spacing
-                    drawCircle(legend[i].second, dotRadius, Offset(x + dotRadius, rowCenterY))
-                    x += dotSize
-                    if (showWords) {
-                        val layout = legendLayouts[i]
-                        x += spacing
+                // Points without words say nothing: with no room for the words there is no
+                // legend, and the arrows of the tiles above, in the same colours, explain the lines.
+                if (fullWidth + spacing * 2f <= available) {
+                    var x = startX + (available - fullWidth) / 2f
+                    val axisHeight = maxOf(leftLayout.size.height, rightLayout.size.height)
+                    val rowCenterY = timeY + axisHeight / 2f
+                    legendLayouts.forEachIndexed { i, layout ->
+                        if (i > 0) x += spacing
+                        drawCircle(legend[i].second, dotRadius, Offset(x + dotRadius, rowCenterY))
+                        x += dotSize + spacing
                         drawText(
                             layout,
                             color = colors.onSurfaceVariant,
@@ -661,11 +666,16 @@ private fun ChartBody(
 
             if (hasScale) {
                 val labelGap = ChartScaleLabelGap.toPx()
-                yTicks.forEachIndexed { i, tick ->
+                // From the top down: on a low chart a label that would lie over the one above it is left out.
+                var free = Float.NEGATIVE_INFINITY
+                for (i in yTicks.indices.sortedByDescending { yTicks[it].fraction }) {
+                    val tick = yTicks[i]
                     val layout = tickLayouts[i]
                     val y = plot.bottom - plot.height * tick.fraction.coerceIn(0f, 1f)
                     val tickTop = y - layout.size.height / 2f
                     val tickBottom = tickTop + layout.size.height
+                    if (tickTop < free) continue
+                    free = tickBottom
                     val covered = pills.any { pill -> tickTop < pill.bottom && tickBottom > pill.top }
                     if (!covered) {
                         drawText(
@@ -938,6 +948,8 @@ private fun speedSeries(
 @Composable internal fun StatChart(
     caption: String, summary: String, scale: String,
     axis: String = "−5 мин",
+    /** Colour of [scale]; muted by default. */
+    scaleColor: Color? = null,
     legend: List<Pair<String, Color>> = emptyList(),
     modifier: Modifier = Modifier,
     yTicks: List<YTick> = emptyList(),
@@ -954,6 +966,7 @@ private fun speedSeries(
             caption = caption,
             summary = summary,
             scale = scale,
+            scaleColor = scaleColor,
             axis = axis,
             actions = emptyList(),
             legend = legend,

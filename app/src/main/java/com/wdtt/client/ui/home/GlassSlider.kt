@@ -41,6 +41,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
 internal val SliderInset = 22.dp
@@ -59,7 +61,7 @@ internal fun TransparencySlider(value: Float, onValueChange: (Float) -> Unit, on
     Box {
         GlassSlider(
             modifier = Modifier, fraction = { value }, held = pressed || dragged,
-            trackColor = colors.inactiveTrackColor, surface = card, panel = card,
+            trackColor = { colors.inactiveTrackColor }, surface = card, panel = card,
             stable = colors.activeTrackColor, balanced = colors.activeTrackColor,
         )
         Slider(
@@ -78,7 +80,7 @@ internal fun TransparencySlider(value: Float, onValueChange: (Float) -> Unit, on
                 lastNotch.intValue = -1
                 onValueChangeFinished()
             },
-            modifier = Modifier.matchParentSize().testTag("transparency-slider"),
+            modifier = Modifier.matchParentSize().testTag("transparency-slider").semantics { contentDescription = "Прозрачность" },
             interactionSource = interactions,
             thumb = { Box(Modifier.size(SliderInset * 2, 52.dp)) },
             track = { Box(Modifier.fillMaxWidth().height(10.dp)) },
@@ -91,14 +93,15 @@ internal fun GlassSlider(
     modifier: Modifier,
     fraction: () -> Float,
     held: Boolean,
-    trackColor: Color,
+    trackColor: () -> Color,
     surface: Color,
     panel: Color,
     stable: Color,
     balanced: Color,
     neon: List<Color> = emptyList(),
-    flow: Float = 0f,
-    halo: Float = 1f,
+    // Read while drawing: the running light does not compose the slider again.
+    flow: () -> Float = { 0f },
+    halo: () -> Float = { 1f },
     growOnPress: Boolean = true,
 ) {
     val dark = com.wdtt.client.ui.theme.isDarkSurface()
@@ -149,8 +152,8 @@ internal fun GlassSlider(
                             val period = (right - left).coerceAtLeast(1f)
                             Brush.linearGradient(
                                 blended + blended.first(),
-                                start = Offset(left + flow * period, 0f),
-                                end = Offset(left + flow * period + period, 0f),
+                                start = Offset(left + flow() * period, 0f),
+                                end = Offset(left + flow() * period + period, 0f),
                                 tileMode = TileMode.Repeated,
                             )
                         } else Brush.linearGradient(listOf(base, base))
@@ -166,7 +169,7 @@ internal fun GlassSlider(
                         val bal = (1f - abs(p - 0.5f) * 2f).coerceIn(0f, 1f)
                         if (neon.isNotEmpty() && bal > 0.01f && x - left > trackH) {
                             val fillW = x - left
-                            val bx = left + ((flow * 1.6f) % 1.6f - 0.3f) * fillW
+                            val bx = left + ((flow() * 1.6f) % 1.6f - 0.3f) * fillW
                             drawRoundRect(
                                 Brush.horizontalGradient(
                                     listOf(Color.Transparent, Color.White.copy(alpha = 0.38f * bal), Color.Transparent),
@@ -207,9 +210,10 @@ internal fun GlassSlider(
             }
             drawTrack(neon.isNotEmpty(), false)
             if (k > 0f) {
+                val reach = 48.dp.toPx() * halo()
                 drawCircle(
-                    Brush.radialGradient(listOf(neon[0].copy(alpha = 0.55f * k), neon[1].copy(alpha = 0.2f * k), Color.Transparent), Offset(x, cy), 48.dp.toPx() * halo),
-                    48.dp.toPx() * halo, Offset(x, cy),
+                    Brush.radialGradient(listOf(neon[0].copy(alpha = 0.55f * k), neon[1].copy(alpha = 0.2f * k), Color.Transparent), Offset(x, cy), reach),
+                    reach, Offset(x, cy),
                 )
             }
             val solid = 1f - lens
@@ -232,7 +236,7 @@ internal fun GlassSlider(
             val w = h * (1.4f + 0.12f * growth)
             SliderLens(
                 trackGlass, h, lift, lens,
-                lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)),
+                remember(surface, panel, fraction) { { lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)) } },
                 Modifier
                     .offset {
                         val track = constraints.maxWidth - 2 * pad
@@ -252,28 +256,37 @@ internal fun SliderLens(
     h: androidx.compose.ui.unit.Dp,
     lift: Float,
     lens: Float,
-    surface: Color,
+    /** The colour under the track, read while drawing. */
+    surface: () -> Color,
     modifier: Modifier,
     growOnPress: Boolean = true,
+    /** Corner radius at most; a capsule by default. */
+    corner: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Infinity,
+    /** Share of the rim bend at the left and right ends, see [com.wdtt.client.ui.components.surface.LiquidGlassPanel]. */
+    sideBend: Float = 1f,
 ) {
     val dark = com.wdtt.client.ui.theme.isDarkSurface()
+    val radius = minOf(h / 2, corner)
+    // The rim is that of a capsule: a lens grown to two lines of text keeps it as narrow, so it
+    // does not fold the lines at its top and bottom edges.
+    val rim = radius * 2
     Box(
-        modifier.shadow((2f + 5f * (if (growOnPress) lift else 0f)).dp * lens, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+        modifier.shadow((2f + 5f * (if (growOnPress) lift else 0f)).dp * lens, RoundedCornerShape(radius), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
     ) {
         com.wdtt.client.ui.components.surface.LiquidGlassPanel(
             backdrop = trackGlass,
             lensing = com.wdtt.client.ui.components.surface.heldLensing(lift),
-            cornerRadius = h / 2,
+            cornerRadius = radius,
             tint = (if (dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.10f)),
             dark = dark,
             // A steep rim that bends the track at the rounded ends. Across the top and
             // bottom edges it bends only a little, so the track colour is not pulled
             // up to them as a band. Colour splits only while lifted.
-            bezel = h * 0.22f,
-            depth = h * 0.42f,
+            bezel = rim * 0.22f,
+            depth = rim * 0.42f,
             zoom = 0.04f,
             fringe = 0f, steepRim = true, dispersion = 0f,
-            verticalBend = PowerThumbVerticalBend,
+            verticalBend = PowerThumbVerticalBend, sideBend = sideBend,
             blur = 0.dp,
             underlay = surface,
             modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },

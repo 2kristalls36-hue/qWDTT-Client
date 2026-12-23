@@ -51,7 +51,7 @@ class QuickToggleTileService : TileService() {
                         } else {
                             Toast.makeText(
                                 this@QuickToggleTileService,
-                                "Разрешите qWDTT создать VPN-подключение",
+                                "Для подключения требуется разрешение на VPN.",
                                 Toast.LENGTH_LONG,
                             ).show()
                             openVpnPermissionActivity()
@@ -76,12 +76,13 @@ class QuickToggleTileService : TileService() {
         }
     }
 
-    private fun updateTileConnecting() = show(Tile.STATE_UNAVAILABLE, "Подключение…")
+    /** Active, not unavailable: an unavailable tile takes no taps, and a tap cancels the attempt. */
+    private fun updateTileConnecting() = show(Tile.STATE_ACTIVE, "Подключение…")
 
     private fun updateTilePaused() = show(Tile.STATE_ACTIVE, "Пауза")
 
     private fun updateTile(running: Boolean) =
-        if (running) show(Tile.STATE_ACTIVE, "Активен") else show(Tile.STATE_INACTIVE, "Отключен")
+        if (running) show(Tile.STATE_ACTIVE, "Подключено") else show(Tile.STATE_INACTIVE, "Не подключено")
 
     /**
      * The tile in every state: the full name and the icon. The icon is set each time: left

@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.components.surface
 
+import com.wdtt.client.ui.motion.everyWhileVisible
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -116,7 +117,7 @@ fun LiquidGlassPanel(
     zoom: Float = 0f,
     blur: Dp = 4.dp,
     /** Painted under the backdrop, for parts of the panel that reach past the recorded area. */
-    underlay: Color? = null,
+    underlay: (() -> Color)? = null,
     /** Strength of the rainbow edge and color split, 1 — panel default. */
     fringe: Float = 1f,
     /**
@@ -124,6 +125,8 @@ fun LiquidGlassPanel(
      * Lower keeps a wide lens from pulling what lies under its middle up to those edges.
      */
     verticalBend: Float = 1f,
+    /** The same for the left and right ends: lower where text runs close to them. */
+    sideBend: Float = 1f,
     lensing: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -170,12 +173,13 @@ fun LiquidGlassPanel(
                             steep = steepRim,
                             dispersion = dispersion,
                             verticalBend = verticalBend,
+                            sideBend = sideBend,
                             lensing = lensing,
                         ).asComposeRenderEffect()
                     }
                 }
                 .drawBehind {
-                    if (underlay != null) drawRect(underlay)
+                    if (underlay != null) drawRect(underlay())
                     if (shader == null) {
                         // Without the lens a glass still magnifies a little (the droplet as
                         // much as it asks for).
@@ -274,13 +278,17 @@ private const val GLASS_TICK_MS = 125L
  * boundary, so all of them are redrawn in one frame.
  */
 @Composable
-private fun rememberGlassTime(): androidx.compose.runtime.State<Float> =
-    androidx.compose.runtime.produceState(glassPhase()) {
-        while (true) {
-            kotlinx.coroutines.delay(GLASS_TICK_MS - android.os.SystemClock.uptimeMillis() % GLASS_TICK_MS)
+private fun rememberGlassTime(): androidx.compose.runtime.State<Float> {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Only on the screen in view, with the app in front.
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    return androidx.compose.runtime.produceState(glassPhase(), shown, lifecycle) {
+        if (!shown) return@produceState
+        lifecycle.everyWhileVisible({ GLASS_TICK_MS - android.os.SystemClock.uptimeMillis() % GLASS_TICK_MS }) {
             value = glassPhase()
         }
     }
+}
 
 private fun glassPhase(): Float =
     (android.os.SystemClock.uptimeMillis() % GLASS_LIGHT_PERIOD_MS) / GLASS_LIGHT_PERIOD_MS.toFloat()
@@ -292,12 +300,10 @@ internal fun lensingStrength(
 @Composable
 internal fun heldLensing(lift: Float): Float {
     if (lift <= 0f || !LiquidGlass.refracts) return 0f
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
     return lensingStrength(
         lift, com.wdtt.client.ui.LocalSimpleMode.current,
         android.animation.ValueAnimator.areAnimatorsEnabled(),
-        power?.isPowerSaveMode == true, LiquidGlass.refracts,
+        com.wdtt.client.ui.motion.powerSaveOn(), LiquidGlass.refracts,
     )
 }
 
@@ -320,6 +326,7 @@ internal object GlassShader {
         uniform float steep;
         uniform float dispK;
         uniform float vBend;
+        uniform float hBend;
         uniform half4 rimColor;
         uniform float rimMix;
 
@@ -358,7 +365,10 @@ internal object GlassShader {
             float bend = steep > 0.5 ? 1.0 - sqrt(1.0 - x * x) : x * x;
             // Pull samples inward (the rim magnifies what lies under the middle) and add a
             // little overall magnification so even a calm backdrop visibly bends.
-            float2 off = -n * float2(1.0, vBend) * bend * depthPx - p * (zoom + 0.04 * x);
+            // A lens that bends little at its sides carries a label up to them: it does not
+            // magnify either, or the label runs into the rim and smears along it.
+            float calm = min(hBend, 1.0);
+            float2 off = -n * float2(hBend, vBend) * bend * depthPx - p * (zoom + 0.04 * x) * calm;
 
             // Chromatic split grows toward the edge.
             // A coloured rim keeps the colour split faint, so no rainbow shows at the edge.
@@ -366,8 +376,8 @@ internal object GlassShader {
             if (lensing > 0.0) {
                 float edge = 1.0 - smoothstep(0.0, max(0.25 * radius, 0.001), inside);
                 // Replace the existing centre zoom with 1.08x at full lift.
-                off += p * (zoom - (1.0 - 1.0 / 1.08)) * lensing;
-                off -= n * float2(1.0, vBend) * (0.38 * radius * edge * lensing);
+                off += p * (zoom * calm - (1.0 - 1.0 / 1.08)) * lensing;
+                off -= n * float2(hBend, vBend) * (0.38 * radius * edge * lensing);
                 disp = mix(disp, 0.06 * edge, lensing);
             }
             half4 cg = content.eval(coord + off);
@@ -418,7 +428,7 @@ internal object GlassShader {
         shader: RuntimeShader,
         w: Float, h: Float, radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean,
         bezelPx: Float, depthPx: Float, zoom: Float, blurPx: Float, fringeK: Float, rim: Color?,
-        steep: Boolean, dispersion: Float, verticalBend: Float, lensing: Float,
+        steep: Boolean, dispersion: Float, verticalBend: Float, sideBend: Float, lensing: Float,
     ): RenderEffect {
         shader.setFloatUniform("size", w, h)
         shader.setFloatUniform("radius", radius.coerceAtMost(minOf(w, h) / 2f))
@@ -434,6 +444,7 @@ internal object GlassShader {
         shader.setFloatUniform("steep", if (steep) 1f else 0f)
         shader.setFloatUniform("dispK", dispersion)
         shader.setFloatUniform("vBend", verticalBend)
+        shader.setFloatUniform("hBend", sideBend)
         val rc = rim ?: Color.White
         shader.setFloatUniform("rimColor", rc.red, rc.green, rc.blue, 1f)
         shader.setFloatUniform("rimMix", if (rim == null) 0f else 1f)

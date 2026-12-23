@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,7 +59,15 @@ fun LogsSheet(onDismiss: () -> Unit) {
     val lines = if (errorsOnly) errors else all
     val rows = remember(lines, errorsOnly) { journalRows(lines, errorsOnly) }
     val listState = rememberLazyListState()
-    LaunchedEffect(lines.size, errorsOnly) { if (lines.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
+    // Opens at the newest line and follows it. Scrolled up, the journal stays where it is being
+    // read: a new line used to throw it back to the end.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+            .collect { (moving, below) -> if (moving || !below) follow = !below }
+    }
+    LaunchedEffect(errorsOnly) { follow = true; if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
+    LaunchedEffect(version) { if (follow && rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
 
     ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
@@ -80,7 +89,9 @@ fun LogsSheet(onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // 420 dp, less on a short screen: the buttons stay on it.
-        SelectionContainer(Modifier.weight(1f, fill = false)) {
+        // The weight on a box of its own: SelectionContainer does not hand it to the column, and
+        // on a screen below 800 dp the lower buttons went off the sheet.
+        Box(Modifier.weight(1f, fill = false)) { SelectionContainer {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -102,7 +113,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
                 }
                 itemsIndexed(rows) { _, row -> JournalRowText(row) }
             }
-        }
+        } }
         ArdttButton(
             text = "Поделиться",
             variant = ArdttButtonVariant.Primary,
@@ -113,29 +124,31 @@ fun LogsSheet(onDismiss: () -> Unit) {
                     .onFailure { Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show() }
             },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ArdttButton(
-                text = "Скопировать",
-                variant = ArdttButtonVariant.Tonal,
-                enabled = lines.isNotEmpty(),
-                onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Журнал qWDTT Client", lines.joinToString("\n")))
-                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                    Toast.makeText(context, if (errorsOnly) "Строки с ошибками скопированы." else "Журнал скопирован.", Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier.weight(1f),
-                fillMaxWidth = false,
-            )
-            ArdttButton(
-                text = "Очистить",
-                variant = ArdttButtonVariant.Outlined,
-                // Always the whole journal.
-                enabled = all.isNotEmpty(),
-                onClick = { RawLog.clear() },
-                modifier = Modifier.weight(1f),
-                fillMaxWidth = false,
-            )
+        com.wdtt.client.ui.components.control.FitTogether {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArdttButton(
+                    text = "Скопировать",
+                    variant = ArdttButtonVariant.Tonal,
+                    enabled = lines.isNotEmpty(),
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Журнал qWDTT Client", lines.joinToString("\n")))
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
+                        Toast.makeText(context, if (errorsOnly) "Строки с ошибками скопированы." else "Журнал скопирован.", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                    fillMaxWidth = false,
+                )
+                ArdttButton(
+                    text = "Очистить",
+                    variant = ArdttButtonVariant.Outlined,
+                    // Always the whole journal.
+                    enabled = all.isNotEmpty(),
+                    onClick = { RawLog.clear() },
+                    modifier = Modifier.weight(1f),
+                    fillMaxWidth = false,
+                )
+            }
         }
     }
 }
@@ -157,7 +170,7 @@ internal fun journalRows(lines: List<String>, errorsOnly: Boolean): List<Journal
 @Composable
 internal fun JournalRowText(row: JournalRow) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (row.error) Text("●", color = ArdttColors.TerminalRed, fontSize = 10.sp, lineHeight = 13.sp)
+        if (row.error) Text("●", color = ArdttColors.TerminalRed, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
         Text(
             row.text,
             modifier = Modifier.weight(1f),
@@ -166,6 +179,6 @@ internal fun JournalRowText(row: JournalRow) {
             fontSize = 10.sp,
             lineHeight = 13.sp,
         )
-        if (row.count > 1) Text("×${row.count}", color = ArdttColors.TerminalText, fontSize = 10.sp, lineHeight = 13.sp)
+        if (row.count > 1) Text("×${row.count}", color = ArdttColors.TerminalText, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

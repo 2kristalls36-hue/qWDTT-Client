@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.wdtt.client.ui.components.control.CappedFont
+import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.components.surface.ArdttSheetDefaults
 
 /**
@@ -69,14 +73,10 @@ import com.wdtt.client.ui.components.surface.ArdttSheetDefaults
  * rises up to 12 dp below the bottom edge of the stats tiles, keeping «Время», «Трафик» and
  * «Пинг» fully visible above it; [SHEET_FRACTION] applies only while that position is unknown
  * (tests, other screens). A short sheet does not leave a gap at the bottom: the part marked
- * [SheetStretch] (tiles or a chart) takes the rest. When the other content is taller (large
- * font, landscape), the stretch part shrinks towards the remaining space, but not below the
- * smaller of its minimum intrinsic height and 96 dp.
+ * [SheetStretch] takes the rest. When the other content is taller (large font, landscape), no part
+ * gets less than it needs, a chart included: the sheet grows (and scrolls) instead of cutting them.
  */
 internal const val SHEET_FRACTION = 0.55f
-
-/** The drag handle of the modal sheet above the content. */
-private val SheetHandle = 48.dp
 
 /** Window Y of the bottom edge of the home stats row, px. */
 internal object SheetAnchor {
@@ -93,17 +93,43 @@ internal object SheetAnchor {
 /** How far the sheet's top edge rises above the «Режим» card. */
 internal val SheetAbovePower = 4.dp
 
+/** The part of a sheet that takes the spare height, never lower than its content. */
 internal object SheetStretch
 
+/** Lower than this (at the usual font) a home sheet has a small handle and margin: the height goes to its chart. */
+private val CompactSheet = 430.dp
+
+/** Letters of the home sheets grow with the system font up to this: larger, words and figures no longer fit the tiles. */
+private const val SheetFontMax = 1.4f
+
 /**
- * The content height that makes the sheet's top stand [SheetAbovePower] above the «Режим» card
+ * On a low sheet they grow less: with larger ones its rows no longer fit under the stats tiles, and
+ * the sheet covers them. The sheet at which the letters grow by a tenth for each 34.5 dp of its height.
+ */
+private val SheetPerFont = 345.dp
+private const val LowSheetFontMax = 1.15f
+
+/** The sheet of a tile of the main screen: all of them rise to one height. The child marked [SheetStretch] takes the spare one. */
+@Composable
+internal fun HomeSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val height = homeSheetHeight()
+    val compact = height < CompactSheet * LocalDensity.current.fontScale.coerceIn(1f, SheetFontMax)
+    val around = if (compact) ArdttSheetDefaults.CompactHandle + ArdttSheetDefaults.CompactBottomPadding
+        else ArdttSheetDefaults.Handle + ArdttSheetDefaults.BottomPadding
+    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), compact = compact) {
+        CappedFont((height / SheetPerFont).coerceIn(LowSheetFontMax, SheetFontMax)) { StretchColumn((height - around).coerceAtLeast(0.dp), content = content) }
+    }
+}
+
+/**
+ * The sheet height, without the navigation bar, that makes the sheet's top stand [SheetAbovePower] above the «Режим» card
  * (below the stats tiles), or 12 dp under the tiles when the card's position is unknown.
  * When the tiles' position is unknown (or the window is not measured yet), falls back to
  * [SHEET_FRACTION] of the screen. The anchored sheet height is clamped between 0.40 and 0.85
  * of the window so odd layouts stay sane.
  */
 @Composable
-internal fun sheetBodyMinHeight(): Dp {
+private fun homeSheetHeight(): Dp {
     val density = LocalDensity.current
     val nav = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val screen = LocalConfiguration.current.screenHeightDp.dp
@@ -121,16 +147,15 @@ internal fun sheetBodyMinHeight(): Dp {
         val sheetHeightPx = (windowHeightPx - topPx)
             .coerceIn(windowHeightPx * 0.40f, windowHeightPx * 0.85f)
         val sheetHeight = with(density) { sheetHeightPx.toDp() }
-        return (sheetHeight - SheetHandle - ArdttSheetDefaults.BottomPadding - nav).coerceAtLeast(0.dp)
+        return (sheetHeight - nav).coerceAtLeast(0.dp)
     }
-    return (screen * SHEET_FRACTION - SheetHandle - ArdttSheetDefaults.BottomPadding - nav).coerceAtLeast(0.dp)
+    return (screen * SHEET_FRACTION - nav).coerceAtLeast(0.dp)
 }
 
 /**
- * A column at least [minHeight] tall: the child with `Modifier.layoutId(SheetStretch)` gets
- * the height the others leave, growing into spare room. If its content would make the column
- * taller, it shrinks with the sheet, down to the smaller of its minimum intrinsic height and
- * 96 dp. Works inside a vertical scroll.
+ * A column at least [minHeight] tall: the child with `Modifier.layoutId(SheetStretch)` gets the
+ * height the others leave, growing into spare room, and never less than its minimum. Works inside
+ * a vertical scroll.
  */
 @Composable
 internal fun StretchColumn(
@@ -150,8 +175,7 @@ internal fun StretchColumn(
         if (stretch >= 0) {
             val m = measurables[stretch]
             val others = placeables.sumOf { it?.height ?: 0 } + gaps
-            val floor = minOf(m.minIntrinsicHeight(width), 96.dp.roundToPx())
-            val height = maxOf(minHeight.roundToPx() - others, floor)
+            val height = maxOf(minHeight.roundToPx() - others, m.minIntrinsicHeight(width))
             placeables[stretch] = m.measure(Constraints.fixed(width, height))
         }
         val total = placeables.sumOf { it!!.height } + gaps
@@ -170,19 +194,78 @@ private val TileShape = RoundedCornerShape(16.dp)
 /** Fitted value sizes reported by the [StatTile]s of one [TileRow]. */
 private val LocalRowValueSize = compositionLocalOf<SnapshotStateMap<Any, TextUnit>?> { null }
 
-/** A row of tiles sharing the height of the row. */
+/**
+ * A row of tiles, all as high as the tallest one: a label on two lines used to leave the tile
+ * beside it shorter.
+ */
 @Composable
 internal fun TileRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val rowSizes = remember { mutableStateMapOf<Any, TextUnit>() }
     CompositionLocalProvider(LocalRowValueSize provides rowSizes) {
-        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        com.wdtt.client.ui.components.control.FitTogether {
+            Row(modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
     }
 }
 
-/** Tiles fill the height given to the group, each row an equal share. */
+/**
+ * Rows of tiles, 8 dp apart. They fill the height given to the group: an equal share each, but
+ * never less than a row needs (a row with a label of two lines used to lose its value); then
+ * the others share what is left. [firstShare] — the share of the first row against the others.
+ */
 @Composable
-internal fun TileGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+internal fun TileGroup(modifier: Modifier = Modifier, firstShare: Float = 1f, content: @Composable () -> Unit) {
+    val policy = remember(firstShare) { TileGroupPolicy(firstShare) }
+    Layout(content, modifier.fillMaxWidth(), policy)
+}
+
+private class TileGroupPolicy(private val firstShare: Float) : MeasurePolicy {
+    private fun share(i: Int) = if (i == 0) firstShare else 1f
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val need = measurables.map { it.minIntrinsicHeight(width) }
+        val heights = rowShares(need, List(need.size, ::share), constraints.minHeight - gap * (need.size - 1).coerceAtLeast(0))
+        val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(width, heights[i])) }
+        val height = maxOf(heights.sum() + gap * (need.size - 1).coerceAtLeast(0), constraints.minHeight)
+        return layout(width, height) {
+            var y = 0
+            placeables.forEach { it.placeRelative(0, y); y += it.height + gap }
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        measurables.sumOf { it.minIntrinsicHeight(width) } + 8.dp.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        minIntrinsicHeight(measurables, width)
+}
+
+/**
+ * Splits [total] between rows by [shares]; a row that needs more than its share ([need]) gets
+ * what it needs, and the others share the rest. Never less than the needs, even above [total].
+ */
+internal fun rowShares(need: List<Int>, shares: List<Float>, total: Int): List<Int> {
+    if (need.sum() >= total) return need
+    val out = need.toMutableList()
+    var open = need.indices.toList()
+    var left = total
+    while (open.isNotEmpty()) {
+        val sum = open.sumOf { shares[it].toDouble() }
+        val short = open.filter { need[it] > left * shares[it] / sum }
+        if (short.isEmpty()) {
+            var given = 0
+            open.forEachIndexed { i, row ->
+                out[row] = if (i == open.lastIndex) left - given else (left * shares[row] / sum).toInt()
+                given += out[row]
+            }
+            break
+        }
+        short.forEach { left -= need[it] }
+        open = open - short.toSet()
+    }
+    return out
 }
 
 /**
@@ -199,8 +282,6 @@ internal fun StatTile(
     dot: Boolean = false,
     /** Three in a row: narrower padding and a smaller value, so a word does not break. */
     compact: Boolean = false,
-    /** Lines the label takes at least: tiles of one row keep their values on one line. */
-    labelLines: Int = 1,
     sub: String? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
@@ -220,22 +301,24 @@ internal fun StatTile(
             .background(scheme.surfaceVariant)
             .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
     ) {
-        // Narrow tiles shrink a long word a little (to 85 %) instead of breaking it.
+        // Narrow tiles shrink a long word instead of breaking or cutting it, all of a row alike.
         if (compact) {
             com.wdtt.client.ui.components.control.FitText(
                 label,
+                minScale = 0.6f,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Start,
             )
         } else {
-            Text(
+            com.wdtt.client.ui.components.control.FitText(
                 label,
                 Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                minLines = labelLines,
+                maxLines = 2,
+                oneLineScale = 0.85f,
                 textAlign = TextAlign.Start,
             )
         }
@@ -303,8 +386,9 @@ internal fun AutoSizeValue(
     DisposableEffect(rowSizes, rowKey) {
         onDispose { rowSizes?.remove(rowKey) }
     }
-    // Width at the smallest size (the value may shrink to fit), height at the largest:
-    // rows sized by intrinsics must leave room for the value to grow, not pin it at minSize.
+    // Width at the smallest size (the value may shrink to fit); height at the smallest for the
+    // least a tile needs, at the largest for the most: rows sized by the latter leave room for
+    // the value to grow, a sheet short of room does not cut it.
     val intrinsic = remember(text, style, minSize, maxSize, measurer) {
         val narrow = measurer.measure(
             text = text,
@@ -320,7 +404,7 @@ internal fun AutoSizeValue(
             softWrap = false,
             constraints = Constraints(),
         ).size
-        androidx.compose.ui.unit.IntSize(narrow.width, tall.height)
+        Triple(narrow.width, narrow.height, tall.height)
     }
     // BoxWithConstraints has no intrinsic measurement; shield it from IntrinsicSize rows.
     val policy = remember(intrinsic) {
@@ -336,22 +420,22 @@ internal fun AutoSizeValue(
             override fun IntrinsicMeasureScope.minIntrinsicWidth(
                 measurables: List<IntrinsicMeasurable>,
                 height: Int,
-            ): Int = intrinsic.width
+            ): Int = intrinsic.first
 
             override fun IntrinsicMeasureScope.maxIntrinsicWidth(
                 measurables: List<IntrinsicMeasurable>,
                 height: Int,
-            ): Int = intrinsic.width
+            ): Int = intrinsic.first
 
             override fun IntrinsicMeasureScope.minIntrinsicHeight(
                 measurables: List<IntrinsicMeasurable>,
                 width: Int,
-            ): Int = intrinsic.height
+            ): Int = intrinsic.second
 
             override fun IntrinsicMeasureScope.maxIntrinsicHeight(
                 measurables: List<IntrinsicMeasurable>,
                 width: Int,
-            ): Int = intrinsic.height
+            ): Int = intrinsic.third
         }
     }
     Layout(

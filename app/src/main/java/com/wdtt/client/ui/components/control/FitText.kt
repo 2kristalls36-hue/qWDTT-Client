@@ -47,6 +47,8 @@ fun FitTogether(content: @Composable () -> Unit) {
  * Text for controls of fixed width: with a large system font a label that does not fit
  * is scaled down a little (to [minScale] at most) instead of being cut or broken mid-word.
  * Inside [FitTogether] the labels shrink together.
+ * A single word never takes a second line, whatever [maxLines] says. [oneLineScale] — a label
+ * of several words shrinks down to this first to stay on one line, and wraps only below it.
  */
 @Composable
 fun FitText(
@@ -59,11 +61,16 @@ fun FitText(
     textAlign: TextAlign = TextAlign.Center,
     minScale: Float = 0.85f,
     rollingCount: Int? = null,
+    oneLineScale: Float = 1f,
+    /** Draws the laid out label itself, for a colour that changes from frame to frame without composing it. */
+    paint: (androidx.compose.ui.graphics.drawscope.DrawScope.(TextLayoutResult) -> Unit)? = null,
 ) {
+    val lines = if (text.any { it.isWhitespace() }) maxLines else 1
     val base: TextUnit = style.fontSize.takeIf { it.isSpecified } ?: LocalTextStyle.current.fontSize
     // How far this label itself has to shrink; in a group the smallest of them is shown.
     var scale by remember(text, base) { mutableFloatStateOf(1f) }
     var ready by remember(text, base) { mutableStateOf(false) }
+    var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
     val group = LocalFitGroup.current
     val key = remember { Any() }
     if (group != null) {
@@ -82,23 +89,32 @@ fun FitText(
     val roll = if (rollingCount != null) valueRoll(text, rollingCount) else null
     Text(
         text,
-        modifier = modifier.drawWithContent { if (group?.showWhileFitting == true || (group?.allSettled ?: ready)) drawContent() }.then(roll?.modifier ?: Modifier),
+        modifier = modifier.drawWithContent {
+            if (group?.showWhileFitting == true || (group?.allSettled ?: ready)) {
+                if (paint == null) drawContent() else laidOut?.let { paint(it) }
+            }
+        }.then(roll?.modifier ?: Modifier),
         style = style.copy(fontSize = base * shown),
         color = color,
         fontWeight = fontWeight,
-        maxLines = maxLines,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         textAlign = textAlign,
         onTextLayout = { layout ->
             roll?.layout?.invoke(layout)
-            if (doesNotFit(layout, text) && shown > minScale) {
+            if (paint != null) laidOut = layout
+            val room = layout.layoutInput.constraints.maxWidth.toFloat()
+            val natural = layout.multiParagraph.intrinsics.maxIntrinsicWidth
+            val oneLine = shown * room / natural.coerceAtLeast(1f) * 0.98f
+            if (layout.lineCount > 1 && shown == 1f && oneLine < 1f && oneLine >= oneLineScale) {
+                scale = oneLine
+                ready = false
+            } else if (doesNotFit(layout, text) && shown > minScale) {
                 // One line: straight to the size that fits (text width goes with the font
                 // size), so the label is hidden for a frame, not for one frame per 5% step.
                 // Two lines (a word broken): 5% at a time, as the fit is not linear there.
                 scale = fitStep(
-                    shown, minScale, maxLines,
-                    room = layout.layoutInput.constraints.maxWidth.toFloat(),
-                    natural = layout.multiParagraph.intrinsics.maxIntrinsicWidth,
+                    shown, minScale, lines, room = room, natural = natural,
                 )
                 ready = false
             } else {

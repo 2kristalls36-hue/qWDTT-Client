@@ -13,7 +13,7 @@ class ValueMotionTest {
 
     @Test fun segmentLabel() {
         assertEquals("Ошибки", ArdttChoice(true, "Ошибки", count = 0).fullLabel)
-        assertEquals("Ошибки 12", ArdttChoice(true, "Ошибки", count = 12).fullLabel)
+        assertEquals("Ошибки\u00A012", ArdttChoice(true, "Ошибки", count = 12).fullLabel)
     }
 
     @Test fun serviceOrder() {

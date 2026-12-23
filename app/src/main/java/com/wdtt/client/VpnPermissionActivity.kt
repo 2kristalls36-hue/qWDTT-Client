@@ -17,7 +17,7 @@ class VpnPermissionActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK) {
             startTunnelAndFinish()
         } else {
-            Toast.makeText(this, "VPN-подключение не разрешено", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Разрешение на VPN не выдано.", Toast.LENGTH_SHORT).show()
             finish()
         }
     }

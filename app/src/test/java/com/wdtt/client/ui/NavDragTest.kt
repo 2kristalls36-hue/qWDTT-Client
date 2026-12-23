@@ -6,8 +6,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import com.wdtt.client.ui.components.control.FitText
-import com.wdtt.client.ui.components.control.LocalFitGroup
-import com.wdtt.client.ui.components.layout.GlassLabelPair
+import com.wdtt.client.ui.components.layout.rememberTabLabelGroup
 import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +48,7 @@ class NavDragTest {
         // The panel can record the tabs before both weights report their size: the labels of
         // the glass bar must be drawn meanwhile, or the recorded frame has none.
         var group: com.wdtt.client.ui.components.control.FitGroup? = null
-        compose.setContent { GlassLabelPair { group = LocalFitGroup.current } }
+        compose.setContent { group = rememberTabLabelGroup() }
         compose.runOnIdle { assertTrue(group?.showWhileFitting == true) }
     }
 

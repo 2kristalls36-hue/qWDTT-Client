@@ -17,7 +17,6 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,11 +69,14 @@ private fun ArdttChoice<*>.symbolModifier(): Modifier =
     spoken?.let { text -> Modifier.clearAndSetSemantics { contentDescription = text } } ?: Modifier
 
 private fun ArdttChoice<*>.symbolStyle(style: androidx.compose.ui.text.TextStyle) =
-    if (spoken != null) style.copy(fontSize = style.fontSize * 1.45f, lineHeight = style.lineHeight * 1.1f) else style
+    if (spoken != null) style.copy(fontSize = style.fontSize * SymbolScale, lineHeight = style.lineHeight * 1.1f) else style
+
+/** A choice shown as a symbol is drawn larger than words. */
+private const val SymbolScale = 1.45f
 
 internal val GrooveRim = 1.5.dp
 
-internal fun DrawScope.drawGroove(onSurface: Color, dark: Boolean) {
+internal fun DrawScope.drawGroove(onSurface: Color, dark: Boolean, corner: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Infinity) {
     val shade = Color.Black.copy(alpha = if (dark) 0.42f else 0.24f)
     drawRect(Brush.verticalGradient(
         listOf(shade, Color.Transparent), endY = 4.dp.toPx(),
@@ -87,7 +89,7 @@ internal fun DrawScope.drawGroove(onSurface: Color, dark: Boolean) {
     drawRoundRect(
         Brush.verticalGradient(listOf(edge, edge, light)),
         Offset(inset, inset), Size(size.width - width, size.height - width),
-        CornerRadius(size.height / 2 - inset), style = Stroke(width),
+        CornerRadius(minOf(size.height / 2, corner.toPx()) - inset), style = Stroke(width),
     )
 }
 
@@ -102,38 +104,35 @@ internal fun <T> SettingsChoices(
     val count = choices.size
     val group = Modifier.fillMaxWidth().selectableGroup().alpha(if (enabled) 1f else 0.38f)
     val style = MaterialTheme.typography.labelLarge
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     if (com.wdtt.client.ui.LocalSimpleMode.current) {
-        SingleChoiceSegmentedButtonRow(group) {
-            choices.forEachIndexed { i, choice ->
-                SegmentedButton(
-                    selected = choice.value == selected,
-                    onClick = { onSelect(choice.value) },
-                    shape = SegmentedButtonDefaults.itemShape(i, count),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    enabled = enabled,
-                    icon = {},
-                ) {
-                    // Plain Text: FitText re-measures itself, and the row sizes segments from their content,
-                    // so the two could keep resizing each other without ever settling. A label of several
-                    // words may take two lines; a single word never breaks: it only shrinks, step by step
-                    // down to 70 %, until it fits (one way only, so it settles).
-                    val words = choice.fullLabel.trim().contains(' ')
-                    val base = choice.symbolStyle(style)
-                    var scale by remember(choice.fullLabel) { mutableFloatStateOf(1f) }
-                    Text(
-                        choice.fullLabel, choice.symbolModifier(),
-                        style = if (scale < 1f) base.copy(fontSize = base.fontSize * scale) else base,
-                        maxLines = if (words) 2 else 1,
-                        softWrap = words,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        overflow = if (words) androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            else androidx.compose.ui.text.style.TextOverflow.Clip,
-                        onTextLayout = { r ->
-                            if (!words && r.didOverflowWidth && scale > SingleWordMinScale) {
-                                scale = (scale - 0.05f).coerceAtLeast(SingleWordMinScale)
-                            }
-                        },
-                    )
+        BoxWithConstraints(group) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val room = with(density) { constraints.maxWidth / count - (SegmentLabelInset * 2).roundToPx() }
+            val fit = rememberLabelFit(measurer, choices, style, room)
+            // Every segment as high as the highest label needs, so their edges stay in line.
+            val height = with(density) { (style.lineHeight * fit.lines).toDp() + 20.dp }.coerceAtLeast(48.dp)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
+                choices.forEachIndexed { i, choice ->
+                    SegmentedButton(
+                        selected = choice.value == selected,
+                        onClick = { onSelect(choice.value) },
+                        shape = SegmentedButtonDefaults.itemShape(i, count),
+                        modifier = Modifier.heightIn(min = height).fillMaxHeight(),
+                        enabled = enabled,
+                        icon = {},
+                    ) {
+                        // Plain Text at the size worked out above: the row sizes segments from their
+                        // content, so a label that re-measured itself could keep resizing them.
+                        Text(
+                            choice.fullLabel, choice.symbolModifier(),
+                            style = choice.symbolStyle(style.copy(fontSize = style.fontSize * fit.scale)),
+                            maxLines = fit.lines,
+                            softWrap = fit.lines > 1,
+                            textAlign = TextAlign.Center,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -147,7 +146,8 @@ internal fun <T> SettingsChoices(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     var drag by remember(enabled, choices) { mutableStateOf<Float?>(null) }
-    val position by animateFloatAsState(
+    // Read only while laying out and drawing: the row does not recompose while the lens moves.
+    val position = animateFloatAsState(
         drag ?: index.toFloat(),
         if (drag != null) androidx.compose.animation.core.snap() else spring(dampingRatio = 1f),
         label = "choice",
@@ -165,9 +165,8 @@ internal fun <T> SettingsChoices(
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(group) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         // A label keeps LabelInLens clear of the lens edge on both sides.
-        val padding = with(density) { 2 * (LensInset + LabelInLens).roundToPx() }
+        val padding = with(density) { ((LensInset + LabelInLens) * 2).roundToPx() }
         val available = constraints.maxWidth
         // Equal segments: the lens is the groove divided by the number of choices, so it sits
         // symmetrically around each label's centre.
@@ -175,6 +174,7 @@ internal fun <T> SettingsChoices(
             List(count + 1) { (it.toDouble() * available / count).roundToInt() }
         }
         val widths = edges.zipWithNext { left, right -> right - left }
+        val fit = rememberLabelFit(measurer, choices, style, widths.min() - padding)
         val gestures = if (!enabled) Modifier else Modifier.pointerInput(choices, rtl, haptics, edges) {
             fun move(x: Float) {
                 val logicalX = if (rtl) size.width - x else x
@@ -201,35 +201,31 @@ internal fun <T> SettingsChoices(
             }
         }
 
-        val pos = (drag ?: position).coerceIn(0f, count - 1f)
-        val i = pos.toInt()
-        val j = minOf(i + 1, count - 1)
-        fun interpolate(values: List<Int>) = with(density) {
-            (values[i] + (values[j] - values[i]) * (pos - i)).toDp()
-        }
-        val slot = interpolate(widths)
         val gap = 4.dp
         // Same clearance from the groove on every side: 2 dp inside its edge, as above and below.
-        val inset = LensInset
-        val w = (slot - inset * 2).coerceAtLeast(1.dp)
-        val start = interpolate(edges) + inset
+        val inset = with(density) { LensInset.roundToPx() }
+        val lensWidth = (widths.min() - inset * 2).coerceAtLeast(1)
+        fun lensStart(): Int {
+            val pos = (drag ?: position.value).coerceIn(0f, count - 1f)
+            val i = pos.toInt()
+            val j = minOf(i + 1, count - 1)
+            return (edges[i] + (edges[j] - edges[i]) * (pos - i)).roundToInt() + inset
+        }
         // Record the groove and prism-coloured labels together, below the lens.
         Box(Modifier.glassBackdropSource(backdrop, card)) {
             Box(Modifier.matchParentSize()
-                .padding(vertical = 2.dp).clip(RoundedCornerShape(50)).drawBehind {
-                    drawGroove(onSurface, dark)
+                .padding(vertical = LensInset).clip(RoundedCornerShape(GrooveCorner)).drawBehind {
+                    drawGroove(onSurface, dark, GrooveCorner)
                 })
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(gestures)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
-                    val width = w.roundToPx().toFloat()
-                    val offset = start.roundToPx().toFloat()
-                    val left = if (rtl) size.width - offset - width else offset
+                    val left = (if (rtl) available - lensStart() - lensWidth else lensStart()).toFloat()
                     val top = gap.roundToPx().toFloat()
                     val bottom = size.height - top
                     val lens = Path().apply {
-                        addRoundRect(RoundRect(left, top, left + width, bottom, CornerRadius((bottom - top) / 2)))
+                        addRoundRect(RoundRect(left, top, left + lensWidth, bottom, CornerRadius(minOf((bottom - top) / 2, LensCorner.toPx()))))
                     }
                     clipPath(lens) { drawRect(accent, blendMode = BlendMode.SrcAtop) }
                 }) {
@@ -241,18 +237,13 @@ internal fun <T> SettingsChoices(
                             .selectable(active, interactions, null, enabled, Role.RadioButton) {
                                 if (!active) feelStop(haptics, 1)
                                 onSelect(choice.value)
-                            }.padding(horizontal = LensInset + LabelInLens, vertical = 11.dp),
+                            }.padding(horizontal = LensInset + LabelInLens, vertical = if (fit.lines > 1) 15.dp else 11.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val minWidth = measurer.measure(
-                            choice.fullLabel, style.copy(fontSize = style.fontSize * 0.85f, fontWeight = weight),
-                            softWrap = false,
-                        ).size.width
                         FitText(
-                            choice.fullLabel, choice.symbolModifier(), rollingCount = choice.count, style = choice.symbolStyle(style), fontWeight = weight,
-                            // Only between words: a single word shrinks further rather than break.
-                            maxLines = if (minWidth > widths[i] - padding && ' ' in choice.fullLabel.trim()) 2 else 1,
-                            minScale = if (' ' in choice.fullLabel.trim()) 0.85f else 0.7f,
+                            choice.fullLabel, choice.symbolModifier(), rollingCount = choice.count,
+                            style = choice.symbolStyle(style.copy(fontSize = style.fontSize * fit.scale)), fontWeight = weight,
+                            maxLines = fit.lines,
                             color = if (active) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -262,9 +253,12 @@ internal fun <T> SettingsChoices(
         }
         BoxWithConstraints(Modifier.matchParentSize()) {
             SliderLens(
-                backdrop, maxHeight - gap * 2, lift, 1f, card,
-                Modifier.offset(start, gap).size(w, maxHeight - gap * 2),
+                backdrop, maxHeight - gap * 2, lift, 1f, { card },
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(lensStart(), gap.roundToPx()) }
+                    .size(with(density) { lensWidth.toDp() }, maxHeight - gap * 2),
                 growOnPress = false,
+                corner = LensCorner,
+                sideBend = LabelSideBend,
             )
         }
     }
@@ -277,10 +271,69 @@ internal fun choiceClicks(from: Float, to: Float, count: Int): Int =
 private val LensInset = 2.dp
 
 /** Clearance between a label and the lens edge. */
-private val LabelInLens = 6.dp
+private val LabelInLens = 7.dp
 
+/**
+ * Corners of the groove and of the lens in it: a capsule at the height of one line. A row that
+ * grew to two lines keeps them, so its rounded ends do not cut into the labels.
+ */
+private val GrooveCorner = 24.dp
+private val LensCorner = GrooveCorner - LensInset
+
+/**
+ * Share of the rim bend at the sides of the lens. A label runs up to [LabelInLens] from them:
+ * at the full bend its last letters fold into mirror pieces along the rim.
+ */
+private const val LabelSideBend = 0.12f
+
+/** Clearance between a label and the edge of a Material segment. */
+private val SegmentLabelInset = 12.dp
+
+/** The count stays on the line of the last word. */
 internal val ArdttChoice<*>.fullLabel: String
-    get() = if ((count ?: 0) > 0) "$label $count" else label
+    get() = if ((count ?: 0) > 0) "$label\u00A0$count" else label
 
-/** A single word in a Material segment shrinks to this share of its size rather than break. */
-private const val SingleWordMinScale = 0.7f
+/** One size and one number of lines for every label of a row. */
+internal data class LabelFit(val scale: Float, val lines: Int)
+
+/** Labels shrink to this share of their size before the ones of several words take two lines. */
+private const val OneLineMinScale = 0.8f
+
+/** The least share of its size a label shrinks to, so a single word does not break. */
+private const val WordMinScale = 0.55f
+
+@Composable
+private fun rememberLabelFit(
+    measurer: androidx.compose.ui.text.TextMeasurer, choices: List<ArdttChoice<*>>, style: androidx.compose.ui.text.TextStyle, room: Int,
+): LabelFit {
+    val labels = choices.map { it.fullLabel to (it.spoken != null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(measurer, labels, style, room, density) { fitLabels(measurer, labels, style, room) }
+}
+
+/**
+ * Labels of one row always share a size: a row where one word is smaller than its neighbours
+ * looks like a mistake. On one line down to [OneLineMinScale]; when that is not enough, labels
+ * of several words take two lines, and a word that still does not fit shrinks down to
+ * [WordMinScale]. Measured in the weight of the selected label, the wider one, so choosing
+ * another one changes nothing.
+ */
+private fun fitLabels(
+    measurer: androidx.compose.ui.text.TextMeasurer, labels: List<Pair<String, Boolean>>, style: androidx.compose.ui.text.TextStyle, room: Int,
+): LabelFit {
+    if (room <= 0) return LabelFit(1f, 1)
+    val bold = style.copy(fontWeight = FontWeight.SemiBold)
+    fun width(text: String, symbol: Boolean) =
+        measurer.measure(text, if (symbol) bold.copy(fontSize = bold.fontSize * SymbolScale) else bold, softWrap = false, maxLines = 1).size.width
+    val whole = labels.maxOf { (text, symbol) -> width(text, symbol) }
+    // A little less than the exact fit: glyph widths are rounded at each size.
+    val oneLine = if (whole <= room) 1f else room * 0.985f / whole
+    if (oneLine >= OneLineMinScale) return LabelFit(oneLine, 1)
+    if (labels.none { ' ' in it.first }) return LabelFit(oneLine.coerceAtLeast(WordMinScale), 1)
+    val word = labels.maxOf { (text, symbol) -> text.split(' ').maxOf { width(it, symbol) } }
+    var scale = (if (word <= room) 1f else room * 0.985f / word).coerceAtLeast(WordMinScale)
+    while (scale > WordMinScale && labels.any { (text, _) ->
+            measurer.measure(text, bold.copy(fontSize = bold.fontSize * scale), constraints = androidx.compose.ui.unit.Constraints(maxWidth = room)).lineCount > 2
+        }) scale = (scale - 0.05f).coerceAtLeast(WordMinScale)
+    return LabelFit(scale, 2)
+}

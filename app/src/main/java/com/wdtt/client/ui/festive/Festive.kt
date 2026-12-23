@@ -83,10 +83,11 @@ internal var festiveDateOverride: LocalDate? = null
 
 /**
  * Whether today is a festive day, checked again at midnight while the app is open, and
- * one frame clock for all the decoration (nothing ticks outside the festive days).
+ * one frame clock for all the decoration (nothing ticks outside the festive days). [still]:
+ * battery saver — the decoration is shown but does not move, like the background.
  */
 @Composable
-fun rememberFestive(level: PowerLevel, travelling: State<Boolean>): FestiveState {
+fun rememberFestive(level: PowerLevel, travelling: State<Boolean>, still: Boolean = false): FestiveState {
     val context = LocalContext.current
     var today by remember { mutableStateOf(festiveDateOverride ?: LocalDate.now()) }
     // The decoration comes and goes without restarting the app. The date is read again
@@ -126,11 +127,12 @@ fun rememberFestive(level: PowerLevel, travelling: State<Boolean>): FestiveState
         }
     }
     val active = BuildConfig.FESTIVE_PREVIEW || FestiveCalendar.isActive(today)
-    val moving = remember {
+    val animationsOn = remember {
         android.provider.Settings.Global.getFloat(
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) > 0f
     }
+    val moving = animationsOn && !still
     val clock = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(active, moving) {
         if (!active || !moving) return@LaunchedEffect

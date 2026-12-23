@@ -598,7 +598,10 @@ fun ArdttNavigationBar(
         }
     }
 
-    val tabs: @Composable () -> Unit = {
+    // One size for the labels of all the tabs: when «Настройки» has to shrink to fit its tab,
+    // the others shrink with it.
+    val labelGroup = rememberTabLabelGroup()
+    val tabs: @Composable () -> Unit = { CompositionLocalProvider(LocalFitGroup provides labelGroup) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -632,7 +635,7 @@ fun ArdttNavigationBar(
                 )
             }
         }
-    }
+    } }
 
     val backdrop = LocalGlassBackdrop.current
     if (backdrop != null && LiquidGlass.supported) {
@@ -745,7 +748,7 @@ fun ArdttNavigationBar(
                         // labels are kept narrow enough to stay in the flat middle (see NavBarTab).
                         zoom = NavDropletZoom + 0.04f * lens,
                         blur = 0.dp,
-                        underlay = lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f),
+                        underlay = { lerp(colors.surface, Color.White, if (dark) 0.06f else 0.5f) },
                         fringe = 0.45f, dispersion = 0.2f,
                         // Gentler bend across the top and bottom edges: the snow lying under
                         // the droplet is not drawn out into streaks.
@@ -1319,7 +1322,7 @@ private fun NavBarTab(
                     placeable.place(left, 0)
                 }
             }
-        } else Modifier.fillMaxWidth()
+        } else Modifier.fillMaxWidth().padding(horizontal = 8.dp) // inside the plate of the chosen tab
         val labelStyle = ArdttNavigationLabelStyle.copy(
             platformStyle = PlatformTextStyle(includeFontPadding = false),
             lineHeightStyle = LineHeightStyle(
@@ -1334,56 +1337,53 @@ private fun NavBarTab(
                 style = labelStyle,
                 fontWeight = if (paint.bold) FontWeight.SemiBold else FontWeight.Normal,
                 color = paint.color.copy(alpha = paint.labelAlpha),
-                minScale = 0.55f,
+                minScale = 0.48f,
             )
         } else {
             // The weight goes with the droplet as the colour does (navTint): the label is
             // laid twice, regular outside the droplet and bold under it, cut along its edge,
             // so while the droplet slides over a label the bold part slides with it instead
             // of the whole label switching when the droplet passes half of the tab. Both
-            // keep one size (FitTogether), the bold one is not read out a second time.
+            // keep one size (the bar's label group), the bold one is not read out a second time.
             val trackPad = with(androidx.compose.ui.platform.LocalDensity.current) { NavBarDefaults.TrackPadding.toPx() }
             val outsideAlpha = NavBarDefaults.FadedLabelAlpha + (1f - NavBarDefaults.FadedLabelAlpha) * legible
-            GlassLabelPair {
-                Box(labelFit, contentAlignment = Alignment.Center) {
-                    for (bold in booleanArrayOf(false, true)) {
-                        com.wdtt.client.ui.components.control.FitText(
-                            text = item.label,
-                            // Both span the whole label (text centred in it), so they share
-                            // the label's coordinates: the tab's, less the label's left edge.
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (bold) Modifier.clearAndSetSemantics {} else Modifier)
-                                .onPlaced { labelAt[if (bold) 1 else 0] = it }
-                                .drawWithContent {
-                                    // Where this label lies in its tab: the droplet outline is in tab coordinates.
-                                    val tab = tabAt[0]
-                                    val me = labelAt[if (bold) 1 else 0]
-                                    val origin = if (tab != null && me != null && tab.isAttached && me.isAttached) tab.localPositionOf(me, Offset.Zero)
-                                        else Offset(labelGeom[0], 0f)
-                                    val clip = dropletClip(droplet(), index, count, labelGeom[1], trackPad, origin, size)
-                                    if (bold) {
-                                        clipPath(clip) { this@drawWithContent.drawContent() }
-                                    } else {
-                                        clipPath(clip, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
-                                    }
-                                },
-                            style = labelStyle,
-                            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (bold) paint.color else paint.color.copy(alpha = outsideAlpha),
-                            minScale = 0.55f,
-                        )
-                    }
+            Box(labelFit, contentAlignment = Alignment.Center) {
+                for (bold in booleanArrayOf(false, true)) {
+                    com.wdtt.client.ui.components.control.FitText(
+                        text = item.label,
+                        // Both span the whole label (text centred in it), so they share
+                        // the label's coordinates: the tab's, less the label's left edge.
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (bold) Modifier.clearAndSetSemantics {} else Modifier)
+                            .onPlaced { labelAt[if (bold) 1 else 0] = it }
+                            .drawWithContent {
+                                // Where this label lies in its tab: the droplet outline is in tab coordinates.
+                                val tab = tabAt[0]
+                                val me = labelAt[if (bold) 1 else 0]
+                                val origin = if (tab != null && me != null && tab.isAttached && me.isAttached) tab.localPositionOf(me, Offset.Zero)
+                                    else Offset(labelGeom[0], 0f)
+                                val clip = dropletClip(droplet(), index, count, labelGeom[1], trackPad, origin, size)
+                                if (bold) {
+                                    clipPath(clip) { this@drawWithContent.drawContent() }
+                                } else {
+                                    clipPath(clip, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+                                }
+                            },
+                        style = labelStyle,
+                        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (bold) paint.color else paint.color.copy(alpha = outsideAlpha),
+                        minScale = 0.48f,
+                    )
                 }
             }
         }
     }
 }
 
-// The panel can record the tabs before both weights report their final layout.
-// Keep their scale shared, but include the text in every recording.
+/**
+ * The labels of the bar share one size. The panel can record the tabs before they all report
+ * their final layout, so the text is drawn in every recording, also while it is being fitted.
+ */
 @Composable
-internal fun GlassLabelPair(content: @Composable () -> Unit) {
-    val group = remember { FitGroup(showWhileFitting = true) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalFitGroup provides group, content = content)
-}
+internal fun rememberTabLabelGroup(): FitGroup = remember { FitGroup(showWhileFitting = true) }

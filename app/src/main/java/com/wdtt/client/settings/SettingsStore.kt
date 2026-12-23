@@ -862,6 +862,26 @@ class SettingsStore(context: Context) {
         }
     }
 
+    /**
+     * Turns one app on or off in the list of a mode. The stored list itself is edited, not a copy
+     * shown on the screen: two quick taps used to lose the first of them.
+     */
+    suspend fun toggleApp(packageName: String, on: Boolean, onlySelected: Boolean) {
+        val key = if (onlySelected) ALLOWED_APPS else EXCLUDED_APPS
+        dataStore.edit { prefs ->
+            val now = prefs[key].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            prefs[key] = (if (on) now + packageName else now - packageName).joinToString(",")
+            if (!onlySelected) prefs[SPLIT_TUNNEL_WHITELIST_MIGRATED] = true
+        }
+    }
+
+    /** Changes the bypass addresses as they are stored now (see [toggleApp]). */
+    suspend fun editBypassRoutes(change: (List<String>) -> List<String>) {
+        dataStore.edit { prefs ->
+            prefs[BYPASS_ROUTES] = change(BypassRoutes.parseRules(prefs[BYPASS_ROUTES].orEmpty())).joinToString("\n")
+        }
+    }
+
     suspend fun saveBypassRoutes(raw: String) {
         dataStore.edit { prefs -> prefs[BYPASS_ROUTES] = raw.trim() }
     }

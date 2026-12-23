@@ -145,20 +145,25 @@ fun AppRoot(settingsStore: SettingsStore) {
     val hapticsOn by lite.haptics.collectAsState(true)
     // Motion in the background (the dot waves): not with the system's animations off or in
     // battery saver.
-    val motionAllowed = androidx.compose.runtime.remember {
+    val animationsOn = androidx.compose.runtime.remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    } && !((context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode ?: false)
+    }
+    val powerSave = com.wdtt.client.ui.motion.rememberPowerSave()
     val appHaptics = com.wdtt.client.ui.motion.rememberAppHaptics(hapticsOn)
-    val transparencySaved by lite.glassTransparency.collectAsState(null)
-    val glassTransparency = transparencySaved ?: startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
-    backdrop?.transparency = glassTransparency
+    // Read outside the composition: while the slider is dragged only the glass is drawn again.
+    androidx.compose.runtime.remember(backdrop) {
+        backdrop?.transparency = startup.glassTransparency ?: com.wdtt.client.lite.LiteSettings.DEFAULT_GLASS_TRANSPARENCY
+    }
+    androidx.compose.runtime.LaunchedEffect(backdrop) {
+        lite.glassTransparency.collect { backdrop?.transparency = it; startup.keep(glassTransparency = it) }
+    }
     // The glass rim takes the colour of the power level, like the connect button;
     // only the maximum level keeps the rainbow.
     val powerSaved by lite.powerLevel.collectAsState(null)
     val power = powerSaved ?: startup.powerLevel ?: com.wdtt.client.lite.PowerLevel.Default
     // What is read here is what a screen made again later starts from (see StartupSettings).
-    androidx.compose.runtime.LaunchedEffect(powerSaved, simpleSaved, transparencySaved) {
-        startup.keep(powerLevel = powerSaved, simpleMode = simpleSaved, glassTransparency = transparencySaved)
+    androidx.compose.runtime.LaunchedEffect(powerSaved, simpleSaved) {
+        startup.keep(powerLevel = powerSaved, simpleMode = simpleSaved)
     }
     val rimTarget = com.wdtt.client.ui.home.levelColors(
         if (power == com.wdtt.client.lite.PowerLevel.Maximum) com.wdtt.client.lite.PowerLevel.Balanced else power,
@@ -193,15 +198,12 @@ fun AppRoot(settingsStore: SettingsStore) {
     val tunnelPaused by com.wdtt.client.TunnelManager.trustedPause.collectAsState()
     val travelling = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     travelling.value = tunnelPaused == null && (tunnelOn || tunnelConnecting || tunnelReconnecting)
-    val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling)
+    val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling, still = powerSave)
     // Switches and the settings lens take the colour of the power level; it flows on a change.
-    val levelAccent by androidx.compose.animation.animateColorAsState(
-        com.wdtt.client.ui.home.switchAccent(power, festive.active),
-        label = "levelAccent",
-    )
+    val levelAccent = com.wdtt.client.ui.home.switchAccent(power, festive.active)
     androidx.compose.runtime.CompositionLocalProvider(
         com.wdtt.client.ui.festive.LocalFestive provides festive,
-        com.wdtt.client.ui.components.control.LocalLevelAccent provides levelAccent,
+        com.wdtt.client.ui.motion.LocalPowerSave provides powerSave,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
         LocalSimpleMode provides !glassOn,
@@ -212,7 +214,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(Modifier.fillMaxSize(), level = power, animate = motionAllowed)
+        ArdttBackdrop(Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave)
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -239,6 +241,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 wasShown = shown
             }
             androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.motion.LocalScreenShown provides shown) {
+            com.wdtt.client.ui.components.control.LevelAccent(levelAccent, shown) {
             // During a jump the screen left and the chosen one are moved side by side (read
             // in the layer: the droplet's travel only redraws them).
             Box(
@@ -270,6 +273,7 @@ fun AppRoot(settingsStore: SettingsStore) {
             }
             }
             }
+            }
         }
         }
         val level = power
@@ -287,7 +291,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
                 // New Year: garland lights instead of the neon, the tab glints warm.
-                com.wdtt.client.lite.PowerLevel.Maximum -> if (festive.active) com.wdtt.client.ui.components.layout.NavAccent.Sheen(com.wdtt.client.ui.festive.GarlandColors[1])
+                com.wdtt.client.lite.PowerLevel.Maximum -> if (festive.active) com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
                     else com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.neon)
             },
         )

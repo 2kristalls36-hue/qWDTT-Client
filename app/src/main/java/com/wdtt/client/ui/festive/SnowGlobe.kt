@@ -114,6 +114,8 @@ fun SnowGlobe(
     val night = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
     val driftBody = if (night) NightDrift else SnowShade
     val driftTop = if (night) NightDriftTop else SnowWhite
+    // White snow is not to be seen on the white glass of the light theme.
+    val flake = if (night) Color.White else DayFlake
     if (!festive.active) return
     val holder = remember { GlobeHolder() }
     var frame by remember { mutableIntStateOf(0) }
@@ -234,15 +236,15 @@ fun SnowGlobe(
                 // The hanging snow a little faint, so the tab labels read through it.
                 val fade = if (sim.suspended[i]) HANGING_ALPHA else 1f
                 if (sim.crystal[i]) {
-                    drawCrystal(c, (1.3f + 1.9f * s) * dp * shrink, sim.spin[i], sim.tip[i], dp, fade)
+                    drawCrystal(c, (1.3f + 1.9f * s) * dp * shrink, sim.spin[i], sim.tip[i], dp, fade, flake)
                     continue
                 }
-                drawCircle(Color.White, r * 2.3f, c, alpha = 0.14f * fade)
-                drawCircle(Color.White, r, c, alpha = 0.92f * fade)
+                drawCircle(flake, r * 2.3f, c, alpha = 0.14f * fade)
+                drawCircle(flake, r, c, alpha = 0.92f * fade)
                 if (s > 0.55f) {
                     val a = i * 2.4f
-                    drawCircle(Color.White, r * 0.62f, c + Offset(cos(a) * r * 0.75f, sin(a) * r * 0.75f), alpha = 0.75f * fade)
-                    drawCircle(Color.White, r * 0.5f, c - Offset(cos(a + 1f) * r * 0.7f, sin(a + 1f) * r * 0.7f), alpha = 0.6f * fade)
+                    drawCircle(flake, r * 0.62f, c + Offset(cos(a) * r * 0.75f, sin(a) * r * 0.75f), alpha = 0.75f * fade)
+                    drawCircle(flake, r * 0.5f, c - Offset(cos(a + 1f) * r * 0.7f, sin(a + 1f) * r * 0.7f), alpha = 0.6f * fade)
                 }
             }
 
@@ -295,7 +297,7 @@ private const val GLASS_BEZEL = 16f
  * A six-armed crystal of [radius] turned by [spin]; tipped by [tip] it is seen at a slant,
  * flattened across one way (edge on, a thin sliver).
  */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCrystal(c: Offset, radius: Float, spin: Float, tip: Float, dp: Float, fade: Float) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCrystal(c: Offset, radius: Float, spin: Float, tip: Float, dp: Float, fade: Float, color: Color) {
     val squash = 0.25f + 0.75f * abs(cos(tip))
     val cs = cos(spin)
     val sn = sin(spin)
@@ -303,13 +305,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCrystal(c: Offs
         val qy = ay * squash
         return Offset(c.x + ax * cs - qy * sn, c.y + ax * sn + qy * cs)
     }
-    drawCircle(Color.White, radius * 0.9f, c, alpha = 0.12f * fade)
+    drawCircle(color, radius * 0.9f, c, alpha = 0.12f * fade)
     val stroke = 0.75f * dp
     for (a in 0 until 3) {
         val ang = a * 1.0472f
         val ex = cos(ang) * radius
         val ey = sin(ang) * radius
-        drawLine(Color.White, at(-ex, -ey), at(ex, ey), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round, alpha = 0.92f * fade)
+        drawLine(color, at(-ex, -ey), at(ex, ey), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round, alpha = 0.92f * fade)
         // A pair of twigs near the end of each arm.
         for (end in 0..1) {
             val side = if (end == 0) 1f else -1f
@@ -317,15 +319,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCrystal(c: Offs
             val by = sin(ang) * radius * 0.6f * side
             for (twig in 0..1) {
                 val ta = ang + (if (twig == 0) 0.55f else -0.55f) + (if (end == 1) 3.1416f else 0f)
-                drawLine(Color.White, at(bx, by), at(bx + cos(ta) * radius * 0.32f, by + sin(ta) * radius * 0.32f), strokeWidth = stroke * 0.8f, alpha = 0.85f * fade)
+                drawLine(color, at(bx, by), at(bx + cos(ta) * radius * 0.32f, by + sin(ta) * radius * 0.32f), strokeWidth = stroke * 0.8f, alpha = 0.85f * fade)
             }
         }
     }
-    drawCircle(Color.White, stroke * 0.9f, c, alpha = 0.95f * fade)
+    drawCircle(color, stroke * 0.9f, c, alpha = 0.95f * fade)
 }
 
 /** The body of the drift: snow in its own shade. */
 private val SnowShade = Color(0xFFE1E9F5)
+/** The snow hanging and falling by day: ice blue, so it stands out from the light glass. */
+private val DayFlake = Color(0xFF8DB4E9)
 /** The drift by moonlight: its body and its top. */
 private val NightDrift = Color(0xFFAFC2E4)
 private val NightDriftTop = Color(0xFFCFDCF5)

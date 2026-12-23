@@ -94,7 +94,7 @@ class SleighMotion(seed: Int = 1) {
 
     private val last = Array(TrainPose.FIGURES) { FloatArray(J.COUNT * 5) }
     private var lastBird = FloatArray(5)
-    private var lastExtra = FloatArray(5)
+    private var lastExtra = FloatArray(7)
 
     private var noise = seed * 7919 + 13
 
@@ -721,9 +721,11 @@ class SleighMotion(seed: Int = 1) {
             val was = last[f]
             var changed = false
             var rootChanged = false
+            var handChanged = false
             for (k in now.indices) if (now[k] != was[k]) {
                 changed = true
                 if (k < 5) rootChanged = true
+                if (f == 1 && (k / 5 == J.SANTA || k / 5 == J.ARM || k / 5 == J.HAND)) handChanged = true
             }
             if (changed) {
                 dirty[f] = true
@@ -732,6 +734,9 @@ class SleighMotion(seed: Int = 1) {
                     if (f > 0) dirty[f - 1] = true
                     if (f < SleighTrain.count - 1) dirty[f + 1] = true
                 }
+                // The reins go from Santa's hand on into the first reindeer's tab: both halves
+                // are drawn together, or they do not meet at the side of the tab.
+                if (handChanged) dirty[2] = true
                 now.copyInto(was)
             }
         }
@@ -743,9 +748,9 @@ class SleighMotion(seed: Int = 1) {
             lastBird = b
             birdJoints.copyInto(last[TrainPose.BIRD])
         }
-        val e = floatArrayOf(p.reinSlack, p.reinFlick, p.noseGlow, p.speed, p.colour)
+        val e = floatArrayOf(p.reinSlack, p.reinFlick, p.noseGlow, p.speed, p.colour, p.reinsLaid, p.reinPhase)
         if (!e.contentEquals(lastExtra)) {
-            if (e[0] != lastExtra[0] || e[1] != lastExtra[1]) { dirty[1] = true; dirty[2] = true }
+            if (e[0] != lastExtra[0] || e[1] != lastExtra[1] || e[5] != lastExtra[5] || (e[1] != 0f && e[6] != lastExtra[6])) { dirty[1] = true; dirty[2] = true }
             if (e[2] != lastExtra[2]) dirty[3] = true
             if (e[4] != lastExtra[4]) dirty.fill(true)
             lastExtra = e

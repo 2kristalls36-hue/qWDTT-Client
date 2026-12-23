@@ -48,7 +48,7 @@ import kotlin.math.floor
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
     fun title(badge: Whitelists.Badge) = when (badge) {
-        Whitelists.Badge.Detected -> "Обнаружены белые списки в мобильной сети"
+        Whitelists.Badge.Detected -> "Обнаружены белые списки"
         Whitelists.Badge.Clear -> "Белые списки не обнаружены"
         Whitelists.Badge.Unavailable, Whitelists.Badge.Unknown -> "Проверка белых списков недоступна"
     }

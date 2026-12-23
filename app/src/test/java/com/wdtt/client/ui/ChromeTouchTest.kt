@@ -340,7 +340,7 @@ class WhitelistNoticeTest {
         val sheet = androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED_OVER_WIFI)
         compose.onNode(sheet).assertExists()
         listOf(
-            "Обнаружены белые списки в мобильной сети",
+            "Обнаружены белые списки",
             com.wdtt.client.ui.home.WhitelistsText.NETWORK_MOBILE,
             "Уровень сигнала за 5 минут",
             "5 минут назад",

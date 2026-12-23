@@ -132,7 +132,7 @@ internal fun GlassSlider(
             val right = size.width - pad
             val x = left + (right - left) * p
             val r = CornerRadius(trackH / 2f)
-            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean, Boolean) -> Unit = track@{ withStops, forLens ->
+            val drawTrack: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean) -> Unit = track@{ withStops ->
                 if (right - left <= trackH) return@track
                 val top = cy - trackH / 2f
                 val outline = androidx.compose.ui.graphics.Path().apply {
@@ -184,16 +184,10 @@ internal fun GlassSlider(
                 if (withStops) for (i in 0..2) {
                     val sx = left + (right - left) * i / 2f
                     val passed = i / 2f <= p + 0.01f
-                    // On screen the mark under the lens is covered by the glass. The picture the lens
-                    // bends draws it bolder and fully opaque, so the lens shows it magnified.
-                    val visibility = if (forLens) 1f else ((abs(sx - x) - pad) / trackH).coerceIn(0f, 1f)
+                    // The mark under the lens is covered by the glass and drawn over it (lensMarks).
+                    val visibility = ((abs(sx - x) - pad) / trackH).coerceIn(0f, 1f)
                     if (visibility == 0f) continue
-                    val width = (if (forLens) 2.25 else 1.5).dp.toPx()
-                    val alpha = if (forLens) (if (passed) 0.95f else 0.75f) else if (passed) 0.65f else 0.4f
-                    drawLine(
-                        edge, Offset(sx, cy + trackH), Offset(sx, cy + trackH + 5.dp.toPx()),
-                        width, alpha = visibility * alpha,
-                    )
+                    levelMark(sx, cy + trackH, 1.5.dp.toPx(), 5.dp.toPx(), edge, visibility * if (passed) 0.5f else 0.3f)
                 }
             }
             // While held with glass on, the track is also recorded for the lens to refract.
@@ -205,10 +199,10 @@ internal fun GlassSlider(
                 val cardBehind = lerp(surface, panel, k)
                 trackLayer.record(recDensity, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
                     drawRect(cardBehind)
-                    drawTrack(neon.isNotEmpty(), true)
+                    drawTrack(false)
                 }
             }
-            drawTrack(neon.isNotEmpty(), false)
+            drawTrack(neon.isNotEmpty())
             if (k > 0f) {
                 val reach = 48.dp.toPx() * halo()
                 drawCircle(
@@ -234,19 +228,50 @@ internal fun GlassSlider(
             val growth = if (growOnPress) lift else 0f
             val h = (45f + 3f * growth).dp * 1.1f
             val w = h * (1.4f + 0.12f * growth)
+            val track = constraints.maxWidth - 2 * pad
             SliderLens(
                 trackGlass, h, lift, lens,
                 remember(surface, panel, fraction) { { lerp(surface, panel, ((fraction() - 0.5f) * 2f).coerceIn(0f, 1f)) } },
                 Modifier
                     .offset {
-                        val track = constraints.maxWidth - 2 * pad
                         val cx = pad + track * fraction()
                         IntOffset((cx - w.toPx() / 2f).roundToInt(), ((constraints.maxHeight - h.toPx()) / 2f).roundToInt())
                     }
                     .size(w, h),
                 growOnPress = growOnPress,
-            )
+            ) {
+                if (neon.isNotEmpty()) Canvas(Modifier.matchParentSize()) {
+                    val p = fraction()
+                    val level = lerp(lerp(stable, balanced, (p * 2f).coerceIn(0f, 1f)), neon[0], ((p - 0.5f) * 2f).coerceIn(0f, 1f))
+                    lensMarks(p, track, lift, level)
+                }
+            }
         }
+    }
+}
+
+/** A level mark under the track: a small capsule. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.levelMark(
+    x: Float, cy: Float, width: Float, length: Float, color: Color, alpha: Float,
+) = drawRoundRect(color, Offset(x - width / 2f, cy), Size(width, length), CornerRadius(width / 2f), alpha = alpha)
+
+/**
+ * The level mark under the lens, in the level [color]: magnified, as through the glass, but
+ * drawn over it. In the picture the lens bends, the rim showed it a second time as a dash on
+ * the bottom edge and smeared it into a hook on the way. Fades out before it reaches the rim.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.lensMarks(p: Float, track: Float, lift: Float, color: Color) {
+    val zoom = 1f + 0.08f * lift
+    val top = center.y + 10.dp.toPx() * zoom
+    val length = 7.dp.toPx() * zoom
+    // Half the width of the capsule at the mark's lower end, less the bright rim.
+    val r = size.height / 2f
+    val down = (top + length - center.y).coerceAtMost(r)
+    val reach = size.width / 2f - r + kotlin.math.sqrt(r * r - down * down) - 3.dp.toPx()
+    for (i in 0..2) {
+        val dx = track * (i / 2f - p) * zoom
+        val visibility = ((reach - abs(dx)) / 8.dp.toPx()).coerceIn(0f, 1f)
+        if (visibility > 0f) levelMark(center.x + dx, top, 2.dp.toPx() * zoom, length, color, visibility)
     }
 }
 
@@ -264,6 +289,8 @@ internal fun SliderLens(
     corner: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Infinity,
     /** Share of the rim bend at the left and right ends, see [com.wdtt.client.ui.components.surface.LiquidGlassPanel]. */
     sideBend: Float = 1f,
+    /** Drawn over the glass, not bent by it. */
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
 ) {
     val dark = com.wdtt.client.ui.theme.isDarkSurface()
     val radius = minOf(h / 2, corner)
@@ -290,6 +317,7 @@ internal fun SliderLens(
             blur = 0.dp,
             underlay = surface,
             modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = lens.coerceIn(0f, 1f) },
-        ) {}
+            content = content,
+        )
     }
 }

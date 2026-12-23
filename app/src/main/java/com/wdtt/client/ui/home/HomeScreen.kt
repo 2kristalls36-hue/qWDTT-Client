@@ -89,6 +89,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text as semanticText
@@ -456,11 +457,7 @@ internal fun ProfileChip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val motion = rememberMotionScale()
-    val press by animateFloatAsState(
-        if (pressed) 1f else 0f, spring(dampingRatio = 1f), label = "chipPress",
-    )
+    val press = rememberPress(interactions)
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
         SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
@@ -476,17 +473,15 @@ internal fun ProfileChip(
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
             .clickable(
-                interactionSource = interactions, indication = ProfileChipPress.indication,
+                interactionSource = interactions, indication = PressMotion.indication,
                 role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick,
             )
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .wrapContentHeight()
-            .graphicsLayer {
-                scaleX = ProfileChipPress.scale(press, motion)
-                scaleY = scaleX
-            }
+            .shrinkWhilePressed(press)
             .clip(RoundedCornerShape(50))
-            .background(lerp(bg, scheme.onSurface, 0.08f * press))
+            .background(bg)
+            .tintWhilePressed(press)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -504,9 +499,36 @@ internal fun ProfileChip(
     }
 }
 
-internal object ProfileChipPress {
+/**
+ * How the profile chip and the time, traffic and ping tiles answer a finger: a little smaller
+ * and a shade towards the text colour, back without a bounce. The place to tap stays as it was.
+ */
+internal object PressMotion {
     val indication: Indication? = null
-    fun scale(progress: Float, motion: Float) = if (motion > 0f) 1f - 0.04f * progress else 1f
+    fun scale(progress: Float, still: Boolean) = if (still) 1f else 1f - 0.04f * progress
+    fun tint(progress: Float) = 0.08f * progress.coerceIn(0f, 1f)
+}
+
+/** 0 at rest, 1 under a finger. Read while drawing: a press does not compose anything again. */
+@Composable
+private fun rememberPress(interactions: MutableInteractionSource): androidx.compose.runtime.State<Float> {
+    val pressed by interactions.collectIsPressedAsState()
+    return animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 1f), label = "press")
+}
+
+@Composable
+private fun Modifier.shrinkWhilePressed(press: androidx.compose.runtime.State<Float>): Modifier {
+    val still = reducedMotion()
+    return graphicsLayer {
+        scaleX = PressMotion.scale(press.value, still)
+        scaleY = scaleX
+    }
+}
+
+@Composable
+private fun Modifier.tintWhilePressed(press: androidx.compose.runtime.State<Float>): Modifier {
+    val color = MaterialTheme.colorScheme.onSurface
+    return drawBehind { if (press.value > 0f) drawRect(color, alpha = PressMotion.tint(press.value)) }
 }
 
 /** Tags for [HomeColumn] children that are not always there. */
@@ -665,12 +687,7 @@ internal fun StatsRow(
     modifier: Modifier = Modifier,
     onOpen: (StatKind) -> Unit,
 ) {
-    @Composable fun Modifier.tile(kind: StatKind): Modifier = heightIn(min = 48.dp).then(
-        if (visible) Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            role = Role.Button, onClickLabel = "Подробнее",
-        ) { onOpen(kind) } else Modifier
-    )
+    fun open(kind: StatKind): (() -> Unit)? = if (visible) ({ onOpen(kind) }) else null
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(homeTimeMillis()) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -694,9 +711,9 @@ internal fun StatsRow(
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val scale = tileScale(maxWidth, uptime, total, pingText)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
-                StatTile("Время", uptime, null, scale, Modifier.weight(1f).tile(StatKind.Time))
-                TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f).tile(StatKind.Traffic))
-                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f).tile(StatKind.Ping))
+                StatTile("Время", uptime, null, scale, Modifier.weight(1f), open(StatKind.Time))
+                TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f), open(StatKind.Traffic))
+                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f), open(StatKind.Ping))
             }
         }
     }
@@ -855,22 +872,11 @@ internal fun formatMb(mb: Double): String = com.wdtt.client.NotificationFaces.fo
  * draws itself again and again; idle, it fades back to a whole grey arrow.
  */
 @Composable
-private fun TrafficTile(traffic: Traffic, total: String, accent: Color, scale: Float, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier
-            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
-            .padding(vertical = 7.dp, horizontal = TilePadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-    ) {
-        TileLabel("Трафик")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ArrowGap)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(-ArrowOverlap)) {
-                FlowArrow(down = true, active = traffic.downActive, accent = accent)
-                FlowArrow(down = false, active = traffic.upActive, accent = accent)
-            }
-            TileValue(total, scheme.onSurface, scale)
+private fun TrafficTile(traffic: Traffic, total: String, accent: Color, scale: Float, modifier: Modifier, onOpen: (() -> Unit)?) {
+    Tile("Трафик", total, ArrowGap, scale, modifier, onOpen) {
+        Row(horizontalArrangement = Arrangement.spacedBy(-ArrowOverlap)) {
+            FlowArrow(down = true, active = traffic.downActive, accent = accent)
+            FlowArrow(down = false, active = traffic.upActive, accent = accent)
         }
     }
 }
@@ -898,18 +904,39 @@ private fun FlowArrow(down: Boolean, active: Boolean, accent: Color) {
 internal const val DRAWN_ARROW_WHOLE = 0.67f
 
 @Composable
-private fun StatTile(label: String, value: String, dot: Color?, scale: Float, modifier: Modifier) {
+private fun StatTile(label: String, value: String, dot: Color?, scale: Float, modifier: Modifier, onOpen: (() -> Unit)?) =
+    Tile(label, value, DotGap, scale, modifier, onOpen) {
+        if (dot != null) Box(Modifier.size(DotSize).background(dot, CircleShape))
+    }
+
+/** A tile under the button: its name, [mark] and value. Without [onOpen] it is not a button. */
+@Composable
+private fun Tile(
+    label: String, value: String, gap: androidx.compose.ui.unit.Dp, scale: Float, modifier: Modifier,
+    onOpen: (() -> Unit)?, mark: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val press = rememberPress(interactions)
     Column(
         modifier
+            .heightIn(min = 48.dp)
+            .then(
+                if (onOpen != null) Modifier.clickable(
+                    interactionSource = interactions, indication = PressMotion.indication,
+                    role = Role.Button, onClickLabel = "Подробнее", onClick = onOpen,
+                ) else Modifier
+            )
+            .shrinkWhilePressed(press)
             .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
+            .tintWhilePressed(press)
             .padding(vertical = 7.dp, horizontal = TilePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         TileLabel(label)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DotGap)) {
-            if (dot != null) Box(Modifier.size(DotSize).background(dot, CircleShape))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            mark()
             TileValue(value, scheme.onSurface, scale)
         }
     }

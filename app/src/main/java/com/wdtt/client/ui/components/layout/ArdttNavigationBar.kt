@@ -876,6 +876,68 @@ private fun Modifier.haloOutsideDroplet(
     }
 }
 
+/**
+ * A tab of Santa's train: its figure drawn by [draw] (from where to where along x it is under
+ * the droplet, and how far past the sides of the tab to draw), with the legibility border
+ * outside the droplet.
+ *
+ * The ropes go on from tab to tab. The border is made of the figure drawn a little past the
+ * sides of the tab and then cut at them: made of the tab's own part alone it went round the
+ * cut end of the rope and over the last of the rope in the tab before, and every rope had a
+ * gap there (not under the droplet, where there is no border).
+ */
+@Composable
+private fun Modifier.trainFigure(
+    halo: androidx.compose.ui.graphics.RenderEffect?,
+    index: Int,
+    count: Int,
+    droplet: () -> DropletSpan,
+    draw: androidx.compose.ui.graphics.drawscope.DrawScope.(from: Float, to: Float, bleed: Float) -> Unit,
+): Modifier {
+    val plain = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val bordered = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // A layer of its own, so a figure that moves does not have the others drawn again.
+    return this.graphicsLayer { }.drawBehind {
+        val w = size.width
+        val tall = size.height
+        val (l, r) = dropletRangeInTab(droplet(), index, count, w, NavBarDefaults.TrackPadding.toPx())
+        val more = TrainBleed.roundToPx()
+        val room = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt() + 2 * more, kotlin.math.ceil(tall).toInt() + 2 * more)
+        val tab = size
+        val own = androidx.compose.ui.unit.Density(density, fontScale)
+        // The details cut out of the silhouette are cut out of this layer only.
+        plain.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        plain.record(size = room) {
+            translate(more.toFloat(), more.toFloat()) {
+                drawContext.size = tab
+                // While a layer is recorded from here its density asks itself for its own value.
+                drawContext.density = own
+                draw(l, r, more.toFloat())
+            }
+        }
+        if (halo != null) {
+            bordered.renderEffect = halo
+            bordered.record(size = room) { drawLayer(plain) }
+        }
+        fun figure(layer: androidx.compose.ui.graphics.layer.GraphicsLayer) =
+            translate(-more.toFloat(), -more.toFloat()) { drawLayer(layer) }
+        clipRect(left = 0f, top = -tall, right = w, bottom = tall * 2f) {
+            when {
+                halo == null -> figure(plain)
+                r <= 0f || l >= w -> figure(bordered)
+                else -> {
+                    val clip = dropletClip(droplet(), index, count, w, NavBarDefaults.TrackPadding.toPx(), Offset.Zero, tab)
+                    clipPath(clip, androidx.compose.ui.graphics.ClipOp.Difference) { figure(bordered) }
+                    clipPath(clip) { figure(plain) }
+                }
+            }
+        }
+    }
+}
+
+/** How far past the sides of its tab a part of the train is drawn: more than its border reaches. */
+private val TrainBleed = 6.dp
+
 @Composable
 private fun Modifier.navTint(
     index: Int,
@@ -884,8 +946,6 @@ private fun Modifier.navTint(
     color: Color,
     accent: NavAccent,
     clock: () -> Float,
-    /** False where the tab draws its own colours under the droplet (the New Year train). */
-    recolour: Boolean = true,
 ): Modifier {
     val period = with(androidx.compose.ui.platform.LocalDensity.current) { 220.dp.toPx() }
     val trackPad = with(androidx.compose.ui.platform.LocalDensity.current) { NavBarDefaults.TrackPadding.toPx() }
@@ -893,7 +953,6 @@ private fun Modifier.navTint(
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            if (!recolour) return@drawWithContent
             val w = size.width
             // The droplet in this tab's coordinates, kept inside the bar as the droplet is.
             val (l, r) = dropletRangeInTab(droplet(), index, count, w, trackPad)
@@ -1199,8 +1258,18 @@ private fun NavBarTab(
                 } else Modifier,
             )
             .onPlaced { tabAt[0] = it }
-            .haloOutsideDroplet(halo, index, count, droplet)
-            .navTint(index, count, droplet, selectedColor, accent, clock = accentClock, recolour = !train)
+            .then(
+                if (sleigh != null) Modifier.trainFigure(halo, index, count, droplet) { l, r, bleed ->
+                    // Drawn again whenever this figure moves.
+                    sleigh.frames[index].intValue
+                    drawSleighTab(
+                        index, size.width, size.height, SleighTrain.height.toPx(), paint.color, l, r, sleigh.pose,
+                        com.wdtt.client.ui.festive.SleighLayers.FIGURE, night = isDarkNow, bleed = bleed,
+                    )
+                } else Modifier
+                    .haloOutsideDroplet(halo, index, count, droplet)
+                    .navTint(index, count, droplet, selectedColor, accent, clock = accentClock),
+            )
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
@@ -1214,18 +1283,7 @@ private fun NavBarTab(
                     onSelect()
                 },
             )
-            .semantics { this.selected = selected }
-            .drawBehind {
-                if (sleigh != null) {
-                    // Drawn again whenever this figure moves.
-                    sleigh.frames[index].intValue
-                    val (l, r) = dropletRangeInTab(droplet(), index, count, size.width, NavBarDefaults.TrackPadding.toPx())
-                    drawSleighTab(
-                        index, size.width, size.height, SleighTrain.height.toPx(), paint.color, l, r, sleigh.pose,
-                        com.wdtt.client.ui.festive.SleighLayers.FIGURE, night = isDarkNow,
-                    )
-                }
-            },
+            .semantics { this.selected = selected },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

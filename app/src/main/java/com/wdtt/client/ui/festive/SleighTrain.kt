@@ -2529,6 +2529,12 @@ fun DrawScope.drawSleighTab(
      * red nose glowing, an owl instead of the bullfinch.
      */
     night: Boolean = false,
+    /**
+     * How far past the sides of the tab it is drawn (pixels). A tab shows its own part of the
+     * train, cut at its sides; what goes over the figures as a whole (the legibility border)
+     * is made with the ropes going on past the sides, so it has no end of a rope there.
+     */
+    bleed: Float = 0f,
 ) {
     nightNow = night
     val count = SleighTrain.count
@@ -2922,7 +2928,7 @@ fun DrawScope.drawSleighTab(
     }
 
     fun pass(coloured: Boolean) {
-        clipRect(left = 0f, top = -height, right = width, bottom = height * 2f) {
+        clipRect(left = -bleed, top = -height, right = width + bleed, bottom = height * 2f) {
             if (layers and SleighLayers.BACKDROP != 0) {
                 scenery(coloured)
                 snowGoingBy()

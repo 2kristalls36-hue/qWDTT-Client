@@ -1,0 +1,29 @@
+name: Key backup
+
+# One-off, on its own branch only. Deleted together with the branch once the owner has the copy.
+on:
+  push:
+    branches: [key-backup]
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Archiver
+        run: command -v 7z || (sudo apt-get update -q && sudo apt-get install -y -q p7zip-full)
+      - name: Pack the key, encrypted
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_BACKUP_PASSWORD: ${{ secrets.KEY_BACKUP_PASSWORD }}
+        run: bash .github/key-backup/backup.sh .github/key-backup/outer.pem 13377983e01ba7805e122bac0dafeead3cd28b832fa335fce38f2efb931add87

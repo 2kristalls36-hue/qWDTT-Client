@@ -38,8 +38,9 @@ import kotlin.math.sin
  * When the connection starts the train sets off a second later: Santa gives the word with
  * a flick of the reins, the bullfinch flies off, the reindeer pick up speed into a gallop,
  * snow flying where their hooves strike and from under the runners, trees and the wind going
- * by; as it picks up speed every figure takes on its colours. When it stops they slow down
- * and stand, the colours fade back, and the bullfinch comes back to its place.
+ * by; as it picks up speed every figure takes on its colours. On the way Santa works the
+ * reins: gives them slack and draws them in, shakes them, moves his hands. When it stops
+ * they slow down and stand, the colours fade back, and the bullfinch comes back to its place.
  */
 class SleighMotion(seed: Int = 1) {
     val pose = TrainPose()
@@ -62,7 +63,7 @@ class SleighMotion(seed: Int = 1) {
     private var commanded = -1f
     /** The gallop's phase, in strides: the train's, and each reindeer's own (out of step). */
     private var stride = 0f
-    private val strides = floatArrayOf(0f, 0f, 0f, -0.13f)
+    private val strides = floatArrayOf(0f, 0f, 0f, -0.31f)
     /** How much quicker or slower than the train's stride each reindeer's is just now. */
     private val pace = floatArrayOf(1f, 1f, 1f, 1f)
     private var distance = 0f
@@ -72,6 +73,22 @@ class SleighMotion(seed: Int = 1) {
     private var bird = PERCHED
     private var birdT = 0f
     private var birdFacing = 1f
+
+    // What of each reindeer comes after the rest of it, with a weight of its own.
+    private val followHead = Array(TrainPose.FIGURES) { Follower(2.3f, 0.42f) }
+    private val followEar = Array(TrainPose.FIGURES) { Follower(3.4f, 0.24f) }
+    private val followTail = Array(TrainPose.FIGURES) { Follower(2.7f, 0.2f) }
+    private val followNeck = Array(TrainPose.FIGURES) { Follower(4.2f, 0.75f) }
+    /** The step the pose is being worked out for, seconds. */
+    private var stepNow = 0f
+
+    // Santa's hands on the way: what they do with the reins, since when, when the next is due.
+    private var work = NO_WORK
+    private var workAt = 0f
+    private var workNext = 0f
+    private var workSize = 1f
+    private val reins = Reins()
+    private val places = JointPlaces()
 
     // The idle stirs, one slot per actor: the bird, Santa, the reindeer, the lead reindeer
     // (each on the tab of the same number).
@@ -94,7 +111,8 @@ class SleighMotion(seed: Int = 1) {
 
     private val last = Array(TrainPose.FIGURES) { FloatArray(J.COUNT * 5) }
     private var lastBird = FloatArray(5)
-    private var lastExtra = FloatArray(7)
+    private var lastExtra = FloatArray(5)
+    private val lastRein = FloatArray(TrainPose.REIN_NODES)
 
     private var noise = seed * 7919 + 13
 
@@ -131,7 +149,7 @@ class SleighMotion(seed: Int = 1) {
     /** Something is moving now: frames are needed. */
     val busy: Boolean
         get() = travelling || drive > 0f || commanded >= 0f || bird == LEAVING || bird == RETURNING ||
-            kind.any { it >= 0 } || (0 until ACTORS).any { time - blinkFrom[it] < BLINK } ||
+            kind.any { it >= 0 } || reins.swinging || (0 until ACTORS).any { time - blinkFrom[it] < BLINK } ||
             pose.dustFigure.any { it >= 0 }
 
     /** When not [busy]: seconds until something is due to start (a stir, a blink, the bird). */
@@ -207,19 +225,46 @@ class SleighMotion(seed: Int = 1) {
         if (sp > 0f) {
             // Each reindeer at its own pace, wandering a little: now in step, now not.
             val base = paceOf(sp) * step
-            pace[2] = 1f + 0.035f * sin(time * 0.71f)
-            pace[3] = 1.045f + 0.035f * sin(time * 0.53f + 2f)
+            pace[2] = 1f + 0.03f * sin(time * 0.71f) + 0.025f * sin(time * 1.93f + 1f)
+            pace[3] = 1.06f + 0.035f * sin(time * 0.53f + 2f) + 0.02f * sin(time * 2.27f)
             stride += base
             for (f in 2..3) strides[f] += base * pace[f]
         }
+        workReins(sp)
         if (stride > 1000f) stride -= 1000f
         for (f in 2..3) if (strides[f] > 1000f) strides[f] -= 1000f
         distance += sp * CRUISE * step
         moveBird(step)
         stir()
+        stepNow = step
         compose()
         dust(step)
         return mark()
+    }
+
+    // ------------------------------------------------------------------ Santa's hands on the way
+
+    private fun workReins(sp: Float) {
+        if (sp < 0.75f || !travelling || commanded >= 0f) {
+            // Whatever they are at is finished; nothing new is begun.
+            if (work != NO_WORK && time - workAt >= WORK_LENGTHS[work]) work = NO_WORK
+            workNext = max(workNext, time + 0.9f)
+            return
+        }
+        if (work != NO_WORK) {
+            if (time - workAt < WORK_LENGTHS[work]) return
+            work = NO_WORK
+            workNext = time + 0.8f + 2.4f * rnd()
+        }
+        if (time < workNext) return
+        val r = rnd()
+        work = when {
+            r < 0.5f -> EASE
+            r < 0.75f -> SHAKE
+            else -> GUIDE
+        }
+        workAt = time
+        workSize = 0.8f + 0.35f * rnd()
     }
 
     // ------------------------------------------------------------------ the bullfinch
@@ -313,8 +358,10 @@ class SleighMotion(seed: Int = 1) {
         p.colour = ease(min(1f, drive * 1.3f))
         p.distance = distance
         p.time = time
-        p.reinSlack = 1f - 0.9f * a
-        p.reinFlick = 0f
+        p.tuck.fill(0f)
+        p.scarfWave = 0f
+        // Going, the reins give and take a little with every stride.
+        var slack = 1f - 0.86f * a + 0.09f * a * sin(2f * PI.toFloat() * (strides[2] + 0.1f))
         p.noseGlow = 0f
         p.clock = 0f
         p.reinsLaid = 0f
@@ -324,11 +371,15 @@ class SleighMotion(seed: Int = 1) {
         if (a > 0f) {
             // Each in its own stride.
             for (f in 2..3) gallop(f, strides[f])
-            p.set(3, J.SCARF, turn = -12f * a + 7f * a * sin(t * 15f), sx = 1f + 0.2f * a)
+            // The scarf streams behind it, a wave running along it, lifted and dropped by the strides.
+            p.set(3, J.SCARF, turn = -9f * a + a * (3f * sin(t * 7.3f) + 2f * sin(t * 11.9f + 1f)) - 6f * a * (p.joints[3][J.ROOT * 5 + 2]), sx = 1f + 0.22f * a)
+            p.scarfWave = 0.42f * a
+            p.scarfPhase = t * 15f + 1.2f * sin(t * 2.1f)
             p.set(1, J.ROOT, dy = 0.14f * a * sin(stride * 4f * PI.toFloat() + 1f))
-            p.set(1, J.SANTA, turn = 3f * a)
+            p.set(1, J.SANTA, turn = 3f * a + 0.7f * a * sin(2f * PI.toFloat() * stride + 0.6f))
             p.set(1, J.HAT_TIP, turn = -14f * a + 5f * a * sin(t * 13f))
-            p.set(1, J.ARM, turn = -6f * a)
+            // His hands go with the mouths of the reindeer.
+            p.set(1, J.ARM, turn = -5f * a + 1.8f * a * sin(2f * PI.toFloat() * (strides[2] + 0.1f)))
             p.set(0, J.ROOT, dy = 0.14f * a * sin(stride * 4f * PI.toFloat() + 2.4f))
             p.set(0, J.LANTERN, turn = 16f * a + 4f * a * sin(t * 6.3f))
         }
@@ -344,8 +395,6 @@ class SleighMotion(seed: Int = 1) {
             p.add(1, J.ARM, turn = arm)
             p.add(1, J.SANTA, turn = 4f * sin(PI.toFloat() * c))
             p.add(1, J.HEAD, turn = 3f * sin(PI.toFloat() * c))
-            p.reinFlick = 0.9f * sin(PI.toFloat() * c) * min(1f, c / 0.3f)
-            p.reinPhase = commanded * 22f
             for (f in 2..3) {
                 p.add(f, J.NECK, turn = -7f * sin(PI.toFloat() * c))
                 p.add(f, J.DEER_HEAD, turn = -4f * sin(PI.toFloat() * c))
@@ -358,6 +407,45 @@ class SleighMotion(seed: Int = 1) {
             val pull = sin(PI.toFloat() * (1f - drive))
             p.add(1, J.SANTA, turn = -4f * pull)
             p.add(1, J.ARM, turn = -14f * pull)
+            slack = slack * (1f - 0.85f * pull)
+        }
+
+        // On the way his hands work the reins.
+        if (work != NO_WORK) {
+            val q = ((t - workAt) / WORK_LENGTHS[work]).coerceIn(0f, 1f)
+            when (work) {
+                EASE -> {
+                    // The hands go forward and down, the reins fall slack; then he gathers
+                    // them, drawing back and up, and leans back to it; the first reindeer
+                    // feels it and lifts its head.
+                    val give = ease(q / 0.3f) * (1f - ease((q - 0.52f) / 0.13f))
+                    val take = ease((q - 0.52f) / 0.16f) * (1f - ease((q - 0.76f) / 0.24f))
+                    hands(turn = (13f * give - 17f * take) * workSize, reach = 1f + 0.16f * give - 0.1f * take)
+                    p.add(1, J.SANTA, turn = 2.5f * give - 5f * take)
+                    p.add(1, J.HEAD, turn = 1.5f * take)
+                    slack = slack * (1f - give) * (1f - take) + 0.95f * workSize * give
+                    val felt = ease((q - 0.58f) / 0.12f) * (1f - ease((q - 0.72f) / 0.28f))
+                    p.add(2, J.NECK, turn = -4f * felt)
+                    p.add(2, J.DEER_HEAD, turn = 3f * felt)
+                    p.add(2, J.EAR, turn = -9f * felt)
+                }
+                SHAKE -> {
+                    // A light shake: up and down again, twice, the second less.
+                    val up = bump(q, 0f, 0.42f) + 0.6f * bump(q, 0.42f, 0.8f)
+                    hands(turn = -21f * up * workSize, reach = 1f + 0.05f * up)
+                    p.add(1, J.SANTA, turn = 1.2f * up)
+                    slack += 0.35f * hold(q, 0.15f, 0.3f)
+                }
+                GUIDE -> {
+                    // The hands to one side and the other, unhurried.
+                    val on = hold(q, 0.2f, 0.25f)
+                    val way = sin(2f * PI.toFloat() * q * 1.5f)
+                    hands(turn = 8.5f * way * on * workSize, reach = 1f + 0.08f * cos(2f * PI.toFloat() * q * 1.5f) * on)
+                    p.add(1, J.SANTA, turn = 1.6f * way * on)
+                    p.add(1, J.HEAD, turn = 2f * way * on)
+                    slack += 0.22f * (1f - way) * on
+                }
+            }
         }
 
         // The idle stirs.
@@ -508,6 +596,34 @@ class SleighMotion(seed: Int = 1) {
                 p.birdFacing = 1f
             }
         }
+
+        // The reins, last: they hang from Santa's hand as it is now to the reindeer's back.
+        p.reinSlack = slack.coerceIn(0f, 1f)
+        places.place(SleighTrain.figures[1], p.joints[1])
+        val laid = p.reinsLaid
+        val mitten = places.y(J.HAND, SleighTrain.MITTEN.x, SleighTrain.MITTEN.y)
+        val post = places.y(J.ROOT, SleighTrain.REINS_LAID.x, SleighTrain.REINS_LAID.y)
+        val hand = mitten + (post - mitten) * laid
+        places.place(SleighTrain.figures[2], p.joints[2])
+        reins.advance(stepNow, hand, places.y(J.ROOT, SleighTrain.TERRET.x, SleighTrain.TERRET.y), slack, p.rein)
+        stepNow = 0f
+    }
+
+    /** Santa's hand turned by [turn] more, the sleeve reaching [reach] of its length (the mitten keeps its size). */
+    private fun hands(turn: Float, reach: Float) {
+        pose.add(1, J.ARM, turn = turn)
+        pose.joints[1][J.ARM * 5 + 3] = reach
+        pose.set(1, J.HAND, sx = 1f / reach)
+    }
+
+    /** How large reindeer [f]'s stride is at [u0]: no two are the same. */
+    private fun size(f: Int, u0: Float): Float {
+        val n = floor(u0)
+        fun of(k: Float): Float {
+            val v = sin(k * 12.9898f + f * 78.233f) * 43758.547f
+            return 0.84f + 0.32f * (v - floor(v))
+        }
+        return of(n) + (of(n + 1f) - of(n)) * ease(u0 - n)
     }
 
     /**
@@ -521,8 +637,12 @@ class SleighMotion(seed: Int = 1) {
      * trails on a little, is folded up and carried forward, reaches out and is already going
      * back as it lands, so nothing in the leg stops dead. The legs bend to reach where their
      * fetlocks are (two-bone reach), the shoulder and the haunch sliding along with them. The
-     * body rocks fore and aft, sinking onto the legs, rising in the flight, stretching as the
-     * hind legs push and gathering in the air; the neck swings against it, the head steadier.
+     * body rocks fore and aft, sinking onto the legs, rising in the flight; the back is not a
+     * board: the loin rounds and draws the rump under it as the hind legs come forward in the
+     * air, and stretches as they push (see [Bend]). It surges with the push and drifts a
+     * little forward and back in the harness. The neck swings against the body, the head
+     * keeps level a moment behind it, ears and tail come after with a swing of their own. No
+     * stride is quite like the last, and the two reindeer lead with different legs.
      */
     private fun gallop(f: Int, u0: Float) {
         val p = pose
@@ -537,35 +657,59 @@ class SleighMotion(seed: Int = 1) {
         val amp = ease(min(1f, sp * 3.5f))
         val w = min(1f, reach / 3f)
         val beat = 4f * PI.toFloat()
-        val dy = g * key(BODY_DY, u) + t0 * amp * (0.32f + 0.34f * cos(beat * (u - down / 2f)))
-        val pitch = g * key(BODY_TURN, u) + t0 * amp * 0.6f * sin(beat * u)
-        val stretch = 0.03f * g * key(BODY_STRETCH, u)
+        val turn = 2f * PI.toFloat()
+        val big = size(f, u0)
+        val lift = g * big
+        val dy = lift * key(BODY_DY, u) + t0 * amp * (0.32f + 0.4f * cos(beat * (u - down / 2f)))
+        val pitch = lift * key(BODY_TURN, u) + t0 * amp * 0.7f * sin(beat * u)
+        val tuck = lift * key(TUCK, u) + t0 * amp * 0.08f * sin(turn * u)
+        val stretch = 0.018f * g * key(BODY_STRETCH, u)
         val sx = 1f + stretch
         val sy = 1f - 0.8f * stretch
+        // Within the harness: with each push, and slowly forward and back.
+        val drift = sp * (0.55f * sin(time * 0.83f + 2.1f * f) + 0.3f * sin(time * 1.57f + 0.7f * f))
+        val surge = drift + lift * 0.38f * sin(turn * (u - 0.3f))
         val nod = t0 * amp * sin(beat * (u - 0.1f))
-        p.set(f, J.ROOT, turn = pitch, dy = dy, sx = sx, sy = sy)
-        p.set(f, J.NECK, turn = g * key(NECK, u) + 1.6f * nod)
-        p.set(f, J.DEER_HEAD, turn = g * key(HEAD, u) - 1.2f * nod)
-        p.set(f, J.EAR, turn = amp * (-16f + 9f * sin(2f * PI.toFloat() * (u + 0.18f))))
-        p.set(f, J.TAIL, turn = amp * (g * key(TAIL, u) + t0 * (-14f + 5f * sin(beat * u))))
+        p.set(f, J.ROOT, turn = pitch, dx = surge, dy = dy, sx = sx, sy = sy)
+        p.tuck[f] = tuck
+        val h = stepNow
         val px = fig.pivotX[J.ROOT]
         val py = fig.pivotY[J.ROOT]
         val co = cos(pitch * DEG)
         val si = sin(pitch * DEG)
+        // The neck, by a strong muscle; how far up or down the withers and the rump are.
+        val neck = followNeck[f].to(lift * 1.2f * key(NECK, u) + 1.8f * nod, h) + CARRIAGE[f] * g
+        val withers = dy + si * (fig.pivotX[J.NECK] - px)
+        val rump = dy + si * (fig.pivotX[J.TAIL] - px) + Bend.spineY(fig.pivotX[J.TAIL], tuck)
+        // The head: level, whatever the neck and the body do, a moment late.
+        val level = followHead[f].to(-(pitch + neck) * 0.62f, h)
+        val earLag = followEar[f].lag(withers + 0.09f * neck, h)
+        val tailLag = followTail[f].lag(rump, h)
+        p.set(f, J.NECK, turn = neck)
+        p.set(f, J.DEER_HEAD, turn = level - 0.8f * nod + 1.5f * g * sin(time * 1.31f + f))
+        p.set(f, J.EAR, turn = amp * (-13f - 15f * earLag).coerceIn(-42f, 22f))
+        val tx = fig.pivotX[J.TAIL]
+        p.set(
+            f, J.TAIL, turn = amp * (-22f * g - 12f * t0 - 14.5f * tailLag).coerceIn(-64f, 16f) + Bend.spineTurn(tx, tuck),
+            dx = Bend.spineX(tx, tuck), dy = Bend.spineY(tx, tuck),
+        )
         for (leg in LEGS) {
-            val hx = fig.pivotX[leg.hip]
-            val hy = fig.pivotY[leg.hip]
-            val kx = fig.pivotX[leg.knee]
-            val ky = fig.pivotY[leg.knee]
-            val fx = fig.pivotX[leg.fetlock]
-            val fy = fig.pivotY[leg.fetlock]
+            // The hip goes with the back as it bends.
+            val sway = Bend.spineX(fig.pivotX[leg.hip], tuck)
+            val sink = Bend.spineY(fig.pivotX[leg.hip], tuck)
+            val hx = fig.pivotX[leg.hip] + sway
+            val hy = fig.pivotY[leg.hip] + sink
+            val kx = fig.pivotX[leg.knee] + sway
+            val ky = fig.pivotY[leg.knee] + sink
+            val fx = fig.pivotX[leg.fetlock] + sway
+            val fy = fig.pivotY[leg.fetlock] + sink
             val rest = SleighTrain.hoofRest(leg.fore, leg.far)
             // From the fetlock to the bottom of the hoof, standing.
-            val ox = rest.x - fx
-            val oy = rest.y - fy
+            val ox = rest.x - fig.pivotX[leg.fetlock]
+            val oy = rest.y - fig.pivotY[leg.fetlock]
             val tips = if (leg.fore) FORE_TIP else HIND_TIP
             // Where the fetlock is to be on the screen, and how the hoof is tipped (heel up is more).
-            val ph = frac(u - leg.strike(g))
+            val ph = frac(u - leg.strike(g, f))
             val tip: Float
             val wx: Float
             val wy: Float
@@ -596,15 +740,15 @@ class SleighMotion(seed: Int = 1) {
                 wx = (2f * t3 - 3f * t2 + 1f) * x0 + (t3 - 2f * t2 + t) * m0 + (3f * t2 - 2f * t3) * x1 + (t3 - t2) * m1
                 // Folded up quickly, let down slowly.
                 val q = t.pow(if (leg.fore) 0.72f else 0.8f)
-                wy = y0 + (y1 - y0) * ease(t) - (if (leg.fore) FORE_LIFT else HIND_LIFT) * (0.7f + 0.3f * g) * w * sin(PI.toFloat() * q).coerceAtLeast(0f).pow(1.25f)
+                wy = y0 + (y1 - y0) * ease(t) - (if (leg.fore) FORE_LIFT else HIND_LIFT) * (0.7f + 0.3f * g) * w * (1f + (big - 1f) * g) * sin(PI.toFloat() * q).coerceAtLeast(0f).pow(1.25f)
             }
             // The same place in the body's own frame (it rises, sinks, tips and stretches).
-            val qx = wx - px
+            val qx = wx + drift - px - surge
             val qy = wy - py - dy
             val tx = px + (qx * co + qy * si) / sx
             val ty = py + (-qx * si + qy * co) / sy
             // The shoulder blade and the haunch slide along with the leg.
-            val slide = (if (leg.fore) FORE_SLIDE else HIND_SLIDE) * ((wx - fx) / 4.2f).coerceIn(-1.15f, 1.15f)
+            val slide = (if (leg.fore) FORE_SLIDE else HIND_SLIDE) * ((wx - fig.pivotX[leg.fetlock]) / 4.2f).coerceIn(-1.15f, 1.15f)
             // Two-bone reach from the hip to the fetlock; the knee forward, the hock back.
             val a = hypot(kx - hx, ky - hy)
             val b = hypot(fx - kx, fy - ky)
@@ -617,7 +761,7 @@ class SleighMotion(seed: Int = 1) {
             val lower = atan2(d * sin(base) - a * sin(upper), d * cos(base) - a * cos(upper))
             val hipTurn = wrap(upper - atan2(ky - hy, kx - hx)) / DEG
             val lowerTurn = wrap(lower - atan2(fy - ky, fx - kx)) / DEG
-            p.set(f, leg.hip, turn = hipTurn, dx = slide)
+            p.set(f, leg.hip, turn = hipTurn, dx = slide + sway, dy = sink)
             p.set(f, leg.knee, turn = lowerTurn - hipTurn)
             p.set(f, leg.fetlock, turn = tip - pitch - lowerTurn)
         }
@@ -670,7 +814,7 @@ class SleighMotion(seed: Int = 1) {
         val down = duty(a)
         for (f in 2..3) {
             for (leg in LEGS) {
-                val u = frac(strides[f] - leg.strike(g))
+                val u = frac(strides[f] - leg.strike(g, f))
                 val was = lastU[k]
                 lastU[k] = u
                 k++
@@ -748,12 +892,18 @@ class SleighMotion(seed: Int = 1) {
             lastBird = b
             birdJoints.copyInto(last[TrainPose.BIRD])
         }
-        val e = floatArrayOf(p.reinSlack, p.reinFlick, p.noseGlow, p.speed, p.colour, p.reinsLaid, p.reinPhase)
+        val e = floatArrayOf(p.reinSlack, p.reinsLaid, p.noseGlow, p.speed, p.colour)
         if (!e.contentEquals(lastExtra)) {
-            if (e[0] != lastExtra[0] || e[1] != lastExtra[1] || e[5] != lastExtra[5] || (e[1] != 0f && e[6] != lastExtra[6])) { dirty[1] = true; dirty[2] = true }
+            if (e[0] != lastExtra[0] || e[1] != lastExtra[1]) { dirty[1] = true; dirty[2] = true }
             if (e[2] != lastExtra[2]) dirty[3] = true
             if (e[4] != lastExtra[4]) dirty.fill(true)
             lastExtra = e
+        }
+        if (!p.rein.contentEquals(lastRein)) {
+            // One cord across two tabs: both are drawn with it as it is now.
+            dirty[1] = true
+            dirty[2] = true
+            p.rein.copyInto(lastRein)
         }
         if (p.speed > 0f || p.dustFigure.any { it >= 0 }) dirty.fill(true)
         var any = false
@@ -787,34 +937,44 @@ class SleighMotion(seed: Int = 1) {
         const val BIRD_BACK = 1.4f
         const val BLINK = 0.16f
 
+        /** What Santa's hands do on the way: give slack and gather, shake the reins, guide; and how long each takes. */
+        const val NO_WORK = -1
+        const val EASE = 0
+        const val SHAKE = 1
+        const val GUIDE = 2
+        val WORK_LENGTHS = floatArrayOf(2.7f, 0.95f, 2.6f)
+
         /**
          * The gait: when in a stride each hoof strikes the snow, in the trot (the legs in
          * diagonal pairs) and in the gallop (four beats: a hind, the other hind, a fore, the
          * leading fore).
          */
-        private class Leg(val hip: Int, val knee: Int, val fetlock: Int, val fore: Boolean, val far: Boolean, val trot: Float, val gallop: Float) {
-            /** When it strikes, [g] of the way from the trot to the gallop. */
-            fun strike(g: Float) = trot + (gallop - trot) * g
+        private class Leg(val hip: Int, val knee: Int, val fetlock: Int, val fore: Boolean, val far: Boolean, val trot: Float, val gallop: Float, val other: Float) {
+            /** When it strikes, [g] of the way from the trot to the gallop, of reindeer [f]: the lead one leads with the other foreleg. */
+            fun strike(g: Float, f: Int): Float {
+                val at = if (f == 3) other else gallop
+                return trot + (at - trot) * g
+            }
         }
         private val LEGS = listOf(
-            Leg(J.HIND_NEAR, J.HOCK_NEAR, J.FETLOCK_HIND_NEAR, fore = false, far = false, trot = 0f, gallop = 0f),
-            Leg(J.HIND_FAR, J.HOCK_FAR, J.FETLOCK_HIND_FAR, fore = false, far = true, trot = 0.5f, gallop = 0.11f),
-            Leg(J.FORE_NEAR, J.KNEE_NEAR, J.FETLOCK_FORE_NEAR, fore = true, far = false, trot = 0.5f, gallop = 0.33f),
-            Leg(J.FORE_FAR, J.KNEE_FAR, J.FETLOCK_FORE_FAR, fore = true, far = true, trot = 0f, gallop = 0.46f),
+            Leg(J.HIND_NEAR, J.HOCK_NEAR, J.FETLOCK_HIND_NEAR, fore = false, far = false, trot = 0f, gallop = 0f, other = 0.1f),
+            Leg(J.HIND_FAR, J.HOCK_FAR, J.FETLOCK_HIND_FAR, fore = false, far = true, trot = 0.5f, gallop = 0.11f, other = 0f),
+            Leg(J.FORE_NEAR, J.KNEE_NEAR, J.FETLOCK_FORE_NEAR, fore = true, far = false, trot = 0.5f, gallop = 0.33f, other = 0.47f),
+            Leg(J.FORE_FAR, J.KNEE_FAR, J.FETLOCK_FORE_FAR, fore = true, far = true, trot = 0f, gallop = 0.46f, other = 0.34f),
         )
 
         /** Strides a second at speed [sp]. */
-        fun paceOf(sp: Float) = 1.25f + 1.05f * sp
+        fun paceOf(sp: Float) = 1.3f + 0.62f * sp
         /** What share of a stride a hoof is down at speed [sp]: the faster, the less. */
-        fun duty(sp: Float) = 0.25f + 0.37f * exp(-3.2f * sp)
+        fun duty(sp: Float) = 0.2f + 0.42f * exp(-3.2f * sp)
         /** 0 trotting, 1 galloping. */
         fun gait(sp: Float) = ease((sp - 0.2f) / 0.45f)
 
         /** The snow going by at full speed, grid units a second (a tab is about 42 of them). */
         const val GROUND_SPEED = CRUISE * 42f
         /** How high the fetlock is lifted, how far the shoulder and the haunch slide (grid units). */
-        const val FORE_LIFT = 3.9f
-        const val HIND_LIFT = 3f
+        const val FORE_LIFT = 4.4f
+        const val HIND_LIFT = 3.5f
         const val FORE_SLIDE = 1.25f
         const val HIND_SLIDE = 0.9f
         /** How much of the snow's speed a hoof keeps as it leaves it and has as it lands. */
@@ -827,14 +987,15 @@ class SleighMotion(seed: Int = 1) {
          * The body over a stride of the gallop, keyed at its eighths from the first hind
          * strike: its sinking (down is more: it sinks as the legs take it and rises in the
          * flight), its tip (nose down is more: up over the hind legs, down over the forelegs),
-         * its stretch, the neck swinging against it, the head steadier, the tail.
+         * its stretch, the back's bend (rounded is more), the neck swinging against it.
          */
-        val BODY_DY = floatArrayOf(0f, 0.5f, 0.75f, 0.6f, 0.35f, 0.2f, -0.45f, -0.8f)
-        val BODY_TURN = floatArrayOf(-4.2f, -4.6f, -2.4f, 1.2f, 3.6f, 3.8f, 1.6f, -1.8f)
+        val BODY_DY = floatArrayOf(0.05f, 0.7f, 1f, 0.8f, 0.5f, 0.1f, -0.85f, -1.15f)
+        val BODY_TURN = floatArrayOf(-4.8f, -5.4f, -2.8f, 1.6f, 4.6f, 4.8f, 1.8f, -2.4f)
         val BODY_STRETCH = floatArrayOf(-0.2f, 0.6f, 1f, 0.8f, 0.3f, -0.4f, -1f, -0.9f)
+        val TUCK = floatArrayOf(0.62f, 0.3f, -0.25f, -0.55f, -0.5f, -0.1f, 0.42f, 0.74f)
         val NECK = floatArrayOf(-1f, -4.5f, -5f, -1f, 4.5f, 7f, 5f, 2f)
-        val HEAD = floatArrayOf(2.5f, 5f, 4f, 0f, -4f, -6f, -4f, 0f)
-        val TAIL = floatArrayOf(-26f, -18f, -14f, -20f, -30f, -38f, -40f, -34f)
+        /** How each reindeer carries its neck, degrees: the first lower, the lead one high. */
+        val CARRIAGE = floatArrayOf(0f, 0f, 3f, -2f)
         const val DEG = (PI / 180.0).toFloat()
 
         fun wrap(r: Float): Float {
@@ -933,6 +1094,30 @@ class SleighMotion(seed: Int = 1) {
         /** A bell from [a] to [b], 0 elsewhere. */
         fun bump(q: Float, a: Float, b: Float): Float = if (q <= a || q >= b) 0f else bell((q - a) / (b - a))
     }
+}
+
+/** Something that comes after what it hangs on: a weight on a spring, [beats] swings a second, dying down by [damping] (1: no swing). */
+private class Follower(beats: Float, private val damping: Float) {
+    private val w = 2f * PI.toFloat() * beats
+    private var at = Float.NaN
+    private var v = 0f
+
+    /** Where it is, [h] seconds on, what it hangs on being at [target] now. */
+    fun to(target: Float, h: Float): Float {
+        if (at.isNaN()) at = target
+        if (h > 0f) {
+            val n = 3
+            val dt = h / n
+            repeat(n) {
+                v += (w * w * (target - at) - 2f * damping * w * v) * dt
+                at += v * dt
+            }
+        }
+        return at
+    }
+
+    /** How far behind (or ahead) it is. */
+    fun lag(target: Float, h: Float): Float = to(target, h) - target
 }
 
 /**

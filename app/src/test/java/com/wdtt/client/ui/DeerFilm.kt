@@ -41,8 +41,8 @@ class DeerFilm {
         val tallest = 46f * density.density
         val motion = SleighMotion(seed = 11)
         var frame = 0
-        for (s in 0 until 60 * 12) {
-            motion.advance(1f / 60f, s < 60 * 8, 3f)
+        for (s in 0 until 60 * 17) {
+            motion.advance(1f / 60f, s < 60 * 14, 3f)
             if (s < 60) continue
             val image = ImageBitmap(w, h)
             val canvas = Canvas(image)

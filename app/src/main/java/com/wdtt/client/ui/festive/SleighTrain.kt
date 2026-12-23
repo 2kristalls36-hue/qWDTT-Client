@@ -83,6 +83,11 @@ object SleighTrain {
             p.nightLit
             p.nightShaded
         }
+        // What of the reindeer bends, cut into lines.
+        for (figure in figures.drop(2)) for (p in figure.parts) {
+            if ((p.joint != J.ROOT && p.joint != J.NECK && p.joint != J.SCARF) || p.stiff) continue
+            for (shape in listOf(p.lineShape ?: p.path, p.ringShape, p.dayLit, p.dayShaded, p.nightLit, p.nightShaded)) shape?.let { p.soft(it) }
+        }
         FirShape
         BushShape
         BareShape
@@ -193,11 +198,22 @@ class TrainPose {
     var distance = 0f
     /** Seconds, for the snow thrown up behind and the wind. */
     var time = 0f
-    /** How the reins hang: 1 slack, 0 taut. */
+    /** How Santa holds the reins: 1 slack, 0 taut. */
     var reinSlack = 1f
-    /** A flick running along the reins (Santa's command), its height in grid units. */
-    var reinFlick = 0f
-    var reinPhase = 0f
+    /**
+     * The reins from Santa's mitten to the ring on the first reindeer's pad: how far each of
+     * [REIN_NODES] points spread along them is below the straight line between the two, grid
+     * units (see [Reins]).
+     */
+    val rein = FloatArray(REIN_NODES)
+    /**
+     * How a reindeer's back is bent: more than 0, the loin rounded and the rump drawn under
+     * it (gathered in the air); less, stretched out behind (pushing off). By figure.
+     */
+    val tuck = FloatArray(FIGURES)
+    /** The wave running along the ends of the lead reindeer's scarf: how high (grid units), and where it is. */
+    var scarfWave = 0f
+    var scarfPhase = 0f
     /** How brightly the lead reindeer's nose glows, 0..1 more than usual. */
     var noseGlow = 0f
     /** How much the figures are in their colours outside the droplet (all of them, going). */
@@ -234,7 +250,9 @@ class TrainPose {
         }
         speed = 0f
         reinSlack = 1f
-        reinFlick = 0f
+        Reins.hang(1f, rein)
+        tuck.fill(0f)
+        scarfWave = 0f
         noseGlow = 0f
         colour = 0f
         clock = 0f
@@ -269,6 +287,7 @@ class TrainPose {
         const val BIRD = 4
         internal const val FIGURES = 5
         internal const val MAX_DUST = 96
+        const val REIN_NODES = 15
         /** At rest, for the still pictures. */
         val Rest = TrainPose()
     }
@@ -343,6 +362,16 @@ internal class Part(
     val nightLit: Path? by lazy { edge(-LIGHT_X, LIGHT_Y) }
     val nightShaded: Path? by lazy { edge(SHADE_X, -SHADE_Y) }
 
+    /** Its shapes as they are bent: worked out once as lines (see [Soft]). */
+    private val softs = java.util.concurrent.ConcurrentHashMap<Path, Soft>()
+    fun soft(shape: Path): Soft = softs.getOrPut(shape) { Soft(shape) }
+
+    /** On the trunk, but in front of where it bends (the collar, the bells): it stays as it is. */
+    val stiff: Boolean by lazy { joint == J.ROOT && path.getBounds().left - stroke - gap >= Bend.LOIN }
+
+    /** [shape] (one of its own) as [bend] has it now. */
+    fun bent(shape: Path, bend: Bend?): Path = if (bend == null || !bend.bends(joint) || stiff) shape else soft(shape).at(bend, joint)
+
     private fun edge(dx: Float, dy: Float): Path? {
         if (flat || stroke > 0f || color == null || mono == Mono.Cut || lit || (group >= 0 && !edges)) return null
         val b = path.getBounds()
@@ -359,6 +388,179 @@ private const val LIGHT_X = 0.32f
 private const val LIGHT_Y = 0.28f
 private const val SHADE_X = 0.42f
 private const val SHADE_Y = 0.36f
+
+/**
+ * How a reindeer's body, neck and scarf are bent just now. A trunk in one piece on a pin and
+ * a neck on another look like a puppet's: so their shapes themselves are bent, the loin as
+ * the legs gather and push, the neck along its length, the scarf in a wave.
+ */
+internal class Bend {
+    private var tuck = 0f
+    private var neck = 0f
+    private var wave = 0f
+    private var phase = 0f
+    /** Bumped when the bend changes. */
+    var version = 0
+        private set
+
+    /** From [pose], of figure [f]. */
+    fun take(pose: TrainPose, f: Int) {
+        val t = pose.tuck[f]
+        val n = pose.joints[f][J.NECK * 5] * (PI / 180.0).toFloat()
+        val w = pose.scarfWave
+        if (t == tuck && n == neck && w == wave && (w == 0f || pose.scarfPhase == phase)) return
+        tuck = t
+        neck = n
+        wave = w
+        phase = pose.scarfPhase
+        version++
+    }
+
+    /** Whether what hangs on [joint] is bent now. */
+    fun bends(joint: Int) = when (joint) {
+        J.ROOT -> tuck != 0f
+        J.NECK -> neck != 0f
+        J.SCARF -> wave != 0f
+        else -> false
+    }
+
+    /** Where the point [p] ([at], [at]+1) of what hangs on [joint] goes, into [out]. */
+    fun apply(joint: Int, p: FloatArray, at: Int, out: FloatArray) {
+        val x = p[at]
+        val y = p[at + 1]
+        out[0] = x
+        out[1] = y
+        when (joint) {
+            J.ROOT -> {
+                out[0] = x + spineX(x, tuck)
+                out[1] = y + spineY(x, tuck)
+            }
+            J.NECK -> {
+                // The joint turns all of it by the whole angle: at its foot it stays with the
+                // body, further up it comes to the whole of the turn.
+                val w = ((NECK_FOOT - y) / (NECK_FOOT - NECK_TOP)).coerceIn(0f, 1f)
+                val a = -neck * (1f - w * w * (3f - 2f * w))
+                val c = cos(a)
+                val s = sin(a)
+                val dx = x - NECK_X
+                val dy = y - NECK_Y
+                out[0] = NECK_X + c * dx - s * dy
+                out[1] = NECK_Y + s * dx + c * dy
+            }
+            J.SCARF -> {
+                val d = (SCARF_X - x).coerceAtLeast(0f)
+                out[1] = y + wave * min(1f, d / 3f) * sin(d * 1.55f - phase)
+            }
+        }
+    }
+
+    companion object {
+        /** The back bends behind here; the chest does not. */
+        const val LOIN = 18.5f
+        private const val NECK_X = 23f
+        private const val NECK_Y = 10f
+        private const val NECK_FOOT = 12.6f
+        private const val NECK_TOP = 6.4f
+        private const val SCARF_X = 23.7f
+
+        /** How far a point of the trunk at [x] is moved by a [tuck]: down (up) and forward (back), the more the further behind. */
+        fun spineY(x: Float, tuck: Float): Float {
+            val q = ((LOIN - x) / 8f).coerceAtLeast(0f)
+            return tuck * q * q
+        }
+        fun spineX(x: Float, tuck: Float): Float {
+            val q = ((LOIN - x) / 8f).coerceAtLeast(0f)
+            return 0.45f * tuck * q * q
+        }
+        /** How the back is turned there, degrees. */
+        fun spineTurn(x: Float, tuck: Float): Float =
+            kotlin.math.atan(-tuck * (LOIN - x).coerceAtLeast(0f) / 32f) * (180.0 / PI).toFloat()
+    }
+}
+
+/** A shape cut into short lines, to be bent (see [Bend]). */
+internal class Soft(private val source: Path) {
+    /** The points of each line round it (x, y, …), and whether it is closed. */
+    private val lines = ArrayList<FloatArray>()
+    private val closed = ArrayList<Boolean>()
+    private val bent = Path()
+    private var version = -1
+    private val spot = FloatArray(2)
+
+    init {
+        // In a large scale: a path is measured to a fraction of its own unit.
+        val big = 64f
+        val large = android.graphics.Path(source.asAndroidPath()).apply {
+            transform(android.graphics.Matrix().apply { setScale(big, big) })
+        }
+        val measure = android.graphics.PathMeasure(large, false)
+        do {
+            val length = measure.length
+            if (length <= 0f) continue
+            val n = kotlin.math.ceil(length / (STEP * big)).toInt().coerceAtLeast(2)
+            val p = FloatArray((n + 1) * 2)
+            for (k in 0..n) {
+                measure.getPosTan(length * k / n, spot, null)
+                p[k * 2] = spot[0] / big
+                p[k * 2 + 1] = spot[1] / big
+            }
+            lines += thinned(p)
+            closed += measure.isClosed
+        } while (measure.nextContour())
+    }
+
+    /** The shape bent as [bend] is now, as what hangs on [joint]. */
+    fun at(bend: Bend, joint: Int): Path {
+        if (version == bend.version) return bent
+        version = bend.version
+        bent.reset()
+        bent.fillType = source.fillType
+        for ((i, p) in lines.withIndex()) {
+            for (k in p.indices step 2) {
+                bend.apply(joint, p, k, spot)
+                if (k == 0) bent.moveTo(spot[0], spot[1]) else bent.lineTo(spot[0], spot[1])
+            }
+            if (closed[i]) bent.close()
+        }
+        return bent
+    }
+
+    private companion object {
+        /** How long the lines are, grid units, and how far off the curve they may be. */
+        const val STEP = 0.1f
+        const val OFF = 0.02f
+
+        /** [p] without the points that lie on a straight line between others (none longer than about a unit, so it can bend). */
+        fun thinned(p: FloatArray): FloatArray {
+            val n = p.size / 2
+            val out = ArrayList<Float>()
+            var from = 0
+            out += p[0]
+            out += p[1]
+            while (from < n - 1) {
+                var to = from + 1
+                while (to + 1 < n && to + 1 - from <= 12 && straight(p, from, to + 1)) to++
+                out += p[to * 2]
+                out += p[to * 2 + 1]
+                from = to
+            }
+            return out.toFloatArray()
+        }
+
+        fun straight(p: FloatArray, a: Int, b: Int): Boolean {
+            val x0 = p[a * 2]
+            val y0 = p[a * 2 + 1]
+            val dx = p[b * 2] - x0
+            val dy = p[b * 2 + 1] - y0
+            val l = kotlin.math.hypot(dx, dy)
+            if (l < 1e-5f) return false
+            for (k in a + 1 until b) {
+                if (kotlin.math.abs((p[k * 2] - x0) * dy - (p[k * 2 + 1] - y0) * dx) / l > OFF) return false
+            }
+            return true
+        }
+    }
+}
 
 /** What a part's colour gives: the ring round it, its dark edge, the side away from the light. */
 internal class Shades(c: Color) {
@@ -2432,6 +2634,15 @@ internal class JointPlaces {
 private val placed = JointPlaces()
 private val neighbour = JointPlaces()
 
+/** How the figures are bent, and the bend of the one being drawn (null: it does not bend). */
+private val bends = Array(TrainPose.FIGURES) { Bend() }
+private var bendNow: Bend? = null
+
+/** What figure [f] is drawn with from here on. */
+private fun bendOf(f: Int, pose: TrainPose) {
+    bendNow = if (f == 2 || f == 3) bends[f].also { it.take(pose, f) } else null
+}
+
 /** Draw a part whole, only its outline ring, or only its body (for limbs, see [Part.group]). */
 private const val WHOLE = 0
 private const val RING = 1
@@ -2442,7 +2653,8 @@ private fun DrawScope.part(p: Part, coloured: Boolean, plain: Color, alpha: Floa
     if (!own && p.mono == Mono.Skip) return
     val color = (if (own) (if (nightNow) p.nightColor else p.color) ?: return else plain)
         .let { if (alpha < 1f) it.copy(alpha = it.alpha * alpha) else it }
-    val shape = p.lineShape ?: p.path
+    val bend = bendNow
+    val shape = p.bent(p.lineShape ?: p.path, bend)
     val style = if (p.dash > 0f) dashed(p) else Fill
     if (!own && p.mono == Mono.Cut) {
         if (mode != RING) drawPath(shape, Color.Black, style = style, blendMode = BlendMode.Clear)
@@ -2451,7 +2663,8 @@ private fun DrawScope.part(p: Part, coloured: Boolean, plain: Color, alpha: Floa
     val shades = if (nightNow) p.nightShades else p.dayShades
     if (mode != BODY) {
         p.ringShape?.let {
-            if (own) drawPath(it, shades.ring.copy(alpha = color.alpha)) else drawPath(it, Color.Black, blendMode = BlendMode.Clear)
+            val ring = p.bent(it, bend)
+            if (own) drawPath(ring, shades.ring.copy(alpha = color.alpha)) else drawPath(ring, Color.Black, blendMode = BlendMode.Clear)
         }
         p.edgeShapeRound?.let { drawPath(it, (if (own) shades.edge else plain.shade(0.7f)).copy(alpha = color.alpha)) }
     }
@@ -2462,10 +2675,10 @@ private fun DrawScope.part(p: Part, coloured: Boolean, plain: Color, alpha: Floa
     // warm light by day.
     if (coloured) {
         (if (nightNow) p.nightShaded else p.dayShaded)?.let {
-            drawPath(it, shades.dark.copy(alpha = (if (nightNow) 0.5f else 0.42f) * alpha))
+            drawPath(p.bent(it, bend), shades.dark.copy(alpha = (if (nightNow) 0.5f else 0.42f) * alpha))
         }
         (if (nightNow) p.nightLit else p.dayLit)?.let {
-            drawPath(it, (if (nightNow) MoonRim.copy(alpha = 0.42f * alpha) else SunRim.copy(alpha = 0.38f * alpha)))
+            drawPath(p.bent(it, bend), (if (nightNow) MoonRim.copy(alpha = 0.42f * alpha) else SunRim.copy(alpha = 0.38f * alpha)))
         }
     }
 }
@@ -2476,7 +2689,7 @@ private fun dashed(p: Part) =
 /** The silhouette of a part, for its shadow (cut details and colour-only ones left out). */
 private fun DrawScope.shade(p: Part) {
     if (p.color == null || p.mono == Mono.Cut || p.mono == Mono.Skip) return
-    drawPath(p.lineShape ?: p.path, if (nightNow) MoonShadow else SunShadow, style = if (p.dash > 0f) dashed(p) else Fill)
+    drawPath(p.bent(p.lineShape ?: p.path, bendNow), if (nightNow) MoonShadow else SunShadow, style = if (p.dash > 0f) dashed(p) else Fill)
 }
 
 private fun DrawScope.parts(fig: FigureData, at: JointPlaces, coloured: Boolean, plain: Color, alpha: Float = 1f, hide: Int = -1, over: Boolean = false) {
@@ -2581,20 +2794,19 @@ fun DrawScope.drawSleighTab(
     }
 
     val spot = FloatArray(2)
-    /** Where a strap hung from [from] to [to] is at [t] of its way (into [spot]): down in the middle by [sag] of its length; [flick] a wave running along it. */
-    fun hung(t: Float, sag: Float, flick: Float = 0f) {
+    /** Where a strap hung from [from] to [to] is at [t] of its way (into [spot]): down in the middle by [sag] of its length; or, when [sag] is not given, as the reins hang just now. */
+    fun hung(t: Float, sag: Float) {
         val dx = to[0] - from[0]
         spot[0] = from[0] + dx * t
-        spot[1] = from[1] + (to[1] - from[1]) * t + 4f * dx * sag * t * (1f - t)
-        if (flick != 0f) spot[1] += flick * unit * sin(t * 9f - pose.reinPhase) * (1f - t) * min(1f, t * 8f)
+        spot[1] = from[1] + (to[1] - from[1]) * t + (if (sag.isNaN()) unit * Reins.at(pose.rein, t) else 4f * dx * sag * t * (1f - t))
     }
     /** What share of the way from [from] to [to] is [d] grid units. */
     fun share(d: Float): Float = d * unit / kotlin.math.hypot(to[0] - from[0], to[1] - from[1]).coerceAtLeast(1f)
     /** That strap from [t0] to [t1] of its way, added to [path] ([begin]: a new line). */
-    fun trail(path: Path, sag: Float, flick: Float, t0: Float, t1: Float, begin: Boolean) {
+    fun trail(path: Path, sag: Float, t0: Float, t1: Float, begin: Boolean) {
         val steps = 28
         for (k in 0..steps) {
-            hung(t0 + (t1 - t0) * k / steps, sag, flick)
+            hung(t0 + (t1 - t0) * k / steps, sag)
             if (k == 0 && begin) path.moveTo(spot[0], spot[1]) else path.lineTo(spot[0], spot[1])
         }
     }
@@ -2623,7 +2835,7 @@ fun DrawScope.drawSleighTab(
     fun trace(sag: Float, coloured: Boolean) {
         val end = share(SleighTrain.RING)
         val path = Path()
-        trail(path, sag, 0f, end, 1f - end, begin = true)
+        trail(path, sag, end, 1f - end, begin = true)
         strap(path, SleighTrain.TRACE_WIDE, coloured)
         fold(end, 1f, sag, SleighTrain.TRACE_WIDE, coloured)
         fold(1f - end, -1f, sag, SleighTrain.TRACE_WIDE, coloured)
@@ -2641,23 +2853,25 @@ fun DrawScope.drawSleighTab(
      */
     fun ropes(coloured: Boolean) {
         val slack = pose.reinSlack
+        // The traces pull the sleigh: taut as long as it goes, whatever Santa does with the reins.
+        val loose = 1f - 0.9f * pose.speed
         val alongNeck = 0.05f + 0.03f * slack
         if (index in 1..2) {
             point(1, J.ROOT, SleighTrain.HITCH.x, SleighTrain.HITCH.y, from)
             point(2, J.ROOT, SleighTrain.TUG.x, SleighTrain.TUG.y, to)
-            trace(0.004f + 0.03f * slack, coloured)
+            trace(0.004f + 0.03f * loose, coloured)
         }
         if (index in 2..3) {
             point(2, J.ROOT, SleighTrain.COLLAR.x, SleighTrain.COLLAR.y, from)
             point(3, J.ROOT, SleighTrain.TUG.x, SleighTrain.TUG.y, to)
-            trace(0.006f + 0.045f * slack, coloured)
+            trace(0.006f + 0.045f * loose, coloured)
         }
         if (index == 3) {
             point(3, J.ROOT, SleighTrain.TERRET.x, SleighTrain.TERRET.y, from)
             point(3, J.DEER_HEAD, SleighTrain.BIT.x, SleighTrain.BIT.y, to)
             val path = Path()
             val end = share(SleighTrain.SMALL_RING)
-            trail(path, alongNeck, 0f, end, 1f - end, begin = true)
+            trail(path, alongNeck, end, 1f - end, begin = true)
             strap(path, SleighTrain.REIN_WIDE, coloured)
             fold(end, 1f, alongNeck, SleighTrain.REIN_WIDE, coloured)
             fold(1f - end, -1f, alongNeck, SleighTrain.REIN_WIDE, coloured)
@@ -2677,10 +2891,9 @@ fun DrawScope.drawSleighTab(
             path.cubicTo(from[0] - 0.1f * unit, from[1] + 1.5f * unit * laid, from[0] - 0.5f * unit, from[1] + 0.05f * unit, from[0], from[1])
         }
         point(2, J.ROOT, SleighTrain.TERRET.x, SleighTrain.TERRET.y, to)
-        // Santa's flick runs along the reins.
-        val sag = 0.025f + 0.035f * slack
+        // They hang and swing as Santa's hand and the reindeer's back move their ends (see [Reins]).
         val bend = 1.8f
-        trail(path, sag, pose.reinFlick, 0f, if (index == 2) 1f - share(bend) else 1f, begin = laid <= 0f)
+        trail(path, Float.NaN, 0f, if (index == 2) 1f - share(bend) else 1f, begin = laid <= 0f)
         if (index == 2) {
             // Through the ring, turning in it, and on to the bridle.
             val rx = to[0]
@@ -2691,7 +2904,7 @@ fun DrawScope.drawSleighTab(
             hung(share(bend), alongNeck)
             path.quadraticTo(rx, ry, spot[0], spot[1])
             val end = 1f - share(SleighTrain.SMALL_RING)
-            trail(path, alongNeck, 0f, share(bend), end, begin = false)
+            trail(path, alongNeck, share(bend), end, begin = false)
             strap(path, SleighTrain.REIN_WIDE, coloured)
             fold(end, -1f, alongNeck, SleighTrain.REIN_WIDE, coloured)
         } else {
@@ -2741,6 +2954,7 @@ fun DrawScope.drawSleighTab(
         if (bx < -6f * s || bx > width + 6f * s) return
         val who = if (nightNow) SleighTrain.owl else SleighTrain.bird
         neighbour.place(who, pose.joints[TrainPose.BIRD])
+        bendNow = null
         translate(bx, by) {
             scale(s * pose.birdFacing, s, pivot = Offset.Zero) {
                 parts(who, neighbour, coloured, plain, pose.birdAlpha)
@@ -2914,6 +3128,7 @@ fun DrawScope.drawSleighTab(
             val at = if (i == index) placed else neighbour.also { it.place(figure, pose.joints[i]) }
             translate(left + (i - index) * width, top) {
                 scale(unit, unit, pivot = Offset.Zero) {
+                    bendOf(i, pose)
                     withTransform({ transform(cast) }) {
                         for (p in figure.parts) {
                             if (i == 1 && p.joint == J.CLOCK && pose.clock <= 0f) continue
@@ -2939,6 +3154,7 @@ fun DrawScope.drawSleighTab(
             val hidden = if (index == 1 && pose.clock <= 0f) J.CLOCK else -1
             translate(left, top) {
                 scale(unit, unit, pivot = Offset.Zero) {
+                    bendOf(index, pose)
                     parts(fig, placed, coloured, plain, hide = hidden)
                     if (nightNow && coloured) {
                         // By night the lights glow round them.
@@ -2968,6 +3184,7 @@ fun DrawScope.drawSleighTab(
             // What holds the ropes and the bar goes over them.
             translate(left, top) {
                 scale(unit, unit, pivot = Offset.Zero) {
+                    bendOf(index, pose)
                     parts(fig, placed, coloured, plain, hide = if (index == 1 && pose.reinsLaid > 0f) J.GRIP else -1, over = true)
                 }
             }
@@ -3001,6 +3218,105 @@ fun DrawScope.drawSleighTab(
             clipRect(left = -width, top = -reach, right = colourFrom, bottom = height + reach) { outside() }
             clipRect(left = colourTo, top = -reach, right = width * 2f, bottom = height + reach) { outside() }
             clipRect(left = colourFrom, top = -reach, right = colourTo, bottom = height + reach) { pass(coloured = true) }
+        }
+    }
+}
+
+/**
+ * The reins from Santa's mitten to the ring on the first reindeer's pad, as a real cord: it
+ * has weight and is pulled at its ends. When the hand moves, the cord follows from the hand
+ * on, a wave running along it to the reindeer and back; let slack it falls into a deeper
+ * curve, drawn in it springs up and quivers a little. In grid units and seconds.
+ */
+internal class Reins {
+    private val y = FloatArray(NODES)
+    private val v = FloatArray(NODES)
+    private var hand = Float.NaN
+    private var ring = Float.NaN
+
+    init {
+        hang(1f, y)
+    }
+
+    /** It is not at rest. */
+    var swinging = false
+        private set
+
+    /**
+     * On by [h] seconds: its ends at heights [hand] and [ring] now (down is more), [slack]
+     * (1 hanging, 0 taut). The shape goes into [out] (see [TrainPose.rein]).
+     */
+    fun advance(h: Float, hand: Float, ring: Float, slack: Float, out: FloatArray) {
+        if (this.hand.isNaN()) {
+            this.hand = hand
+            this.ring = ring
+        }
+        // Its ends have moved, the cord between them is still where it was.
+        val dHand = hand - this.hand
+        val dRing = ring - this.ring
+        this.hand = hand
+        this.ring = ring
+        if (h > 0f) {
+            val n = kotlin.math.ceil(h * 300f).toInt().coerceIn(1, 20)
+            val dt = h / n
+            // How hard it is pulled, from how deep it hangs at rest under its weight.
+            val pull = WEIGHT / (8f * depth(slack)) * (NODES - 1) * (NODES - 1)
+            for (step in 0 until n) {
+                for (k in 1 until NODES - 1) {
+                    val t = k / (NODES - 1f)
+                    y[k] -= (dHand * (1f - t) + dRing * t) / n
+                }
+                for (k in 1 until NODES - 1) {
+                    val bow = y[k - 1] - 2f * y[k] + y[k + 1]
+                    val bowV = v[k - 1] - 2f * v[k] + v[k + 1]
+                    v[k] += (pull * bow + WEIGHT - AIR * v[k] + INNER * bowV) * dt
+                }
+                for (k in 1 until NODES - 1) y[k] += v[k] * dt
+            }
+        }
+        var off = 0f
+        val deep = depth(slack)
+        for (k in 1 until NODES - 1) {
+            val t = k / (NODES - 1f)
+            off = maxOf(off, kotlin.math.abs(y[k] - 4f * deep * t * (1f - t)), kotlin.math.abs(v[k]) * 0.1f)
+        }
+        swinging = off > 0.02f
+        if (!swinging) {
+            hang(slack, y)
+            v.fill(0f)
+        }
+        y.copyInto(out)
+    }
+
+    companion object {
+        private const val NODES = TrainPose.REIN_NODES
+        /** Its weight, a little more than real: so it swings quicker than the reindeer strides, and their backs do not set it swaying. */
+        private const val WEIGHT = 160f
+        /** How soon it comes to rest: in the air, and by its own stiffness (the short waves first). */
+        private const val AIR = 6f
+        private const val INNER = 14f
+
+        /** How deep it hangs in the middle. */
+        fun depth(slack: Float) = 0.5f + 1.8f * slack.coerceIn(0f, 1.3f)
+
+        /** At rest. */
+        fun hang(slack: Float, out: FloatArray) {
+            for (k in out.indices) {
+                val t = k / (out.size - 1f)
+                out[k] = 4f * depth(slack) * t * (1f - t)
+            }
+        }
+
+        /** The shape [y] at [t] of its way, smooth between the points. */
+        fun at(y: FloatArray, t: Float): Float {
+            val x = t.coerceIn(0f, 1f) * (y.size - 1)
+            val i = x.toInt().coerceAtMost(y.size - 2)
+            val s = x - i
+            val b = y[i]
+            val c = y[i + 1]
+            val a = if (i > 0) y[i - 1] else 2f * b - c
+            val d = if (i + 2 < y.size) y[i + 2] else 2f * c - b
+            return 0.5f * (2f * b + (c - a) * s + (2f * a - 5f * b + 4f * c - d) * s * s + (3f * b - a - 3f * c + d) * s * s * s)
         }
     }
 }

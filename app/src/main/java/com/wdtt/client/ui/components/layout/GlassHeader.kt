@@ -44,6 +44,7 @@ import com.wdtt.client.ui.components.surface.glassBackdropSource
 import com.wdtt.client.ui.theme.ArdttPageTitleStyle
 import com.wdtt.client.ui.theme.ArdttWallpaperTextShadow
 import com.wdtt.client.ui.theme.backdropTitleColor
+import com.wdtt.client.ui.theme.levelHeading
 import com.wdtt.client.ui.theme.illustratedBackdropActive
 import com.wdtt.client.ui.theme.isDarkSurface
 import kotlin.math.roundToInt
@@ -115,6 +116,7 @@ fun GlassHeaderPage(
                 .heightIn(min = ArdttHeaderDefaults.TitleRowHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val look = com.wdtt.client.ui.theme.levelLook()
             // Only actions participate in hit testing. The list receives gestures over the title.
             Text(
                 title,
@@ -123,8 +125,8 @@ fun GlassHeaderPage(
                 },
                 style = ArdttPageTitleStyle.copy(
                     shadow = if (illustratedBackdropActive()) ArdttWallpaperTextShadow else null,
-                ),
-                color = backdropTitleColor(),
+                ).levelHeading(look),
+                color = if (look?.heading != null) androidx.compose.ui.graphics.Color.Unspecified else backdropTitleColor(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

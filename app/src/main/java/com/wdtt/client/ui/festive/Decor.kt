@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -235,7 +237,7 @@ fun frostAmount(level: PowerLevel): Float = when (level) {
  * power level.
  */
 @Composable
-fun Modifier.frost(seed: Int = 0, strength: Float = 1f): Modifier {
+fun Modifier.frost(seed: Int = 0, strength: Float = 1f, shape: androidx.compose.ui.graphics.Shape? = null): Modifier {
     val f = LocalFestive.current
     if (!f.active) return this
     val amount = frostAmount(f.level) * strength
@@ -245,7 +247,12 @@ fun Modifier.frost(seed: Int = 0, strength: Float = 1f): Modifier {
     return this.drawWithCache {
         val path = frostPath(size, amount, seed, density)
         val stroke = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round)
-        onDrawBehind { drawPath(path, ice, alpha = alpha, style = stroke) }
+        // A card that is not clipped itself ([shape]): the crystals stay inside it.
+        val inside = shape?.let { Path().apply { addOutline(it.createOutline(size, layoutDirection, this@drawWithCache)) } }
+        onDrawBehind {
+            if (inside == null) drawPath(path, ice, alpha = alpha, style = stroke)
+            else clipPath(inside) { drawPath(path, ice, alpha = alpha, style = stroke) }
+        }
     }
 }
 

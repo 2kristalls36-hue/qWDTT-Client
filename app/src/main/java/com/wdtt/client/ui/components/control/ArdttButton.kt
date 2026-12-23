@@ -28,10 +28,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.wdtt.client.ui.components.surface.ArdttFloatingShell
+import com.wdtt.client.ui.components.surface.lightUnder
 import com.wdtt.client.ui.theme.ArdttAlpha
 import com.wdtt.client.ui.theme.ArdttButtonLabelStyle
 import com.wdtt.client.ui.theme.ArdttElevation
@@ -86,12 +90,15 @@ fun ArdttButton(
     floating: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // The normal look: light under the main button, a soft fill of the secondary one.
+    val look = com.wdtt.client.ui.theme.levelLook()
     val minHeight = ardttButtonMinHeight(variant, size)
     val glassPrimary = floating && variant == ArdttButtonVariant.Primary
     val pair = buttonColors(
         variant = variant,
-        primary = scheme.primary,
-        onPrimary = scheme.onPrimary,
+        primary = look?.button ?: scheme.primary,
+        onPrimary = look?.onButton ?: scheme.onPrimary,
+        look = look,
         containerOverride = containerColor,
         contentOverride = contentColor,
         floating = glassPrimary,
@@ -165,6 +172,30 @@ fun ArdttButton(
                     contentPadding = ardttButtonContentPadding(variant, showsText),
                     content = content,
                 )
+            } else if (look != null) {
+                val radius = controlRadius()
+                // A button of its own colour (support, deletion) lights in that colour.
+                val tone = pair.container.takeIf { containerColor != null || variant == ArdttButtonVariant.Danger }
+                val low = if (tone == null) look.buttonLow else lerp(tone, Color.White, if (com.wdtt.client.ui.theme.isDarkSurface()) 0.12f else 0.04f)
+                Button(
+                    onClick = onClick,
+                    enabled = clickable,
+                    modifier = sized
+                        .then(if (clickable) Modifier.lightUnder(radius, look, tone) else Modifier)
+                        .background(
+                            if (clickable) Brush.verticalGradient(0.35f to pair.container, 1f to low) else SolidColor(disabledPair.container),
+                            RoundedCornerShape(radius),
+                        ),
+                    shape = RoundedCornerShape(radius),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = pair.content,
+                        disabledContainerColor = Color.Transparent,
+                        disabledContentColor = disabledPair.content,
+                    ),
+                    elevation = null,
+                    contentPadding = ardttButtonContentPadding(variant, showsText),
+                ) { content() }
             } else {
                 val castsShadow = ardttFilledButtonCastsShadow(pair.container.alpha, glassPrimary)
                 // Elevation animates after the first frame. Remounting when the
@@ -216,7 +247,19 @@ fun ArdttButton(
             ) { content() }
         }
         ArdttButtonVariant.Outlined -> {
-            OutlinedButton(
+            if (look != null) FilledTonalButton(
+                onClick = onClick,
+                enabled = clickable,
+                modifier = sized,
+                shape = if (size == ArdttButtonSize.Compact) ArdttShapes.Icon else controlShape(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = pair.container,
+                    contentColor = pair.content,
+                    disabledContainerColor = disabledPair.container,
+                    disabledContentColor = disabledPair.content,
+                ),
+                contentPadding = ardttButtonContentPadding(variant, showsText),
+            ) { content() } else OutlinedButton(
                 onClick = onClick,
                 enabled = clickable,
                 modifier = sized,
@@ -394,6 +437,7 @@ private fun buttonColors(
     variant: ArdttButtonVariant,
     primary: Color,
     onPrimary: Color,
+    look: com.wdtt.client.ui.theme.LevelLook?,
     containerOverride: Color?,
     contentOverride: Color?,
     floating: Boolean,
@@ -401,8 +445,9 @@ private fun buttonColors(
     val scheme = MaterialTheme.colorScheme
     val baseContainer = containerOverride ?: when (variant) {
         ArdttButtonVariant.Primary -> primary
-        ArdttButtonVariant.Tonal -> scheme.secondaryContainer
-        ArdttButtonVariant.Outlined, ArdttButtonVariant.Text, ArdttButtonVariant.Icon -> Color.Transparent
+        ArdttButtonVariant.Tonal -> look?.soft ?: scheme.secondaryContainer
+        ArdttButtonVariant.Outlined -> look?.soft ?: Color.Transparent
+        ArdttButtonVariant.Text, ArdttButtonVariant.Icon -> Color.Transparent
         ArdttButtonVariant.Danger -> scheme.error
     }
     if (variant == ArdttButtonVariant.Primary || variant == ArdttButtonVariant.Danger) {
@@ -412,8 +457,8 @@ private fun buttonColors(
     val container = baseContainer
     val fallbackContent = when (variant) {
         ArdttButtonVariant.Primary -> onPrimary
-        ArdttButtonVariant.Tonal -> scheme.onSecondaryContainer
-        ArdttButtonVariant.Outlined, ArdttButtonVariant.Text -> scheme.primary
+        ArdttButtonVariant.Tonal -> look?.main ?: scheme.onSecondaryContainer
+        ArdttButtonVariant.Outlined, ArdttButtonVariant.Text -> look?.main ?: scheme.primary
         // A bare glyph inherits the surrounding text color (header, card, banner);
         // `contentColor` overrides it explicitly.
         ArdttButtonVariant.Icon -> LocalContentColor.current
@@ -433,10 +478,13 @@ private fun buttonColors(
  * their corners follow the screen corners at that depth.
  */
 @Composable
-private fun controlShape(): androidx.compose.ui.graphics.Shape = com.wdtt.client.ui.components.layout.fitShape(
+private fun controlRadius(): androidx.compose.ui.unit.Dp = com.wdtt.client.ui.components.layout.fitRadius(
     com.wdtt.client.ui.theme.ArdttRadius.Control,
     inset = com.wdtt.client.ui.components.layout.ScreenFitInset * 2,
 )
+
+@Composable
+private fun controlShape(): androidx.compose.ui.graphics.Shape = RoundedCornerShape(controlRadius())
 
 /** Keep the fill alpha. White and black bound every possible backdrop. */
 internal fun filledButtonPair(fill: Color, preferred: Color): ButtonPair {

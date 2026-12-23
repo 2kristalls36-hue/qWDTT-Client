@@ -334,7 +334,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                             Text(
                                 "Изменения применяются при следующем подключении.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = com.wdtt.client.ui.theme.mainColor(),
                             )
                         }
                         siteError?.let {
@@ -382,7 +382,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         Text(
                             "Изменения применяются при следующем подключении.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = com.wdtt.client.ui.theme.mainColor(),
                         )
                     }
                     // A tinted card: the switch is a list filter and should not get lost among the rows.
@@ -392,7 +392,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         onCheckedChange = { showSystem = it },
                         modifier = Modifier
                             .clip(com.wdtt.client.ui.components.layout.fitShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
+                            .background(com.wdtt.client.ui.theme.mainColor().copy(alpha = 0.09f))
                             .padding(horizontal = 14.dp),
                     )
                 }
@@ -545,7 +545,7 @@ private fun AppRowFrame(
     highlight: (() -> Float)? = null,
 ) {
     val shape = com.wdtt.client.ui.components.layout.fitShape(16.dp)
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = com.wdtt.client.ui.theme.mainColor()
     Row(
         modifier
             .fillMaxWidth()

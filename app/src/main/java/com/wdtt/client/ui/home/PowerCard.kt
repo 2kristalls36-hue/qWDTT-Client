@@ -112,7 +112,7 @@ private const val LOCK_HINT = "Изменение режима доступно 
  * While [locked] the slider ignores input and shows why.
  */
 @Composable
-fun PowerCard(
+internal fun PowerCard(
     level: PowerLevel,
     locked: Boolean,
     onLevelChange: (PowerLevel) -> Unit,
@@ -121,6 +121,7 @@ fun PowerCard(
     // blue → green on the first half, green → neon night panel on the second.
     // Hoisted so the connect button can blend with it.
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D> = remember { Animatable(level.ordinal / 2f) },
+    room: PowerCardRoom? = null,
 ) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
@@ -144,6 +145,7 @@ fun PowerCard(
     val textFaint = ColorProducer { lerp(scheme.outline, night.faint, tk()) }
     val shape = com.wdtt.client.ui.components.layout.fitShape(24.dp)
     val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
+    val simple = com.wdtt.client.ui.LocalSimpleMode.current
     // Where the thumb is, in card coordinates: the neon light of the maximum level comes from it.
     var cardRoot by remember { mutableStateOf(Offset.Zero) }
     val puck = remember { PuckAnchor() }
@@ -153,13 +155,17 @@ fun PowerCard(
             .fillMaxWidth()
             .onGloballyPositioned { cardRoot = it.positionInRoot() }
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(24.dp), seed = 3)
-            // Frosted like the other cards; the night panel of the maximum level is solid,
-            // the light one keeps a little of the frost.
-            .liteCard(shape, fill = { lerp(plain, night.panel, k()) }, glass = { 1f - k() * (if (night.dark) 1f else 0.6f) })
+            .then(
+                // The normal look: one light card at every level, the wallpaper shows through it.
+                if (!simple) Modifier.liteCard(shape)
+                // Frosted like the other cards; the night panel of the maximum level is solid,
+                // the light one keeps a little of the frost.
+                else Modifier.liteCard(shape, fill = { lerp(plain, night.panel, k()) }, glass = { 1f - k() * (if (night.dark) 1f else 0.6f) })
+            )
             .frost(seed = 3)
             .then(
                 when {
-                    !neonOn || festive -> Modifier
+                    !neonOn || festive || !simple -> Modifier
                     night.dark -> Modifier.fadingEdge(shape, SolidColor(colors.neon[1])) { 0.45f * k() }
                     // Light: the gradient of the brand mark along the edge.
                     else -> Modifier.fadingEdge(shape, Brush.linearGradient(Neon.Brand)) { 0.55f * k() }
@@ -167,9 +173,12 @@ fun PowerCard(
             ),
     ) {
         if (neonOn && !festive && !com.wdtt.client.ui.LocalSimpleMode.current) NeonAura(colors.neon, { ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f) * (if (night.dark) 1f else 0.7f) }) { puck.center(pos.value) - cardRoot }
+        // The normal look is a little tighter: the room goes to the larger connect button.
+        val gap = if (simple) 16.dp else 12.dp
         Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            if (simple) Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp)
+            else Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             BasicText(
                 "РЕЖИМ",
@@ -194,32 +203,55 @@ fun PowerCard(
                 neon = colors.neon,
                 locked = locked,
                 trackColor = trackColor,
-                panel = night.panel,
+                panel = if (simple) night.panel else plain,
                 onLevelChange = onLevelChange,
             )
-            AnimatedVisibility(
-                visible = locked,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                Text(LOCK_HINT, style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
-            }
-            AnimatedContent(
-                targetState = level,
-                // The old description dissolves, then the new one fades in; the height eases.
-                transitionSpec = {
-                    (fadeIn(tween(420, delayMillis = 180)) togetherWith fadeOut(tween(260)))
-                        .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> tween(380) })
-                },
-                label = "desc",
-            ) { l ->
-                BasicText(
-                    l.description,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                    color = textMuted,
-                )
+            val hintStyle = MaterialTheme.typography.bodySmall
+            val textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp)
+            Column(Modifier.cardRoom(room, hintStyle, textStyle, gap)) {
+                AnimatedVisibility(
+                    visible = locked,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Text(LOCK_HINT, Modifier.padding(bottom = gap), style = hintStyle, color = scheme.onSurface)
+                }
+                AnimatedContent(
+                    targetState = level,
+                    // The old description dissolves, then the new one fades in; the height eases.
+                    transitionSpec = {
+                        (fadeIn(tween(420, delayMillis = 180)) togetherWith fadeOut(tween(260)))
+                            .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> tween(380) })
+                    },
+                    label = "desc",
+                ) { l ->
+                    BasicText(l.description, style = textStyle, color = textMuted)
+                }
             }
         }
+    }
+}
+
+/**
+ * How much higher the card may still become: with the hint of the locked slider and the longest
+ * description. Written while the card is measured, read by the layout of the main screen right
+ * after it.
+ */
+internal class PowerCardRoom { var spare = 0 }
+
+@Composable
+private fun Modifier.cardRoom(
+    room: PowerCardRoom?, hint: androidx.compose.ui.text.TextStyle, text: androidx.compose.ui.text.TextStyle, gap: androidx.compose.ui.unit.Dp,
+): Modifier {
+    if (room == null) return this
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(8)
+    return layout { measurable, constraints ->
+        val p = measurable.measure(constraints)
+        val line = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)
+        fun height(s: String, style: androidx.compose.ui.text.TextStyle) = measurer.measure(s, style, constraints = line).size.height
+        val highest = height(LOCK_HINT, hint) + gap.roundToPx() + PowerLevel.entries.maxOf { height(it.description, text) }
+        room.spare = (highest - p.height).coerceAtLeast(0)
+        layout(p.width, p.height) { p.place(0, 0) }
     }
 }
 

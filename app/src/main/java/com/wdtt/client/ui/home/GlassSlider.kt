@@ -58,11 +58,14 @@ internal fun TransparencySlider(value: Float, onValueChange: (Float) -> Unit, on
     val lastNotch = remember { androidx.compose.runtime.mutableIntStateOf(-1) }
     val colors = SliderDefaults.colors()
     val card = com.wdtt.client.ui.theme.liteCardColor()
+    val accent = if (com.wdtt.client.ui.LocalSimpleMode.current) colors.activeTrackColor
+        else com.wdtt.client.ui.components.control.LocalLevelAccent.current.takeIf { it != androidx.compose.ui.graphics.Color.Unspecified } ?: colors.activeTrackColor
     Box {
         GlassSlider(
             modifier = Modifier, fraction = { value }, held = pressed || dragged,
             trackColor = { colors.inactiveTrackColor }, surface = card, panel = card,
-            stable = colors.activeTrackColor, balanced = colors.activeTrackColor,
+            // As the switches beside it: the colour of the level.
+            stable = accent, balanced = accent,
         )
         Slider(
             value = value,

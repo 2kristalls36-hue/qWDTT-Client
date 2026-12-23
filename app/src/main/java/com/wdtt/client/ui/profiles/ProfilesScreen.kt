@@ -76,6 +76,8 @@ import com.wdtt.client.ui.components.control.ArdttTextField
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.ArdttPageHeader
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
+import com.wdtt.client.ui.components.surface.crescentLight
+import com.wdtt.client.ui.components.surface.lightCard
 import com.wdtt.client.ui.components.surface.ArdttDialog
 import com.wdtt.client.ui.components.surface.ArdttDialogAction
 import com.wdtt.client.ui.home.PingColors
@@ -328,18 +330,24 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
         else -> scheme.onSurfaceVariant
     }
     val shape = com.wdtt.client.ui.components.layout.fitShape(20.dp)
+    val simple = com.wdtt.client.ui.LocalSimpleMode.current
     Row(
         Modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = 5)
-            .liteCard(shape)
+            // The active one: a crescent of light from behind its left edge, past the card.
+            .then(
+                if (simple) Modifier.liteCard(shape) else Modifier.lightCard(shape)
+                    .then(if (active) Modifier.crescentLight(com.wdtt.client.ui.components.layout.fitRadius(20.dp)) else Modifier)
+                    .clip(shape),
+            )
             .frost(seed = 5, strength = 0.5f)
             .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
-            .padding(16.dp),
+            .padding(horizontal = if (simple) 16.dp else 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
+        if (simple) Box(
             Modifier
                 .size(12.dp)
                 .background(PingColors.of(ping) ?: if (active) scheme.primary else scheme.outline.copy(alpha = 0.3f), CircleShape),
@@ -350,14 +358,19 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                PeerAddress.host(profile.peer),
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // The answer of the server, once measured, stands by its address.
+                val quality = PingColors.of(ping)
+                if (!simple && quality != null) Box(Modifier.size(7.dp).background(quality, CircleShape))
+                Text(
+                    PeerAddress.host(profile.peer),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
-            if (active) Text("Активный", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.primary)
+            if (active) Text("Активный", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = com.wdtt.client.ui.theme.mainColor())
             if (sub != null) Text(view.short, style = MaterialTheme.typography.labelMedium, color = toneColor)
         }
     }
@@ -375,7 +388,7 @@ private fun AddOption(icon: ImageVector, text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, contentDescription = null, tint = com.wdtt.client.ui.theme.mainColor())
         Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }

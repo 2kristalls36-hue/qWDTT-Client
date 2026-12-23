@@ -71,12 +71,9 @@ internal fun levelColors(level: PowerLevel): LevelColors {
     val neon = if (festive) com.wdtt.client.ui.festive.GarlandNeon else if (dark) Neon.Dark else Neon.Light
     return when (level) {
         // Stable is the calm blue of the theme, balanced is green.
-        PowerLevel.Stable -> LevelColors(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.onPrimary,
-            MaterialTheme.colorScheme.primaryContainer,
-            neon,
-        )
+        // Not from the scheme in use: a sheet of the normal look has the chosen level's there.
+        PowerLevel.Stable -> (if (dark) com.wdtt.client.ui.theme.ArdttDarkColorScheme else com.wdtt.client.ui.theme.ArdttLightColorScheme)
+            .let { LevelColors(it.primary, it.onPrimary, it.primaryContainer, neon) }
         PowerLevel.Balanced -> if (dark) {
             LevelColors(Color(0xFF4ADE80), Color(0xFF08131F), Color(0xFF173A26), neon)
         } else {

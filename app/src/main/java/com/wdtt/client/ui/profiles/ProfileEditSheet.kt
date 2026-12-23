@@ -101,7 +101,7 @@ fun ProfileEditSheet(profile: ConnectionProfile, onDismiss: () -> Unit) {
             Text(
                 "Изменения применяются при следующем подключении.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = com.wdtt.client.ui.theme.mainColor(),
             )
         }
         if (fromSubscription) {

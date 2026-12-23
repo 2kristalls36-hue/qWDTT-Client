@@ -60,6 +60,8 @@ private fun rememberBackdropBrush(): Brush {
 internal val GLOW_STOPS = floatArrayOf(0f, 0.2f, 0.42f, 0.66f, 0.85f, 1f)
 /** Owner's decision (1.5.0): the glows at half their former strength. */
 internal const val GLOW_STRENGTH = 0.5f
+/** How much stronger they are while the tunnel works. */
+internal const val GLOW_LAMP = 0.6f
 internal val GLOW_FADE = floatArrayOf(1f, 0.82f, 0.52f, 0.22f, 0.06f, 0f)
 
 /**
@@ -107,6 +109,8 @@ fun ArdttBackdrop(
     modifier: Modifier = Modifier,
     level: PowerLevel,
     animate: Boolean = true,
+    /** The tunnel works: the glows are a little brighter (the owner's choice, 1.5.2). */
+    lit: Boolean = false,
 ) {
     val colors = glowColors(level)
     val dark = isDarkSurface()
@@ -117,6 +121,7 @@ fun ArdttBackdrop(
     val strength = animateFloatAsState(
         if (level == PowerLevel.Maximum) 1f else 0f, tween(duration), label = "wallpaper",
     )
+    val lamp = animateFloatAsState(if (lit) 1f else 0f, tween(if (animate) 1100 else 0), label = "lamp")
     val brush = rememberBackdropBrush()
     // The glows' time, moved on 20 times a second: the drift is slow, so the steps do not
     // show, and the wallpaper costs a frame only that often (none while the app is away).
@@ -143,7 +148,7 @@ fun ArdttBackdrop(
             .background(brush),
     ) {
         fun opacity(normal: Float, maximum: Float) =
-            androidx.compose.ui.util.lerp(normal, maximum, strength.value)
+            androidx.compose.ui.util.lerp(normal, maximum, strength.value) * (1f + GLOW_LAMP * lamp.value)
         val t = time.floatValue
         fun at(g: GlowDrift.Glow) = Offset(size.width * g.x, size.height * g.y)
         val v = GlowDrift.violet(t)

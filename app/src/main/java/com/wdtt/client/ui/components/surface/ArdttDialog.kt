@@ -86,7 +86,9 @@ fun ArdttDialog(
         skipPartiallyExpanded = true,
         confirmValueChange = confirmValueChange,
     )
+    val dawn = rememberDawn(sheetState)
     ModalBottomSheet(
+        modifier = dawn?.over() ?: Modifier,
         onDismissRequest = {
             if (allowsHideState.value) onDismissState.value()
         },
@@ -95,14 +97,14 @@ fun ArdttDialog(
         containerColor = dialogContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = if (allowsHide) {
-            { BottomSheetDefaults.DragHandle() }
+            { if (dawn != null) dawn.Handle { BottomSheetDefaults.DragHandle() } else BottomSheetDefaults.DragHandle() }
         } else {
             null
         },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissOnBackPress,
         ),
-    ) {
+    ) { com.wdtt.client.ui.theme.LevelTheme {
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -146,7 +148,7 @@ fun ArdttDialog(
                 confirmAction?.let { action -> DialogConfirmAction(action) }
             }
         }
-    }
+    } }
 }
 
 /**

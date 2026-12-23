@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import com.wdtt.client.ui.theme.ArdttLayout
 import com.wdtt.client.ui.theme.ArdttShapes
 import com.wdtt.client.ui.theme.ArdttSpacing
+import com.wdtt.client.ui.theme.LevelTheme
 import com.wdtt.client.ui.theme.sheetContainerColor
 
 /**
@@ -69,13 +70,18 @@ fun ArdttBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dawn = rememberDawn(sheetState)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        modifier = dawn?.over() ?: Modifier,
         sheetState = sheetState,
         shape = sheetShape(),
         containerColor = sheetContainerColor(),
-        dragHandle = { if (compact) CompactHandle() else BottomSheetDefaults.DragHandle() },
-    ) {
+        dragHandle = {
+            val handle: @Composable () -> Unit = { if (compact) CompactHandle() else BottomSheetDefaults.DragHandle() }
+            if (dawn != null) dawn.Handle(handle) else handle()
+        },
+    ) { LevelTheme {
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -90,7 +96,7 @@ fun ArdttBottomSheet(
             verticalArrangement = verticalArrangement,
             content = content,
         )
-    }
+    } }
 }
 
 /** A sheet runs edge to edge: its top corners take the screen's own radius. */

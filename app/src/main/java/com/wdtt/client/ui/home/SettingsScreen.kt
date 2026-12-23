@@ -27,6 +27,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.wdtt.client.ui.theme.liteCard
+import com.wdtt.client.ui.components.surface.lightCard
+import androidx.compose.foundation.background
 import kotlin.math.roundToInt
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import androidx.compose.foundation.layout.fillMaxSize
@@ -578,6 +580,7 @@ private fun UpdateSection() {
         progress?.let {
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { it },
+                color = com.wdtt.client.ui.theme.mainColor(),
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
             )
         }
@@ -633,22 +636,29 @@ private fun UpdateSection() {
 internal fun Section(
     title: String,
     modifier: Modifier = Modifier,
-    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant,
+    container: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     label: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline,
     /** False: the content places the name itself with [SectionLabel] (the support card). */
     labeled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = com.wdtt.client.ui.components.layout.fitShape(20.dp)
+    val own = container != androidx.compose.ui.graphics.Color.Unspecified
+    val simple = com.wdtt.client.ui.LocalSimpleMode.current
     Column(
         modifier
             .fillMaxWidth()
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = title.length)
             // Frosted over the page; a section of its own colour (the support card) stays as it is.
-            .liteCard(
-                com.wdtt.client.ui.components.layout.fitShape(20.dp), container,
-                glass = if (container == MaterialTheme.colorScheme.surfaceVariant) 1f else 0f,
+            // The normal look does not clip: the light of a button at the bottom goes past the card.
+            .then(
+                when {
+                    simple -> Modifier.liteCard(shape, if (own) container else MaterialTheme.colorScheme.surfaceVariant, glass = if (own) 0f else 1f)
+                    own -> Modifier.background(container, shape)
+                    else -> Modifier.lightCard(shape)
+                },
             )
-            .frost(seed = title.length, strength = 0.45f)
+            .frost(seed = title.length, strength = 0.45f, shape = shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

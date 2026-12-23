@@ -196,7 +196,7 @@ private fun Option(icon: ImageVector, text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = com.wdtt.client.ui.theme.mainColor())
         Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }

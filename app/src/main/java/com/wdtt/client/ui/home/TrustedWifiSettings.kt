@@ -198,13 +198,13 @@ internal fun TrustedNetworkRow(ssid: String, current: Boolean, onRemove: () -> U
         Icon(
             Icons.Rounded.Wifi,
             contentDescription = null,
-            tint = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (current) com.wdtt.client.ui.theme.mainColor() else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
         Column(Modifier.weight(1f)) {
             Text(ssid, style = MaterialTheme.typography.bodyMedium)
             if (current) {
-                Text("Текущая сеть", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Text("Текущая сеть", style = MaterialTheme.typography.bodySmall, color = com.wdtt.client.ui.theme.mainColor())
             }
         }
         Icon(

@@ -69,6 +69,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
     LaunchedEffect(errorsOnly) { follow = true; if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
     LaunchedEffect(version) { if (follow && rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
 
+    val journal = if (com.wdtt.client.ui.LocalSimpleMode.current || com.wdtt.client.ui.theme.isDarkSurface()) JournalColors.Night else JournalColors.Day
     ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
         com.wdtt.client.ui.components.control.SettingsChoices(
@@ -98,20 +99,20 @@ fun LogsSheet(onDismiss: () -> Unit) {
                     .fillMaxWidth()
                     .height(420.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(ArdttColors.TerminalBgDark)
+                    .background(journal.ground)
                     .padding(10.dp),
             ) {
                 if (errorsOnly && lines.isEmpty() && all.isNotEmpty()) {
                     item {
                         Text(
                             "Ошибок не обнаружено.",
-                            color = ArdttColors.TerminalText.copy(alpha = 0.7f),
+                            color = journal.text.copy(alpha = 0.7f),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                         )
                     }
                 }
-                itemsIndexed(rows) { _, row -> JournalRowText(row) }
+                itemsIndexed(rows) { _, row -> JournalRowText(row, journal) }
             }
         } }
         ArdttButton(
@@ -153,6 +154,18 @@ fun LogsSheet(onDismiss: () -> Unit) {
     }
 }
 
+/** The window of the journal: dark, on the light theme of the normal mode light (1.5.2). */
+internal data class JournalColors(
+    val ground: androidx.compose.ui.graphics.Color, val text: androidx.compose.ui.graphics.Color, val error: androidx.compose.ui.graphics.Color,
+) {
+    companion object {
+        val Night = JournalColors(ArdttColors.TerminalBgDark, ArdttColors.TerminalText, ArdttColors.TerminalRed)
+        val Day = JournalColors(
+            androidx.compose.ui.graphics.Color(0xFFE6EDF7), androidx.compose.ui.graphics.Color(0xFF26323F), androidx.compose.ui.graphics.Color(0xFFC62828),
+        )
+    }
+}
+
 internal data class JournalRow(val text: String, val error: Boolean, val count: Int)
 
 internal fun journalRows(lines: List<String>, errorsOnly: Boolean): List<JournalRow> = buildList {
@@ -168,17 +181,17 @@ internal fun journalRows(lines: List<String>, errorsOnly: Boolean): List<Journal
 }
 
 @Composable
-internal fun JournalRowText(row: JournalRow) {
+internal fun JournalRowText(row: JournalRow, colors: JournalColors = JournalColors.Night) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (row.error) Text("●", color = ArdttColors.TerminalRed, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+        if (row.error) Text("●", color = colors.error, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
         Text(
             row.text,
             modifier = Modifier.weight(1f),
-            color = ArdttColors.TerminalText,
+            color = colors.text,
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             lineHeight = 13.sp,
         )
-        if (row.count > 1) Text("×${row.count}", color = ArdttColors.TerminalText, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+        if (row.count > 1) Text("×${row.count}", color = colors.text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

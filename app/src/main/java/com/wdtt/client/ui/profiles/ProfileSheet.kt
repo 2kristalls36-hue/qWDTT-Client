@@ -103,10 +103,10 @@ fun ProfileSheet(
                 Text(
                     "Активный",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = com.wdtt.client.ui.theme.mainColor(),
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .background(com.wdtt.client.ui.theme.mainSoftColor())
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }

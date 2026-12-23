@@ -164,6 +164,7 @@ fun ArdttChoiceChip(
     }
 
     val dark = isDarkSurface()
+    val main = com.wdtt.client.ui.theme.mainColor()
     // Accent fills come from the caller (path colors); the label color is
     // derived from the actual fill, never assumed white.
     val accentContent = selectedContainer?.let { ArdttSurface.contentColorOn(it) }
@@ -184,13 +185,13 @@ fun ArdttChoiceChip(
                 containerColor = selectedControlContainer(
                     darkAlpha = ChoiceChipDefaults.SelectedFillAlphaDark,
                 ),
-                contentColor = colors.primary,
+                contentColor = main,
             )
         },
         border = if (selectedContainer == null) {
             BorderStroke(
                 ArdttSize.Border,
-                colors.primary.copy(
+                main.copy(
                     alpha = if (dark) {
                         ChoiceChipDefaults.SelectedBorderAlphaDark
                     } else {
@@ -207,7 +208,7 @@ fun ArdttChoiceChip(
             label,
             count,
             FontWeight.SemiBold,
-            if (dimmed) (accentContent ?: colors.primary).copy(alpha = ArdttAlpha.Subtle) else Color.Unspecified,
+            if (dimmed) (accentContent ?: main).copy(alpha = ArdttAlpha.Subtle) else Color.Unspecified,
             wrapLabel,
         )
     }

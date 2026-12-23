@@ -127,7 +127,11 @@ class ReadmeScreenshots {
                 activity.setContent {
                     ArdttTheme("light") {
                         AppRoot(settingsStore = settings)
-                        WhitelistsSheet(notice, ToneColors.Warn) {}
+                        // Beside the app here, not inside it: given the look of the level by hand.
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.wdtt.client.ui.theme.LocalLevelLook provides
+                                com.wdtt.client.ui.theme.LevelLook.of(com.wdtt.client.lite.PowerLevel.Balanced, dark = false, festive = false),
+                        ) { WhitelistsSheet(notice, ToneColors.Warn) {} }
                     }
                 }
             }

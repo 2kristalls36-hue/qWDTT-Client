@@ -39,7 +39,7 @@ fun backdropTitleColor(): Color =
     if (illustratedBackdropActive()) {
         MaterialTheme.colorScheme.onSurface
     } else {
-        MaterialTheme.colorScheme.primary
+        mainColor()
     }
 
 /** Secondary label on chrome / cards. */

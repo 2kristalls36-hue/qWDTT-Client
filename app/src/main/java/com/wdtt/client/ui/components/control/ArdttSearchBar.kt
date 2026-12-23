@@ -95,7 +95,7 @@ fun ArdttSearchBar(
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = style,
-                cursorBrush = SolidColor(colors.primary),
+                cursorBrush = SolidColor(com.wdtt.client.ui.theme.mainColor()),
                 keyboardOptions = KeyboardOptions(
                     imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Search,
                     autoCorrectEnabled = onSubmit == null,

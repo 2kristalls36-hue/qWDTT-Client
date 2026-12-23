@@ -204,10 +204,10 @@ private fun AboutLink(icon: ImageVector, title: String, address: String, externa
             Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(scheme.primary.copy(alpha = 0.12f)),
+                .background(com.wdtt.client.ui.theme.mainColor().copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = com.wdtt.client.ui.theme.mainColor(), modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)

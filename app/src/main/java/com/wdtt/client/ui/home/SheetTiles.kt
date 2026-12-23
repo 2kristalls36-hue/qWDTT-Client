@@ -522,9 +522,17 @@ private fun TextStyle.atSize(size: TextUnit): TextStyle {
     return copy(fontSize = size, lineHeight = lineHeight)
 }
 
+/** The soft light round the main figure of a sheet in the normal mode. */
+@Composable
+internal fun figureGlow(accent: Color) = androidx.compose.ui.graphics.Shadow(
+    accent.copy(alpha = 0.5f), blurRadius = with(LocalDensity.current) { 18.dp.toPx() },
+)
+
 /**
- * The main figure of a sheet, large and centred on a plate tinted by [accent]: the session
- * duration, the operator. [label] above it, if any.
+ * The main figure of a sheet, large and centred: the session duration, the operator. In the
+ * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.5.2), in the
+ * simple one on a plate tinted by [accent], as a message ([large] false) in both. [label] above
+ * it, if any.
  */
 @Composable
 internal fun HeroTile(
@@ -537,16 +545,17 @@ internal fun HeroTile(
     valueStyle: androidx.compose.ui.text.TextStyle? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val style = valueStyle ?: if (large) {
+    val bare = large && !com.wdtt.client.ui.LocalSimpleMode.current
+    val style = (valueStyle ?: if (large) {
         MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold)
     } else {
         MaterialTheme.typography.bodyLarge
-    }
+    }).let { if (bare) it.copy(shadow = figureGlow(accent)) else it }
     Column(
         modifier
             .semantics(mergeDescendants = true) {}
             .clip(TileShape)
-            .background(accent.copy(alpha = 0.12f))
+            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f)))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,

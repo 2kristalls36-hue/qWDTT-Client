@@ -201,12 +201,18 @@ fun AppRoot(settingsStore: SettingsStore) {
     val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling, still = powerSave)
     // Switches and the settings lens take the colour of the power level; it flows on a change.
     val levelAccent = com.wdtt.client.ui.home.switchAccent(power, festive.active)
+    // Headings, buttons, links and the light of the normal mode.
+    val darkNow = com.wdtt.client.ui.theme.isDarkSurface()
+    val levelLook = androidx.compose.runtime.remember(power, darkNow, festive.active) {
+        com.wdtt.client.ui.theme.LevelLook.of(power, darkNow, festive.active)
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         com.wdtt.client.ui.festive.LocalFestive provides festive,
         com.wdtt.client.ui.motion.LocalPowerSave provides powerSave,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
         LocalSimpleMode provides !glassOn,
+        com.wdtt.client.ui.theme.LocalLevelLook provides levelLook,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
@@ -214,7 +220,12 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave)
+        ArdttBackdrop(
+            Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave,
+            lit = glassOn && tunnelOn && !tunnelConnecting && tunnelPaused == null,
+        )
+        // From the button: only where it is.
+        if (route == Routes.HOME) com.wdtt.client.ui.home.ConnectWaveLayer(Modifier.fillMaxSize())
         // The screens are pages of one strip that follows the droplet of the tab bar: drag
         // the droplet and the screens slide along with it; a tap moves both together. The
         // content itself does not swipe between screens (lists and sliders keep the gesture).
@@ -240,7 +251,16 @@ fun AppRoot(settingsStore: SettingsStore) {
                 if (!shown && wasShown) focus.clearFocus()
                 wasShown = shown
             }
-            androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.motion.LocalScreenShown provides shown) {
+            val presence: () -> Float = androidx.compose.runtime.remember(page) {
+                {
+                    val at = page - pager.currentPage - pager.currentPageOffsetFraction + (jump?.shift(page, dropletPos) ?: 0f)
+                    1f - kotlin.math.abs(at)
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.wdtt.client.ui.motion.LocalScreenShown provides shown,
+                com.wdtt.client.ui.components.surface.LocalPagePresence provides presence,
+            ) {
             com.wdtt.client.ui.components.control.LevelAccent(levelAccent, shown) {
             // During a jump the screen left and the chosen one are moved side by side (read
             // in the layer: the droplet's travel only redraws them).

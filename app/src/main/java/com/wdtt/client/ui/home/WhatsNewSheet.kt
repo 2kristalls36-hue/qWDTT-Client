@@ -48,13 +48,13 @@ fun WhatsNewSheet(version: String, sections: List<ReleaseNotes.Section>, onDismi
                 Text(
                     section.title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.primary,
+                    color = com.wdtt.client.ui.theme.mainColor(),
                     modifier = Modifier.semantics { heading() },
                 )
                 section.items.forEach { item ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         // The dot sits on the first line of the item.
-                        Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.7f)))
+                        Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(com.wdtt.client.ui.theme.mainColor().copy(alpha = 0.7f)))
                         Text(item, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, modifier = Modifier.weight(1f))
                     }
                 }

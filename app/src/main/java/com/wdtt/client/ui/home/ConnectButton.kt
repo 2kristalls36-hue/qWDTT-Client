@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -218,7 +219,10 @@ fun ConnectButton(
         val cancelled = tappedIn == TunnelUiState.Connecting
         if (state != tappedIn) tappedIn = null
         when {
-            was == TunnelUiState.Connecting && state == TunnelUiState.On -> runBurst(strong = true)
+            was == TunnelUiState.Connecting && state == TunnelUiState.On -> {
+                runBurst(strong = true)
+                if (eclipse && !reduced) ConnectWave.run()
+            }
             was == TunnelUiState.Connecting && state == TunnelUiState.Off && !cancelled -> {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
                 if (reduced) return@LaunchedEffect
@@ -315,7 +319,16 @@ fun ConnectButton(
     }
 
     Box(
-        modifier.size(236.dp).graphicsLayer { translationX = shake.value * density },
+        modifier.size(236.dp)
+            .onGloballyPositioned {
+                if (!eclipse) return@onGloballyPositioned
+                // Through the layer that sizes the button, so the wave starts at the disc as drawn.
+                val mid = Offset(it.size.width / 2f, it.size.height / 2f)
+                val center = it.localToRoot(mid)
+                ConnectWave.center = center
+                ConnectWave.disc = it.localToRoot(mid + Offset(it.size.width * (EclipseDisc / 236.dp), 0f)).x - center.x
+            }
+            .graphicsLayer { translationX = shake.value * density },
         contentAlignment = Alignment.Center,
     ) {
         // The light behind the disc, far past the button's own box: it melts into the wallpaper.

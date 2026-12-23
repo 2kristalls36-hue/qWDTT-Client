@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
+import com.wdtt.client.ui.components.surface.lightCard
 import kotlin.math.pow
 
 /**
@@ -172,8 +173,14 @@ fun cardContainerColor(): Color {
  */
 @Composable
 @ReadOnlyComposable
-fun liteCardColor(): Color =
-    if (isDarkSurface()) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
+fun liteCardColor(): Color {
+    val c = MaterialTheme.colorScheme
+    val dark = isDarkSurface()
+    // Dark, the normal look: what its see-through card comes to over the page (the lenses bend an
+    // opaque picture). On a light ground the glass keeps its own tint: on a white card it would not show.
+    if (dark && !com.wdtt.client.ui.LocalSimpleMode.current) return com.wdtt.client.ui.components.surface.lightCardOver(c.background)
+    return if (dark) c.surface else c.surfaceVariant
+}
 
 /**
  * A card over the app background, as frosted glass: its fill lets the background's glows
@@ -181,14 +188,21 @@ fun liteCardColor(): Color =
  * «Параллакс», the page moves under them), a soft sheen comes down from its top and a
  * fine edge is lit along the top and fades towards the bottom. [glass] 0..1 takes it back
  * to a plain opaque card ([fill] as is, no sheen or edge): a card of its own colour, as
- * the support card or the night panel of the maximum power level, passes 0.
+ * the support card, passes 0.
+ *
+ * Without a [fill] it is the usual card: in the normal mode without contour and grey fill
+ * (see lightCard), in the simple one as described above.
  */
 @Composable
 fun Modifier.liteCard(
     shape: androidx.compose.ui.graphics.Shape,
-    fill: Color = liteCardColor(),
+    fill: Color = Color.Unspecified,
     glass: Float = 1f,
 ): Modifier {
+    if (fill == Color.Unspecified) {
+        if (com.wdtt.client.ui.LocalSimpleMode.current) return liteCard(shape, liteCardColor(), glass)
+        return clip(shape).lightCard(shape)
+    }
     val dark = isDarkSurface()
     val g = glass.coerceIn(0f, 1f)
     val base = fill.copy(alpha = fill.alpha * (1f - g * (if (dark) 0.22f else 0.30f)))
@@ -309,8 +323,11 @@ fun warningStatusColor(): Color = ArdttColors.warningForeground(isDarkSurface())
 @ReadOnlyComposable
 fun selectedControlContainer(darkAlpha: Float = ArdttAlpha.Fill): Color {
     val colors = MaterialTheme.colorScheme
+    val look = levelLook()
     return if (isDarkSurface()) {
-        colors.primary.copy(alpha = darkAlpha)
+        mainColor().copy(alpha = darkAlpha)
+    } else if (look != null) {
+        lerp(colors.surface, look.soft.copy(alpha = 1f), 0.16f).copy(alpha = ArdttAlpha.Strong)
     } else {
         lerp(colors.primaryContainer, colors.surface, ArdttAlpha.Fill)
             .copy(alpha = ArdttAlpha.Strong)

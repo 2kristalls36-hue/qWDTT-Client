@@ -230,15 +230,18 @@ private fun RevealedTile(index: Int, label: String, value: String, tint: Color, 
 @Composable
 private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    // As the other main figure (HeroTile): the plate only in the simple mode.
+    val bare = !com.wdtt.client.ui.LocalSimpleMode.current
     val valueStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 32.sp,
         fontWeight = FontWeight.SemiBold,
+        shadow = if (bare) figureGlow(accent) else null,
     )
     Column(
         modifier
             .semantics(mergeDescendants = true) {}
             .clip(RoundedCornerShape(16.dp))
-            .background(accent.copy(alpha = 0.12f))
+            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f)))
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,

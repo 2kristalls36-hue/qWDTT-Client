@@ -257,7 +257,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 
     val wideWindow = com.wdtt.client.ui.components.layout.Adaptive.wide()
     val statsShown = state == TunnelUiState.On || state == TunnelUiState.Paused
+    val cardRoom = remember { PowerCardRoom() }
     HomeColumn(
+        sizes = if (com.wdtt.client.ui.LocalSimpleMode.current) ButtonSizes.Simple else ButtonSizes.Eclipse,
+        cardRoom = cardRoom,
         wide = wideWindow,
         stats = statsShown,
         modifier = Modifier
@@ -378,6 +381,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 // The sheets rise to just above this card's top (seen after the lift above).
                 .onGloballyPositioned { SheetAnchor.powerTopPx = it.boundsInWindow().top },
             pos = powerPos,
+            room = cardRoom,
         )
     }
 
@@ -710,11 +714,30 @@ internal fun StatsRow(
         val pingText = if (ping > 0) "$ping мс" else "—"
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val scale = tileScale(maxWidth, uptime, total, pingText)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+            Row(Modifier.fillMaxWidth().tileDividers(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
                 StatTile("Время", uptime, null, scale, Modifier.weight(1f), open(StatKind.Time))
                 TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f), open(StatKind.Traffic))
                 StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f), open(StatKind.Ping))
             }
+        }
+    }
+}
+
+/** The normal look has no boxes round the three figures: thin lines between them that fade at the ends. */
+@Composable
+private fun Modifier.tileDividers(): Modifier {
+    if (com.wdtt.client.ui.LocalSimpleMode.current) return this
+    val color = MaterialTheme.colorScheme.outline
+    return drawBehind {
+        val inset = 5.dp.toPx()
+        val width = 1.dp.toPx()
+        val line = Brush.verticalGradient(
+            0f to color.copy(alpha = 0f), 0.5f to color.copy(alpha = 0.6f), 1f to color.copy(alpha = 0f),
+            startY = inset, endY = size.height - inset,
+        )
+        for (i in 1..2) {
+            val x = (size.width + TileGap.toPx()) * i / 3f - TileGap.toPx() / 2f
+            drawRect(line, Offset(x - width / 2f, inset), androidx.compose.ui.geometry.Size(width, size.height - 2 * inset))
         }
     }
 }
@@ -928,7 +951,10 @@ private fun Tile(
                 ) else Modifier
             )
             .shrinkWhilePressed(press)
-            .liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
+            .then(
+                if (com.wdtt.client.ui.LocalSimpleMode.current) Modifier.liteCard(RoundedCornerShape(14.dp), scheme.surfaceVariant)
+                else Modifier.clip(RoundedCornerShape(14.dp)),
+            )
             .tintWhilePressed(press)
             .padding(vertical = 7.dp, horizontal = TilePadding),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -980,8 +1006,21 @@ private fun tileValueStyle() = TextStyle(
 /** How much the power card is drawn up into the gap above it. */
 private val PowerCardLift = 16.dp
 
-/** The connect button is made no smaller than this on a short screen. */
-private const val ButtonMinScale = 0.72f
+/**
+ * How large the connect button is drawn and how much height is kept for it, before scaling.
+ * [place] — its height in the column; [min] — no smaller than this on a short screen; [full] —
+ * below this the gaps narrow first; [max] on a phone and [wide] on a wide window (Adaptive),
+ * room allowing.
+ */
+internal enum class ButtonSizes(val place: androidx.compose.ui.unit.Dp, val min: Float, val full: Float, val max: Float, val wide: Float) {
+    /** The ring and the waves fill the whole box of the button. */
+    Simple(place = 236.dp, min = 0.72f, full = 0.72f, max = 1f, wide = 1.25f),
+    /**
+     * «Затмение» (the owner's choice, 1.5.2): a disc of 195 dp, as large as the former ring. Its
+     * light melts away under what is round it, so only 24 dp are kept past the disc.
+     */
+    Eclipse(place = 204.dp, min = 0.77f, full = 1f, max = 1.25f, wide = 1.5f),
+}
 
 /** Gaps of the main screen: above the button and above the card ([PowerCardLift] of it is the card's), and around the status line. */
 private val GapWide = 24.dp
@@ -990,30 +1029,32 @@ private val GapTopMin = 10.dp
 private val GapNarrow = 14.dp
 private val GapNarrowMin = 8.dp
 
-/** On a wide window (Adaptive) the button may be drawn up to this much larger, room allowing. */
-internal const val ButtonWideScale = 1.25f
-
 /** A wide window this much wider than high: the button and the power card stand side by side. */
 private const val SideBySideRatio = 1.15f
 
 /**
  * The main screen top to bottom: the header, the connect button, the status line, the
  * statistics, the power card. On a short screen (or with a large font) the button is drawn
- * smaller, as much as it takes for the power card to fit above the tab bar (down to
- * [ButtonMinScale], then the gaps narrow; beyond that the screen scrolls). The status line takes the place of one
+ * smaller, as much as it takes for the power card to fit above the tab bar (see [ButtonSizes];
+ * the gaps narrow too; beyond that the screen scrolls). Room is counted for the card at its
+ * highest ([PowerCardRoom]: locked, with the longest description), so the button keeps its size
+ * when the tunnel connects or the level changes. The status line takes the place of one
  * line: a longer one (a notice, a failed stage) runs over the place of the statistics while
  * they are hidden (not [stats]), so the card does not move and the button does not change its size. A child
  * tagged [HomeSlot.Badge] (whitelists) takes no place of its own: it hangs under the profile.
  * Everything is worked out in one layout pass, from the height the screen leaves without
  * scrolling (the minimum height the scroll passes on).
  *
- * A wide window ([wide], a tablet): the button may grow up to [ButtonWideScale], and what is
+ * A wide window ([wide], a tablet): the button may grow up to [ButtonSizes.wide], and what is
  * under the header stands in the middle of the room left, not at its top. Held across (wider
  * than high by [SideBySideRatio]), the button with the status and the statistics stands on the
  * left and the power card on the right, both in the middle of the height.
  */
 @Composable
-private fun HomeColumn(modifier: Modifier, wide: Boolean = false, stats: Boolean = false, content: @Composable () -> Unit) {
+private fun HomeColumn(
+    modifier: Modifier, sizes: ButtonSizes, cardRoom: PowerCardRoom,
+    wide: Boolean = false, stats: Boolean = false, content: @Composable () -> Unit,
+) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val line = MaterialTheme.typography.bodySmall.lineHeight
     androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
@@ -1026,21 +1067,24 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, stats: Boolean
         val width = constraints.maxWidth
         val across = wide && room > 0 && width > room * SideBySideRatio
         val (button, status, tiles, card) = fixed.drop(1).map { it.measure(loose) }
+        // Read after the card is measured: how much it may still grow.
+        val cardHigh = card.height + if (sizes == ButtonSizes.Simple) 0 else cardRoom.spare
+        val place = sizes.place.roundToPx()
         // A wide window: the header (logo, profile) as wide as what is under it, not the window.
         val sideGap = 56.dp.roundToPx()
-        val leftWidth = maxOf((button.width * (if (wide) ButtonWideScale else 1f)).roundToInt(), tiles.width)
+        val leftWidth = maxOf((button.width * (if (wide) sizes.wide else 1f)).roundToInt(), tiles.width)
         val contentWidth = if (across) leftWidth + sideGap + card.width else maxOf(card.width, tiles.width)
         val header = fixed[0].measure(if (wide) loose.copy(maxWidth = contentWidth.coerceAtMost(width)) else loose)
         val badge = badgeAt?.measure(loose)
         val oneLine = with(density) { line.toPx() }
         // One line of status; more runs over the statistics, unless they are shown (a pause).
         val statusPlace = if (stats || status.height < oneLine * 1.5f) status.height else kotlin.math.ceil(oneLine).toInt()
-        val maxScale = if (wide) ButtonWideScale else 1f
-        // The gaps between the parts: full, or narrower on a screen where even the smallest
-        // button leaves no room for the whole card above the tab bar (its last line used to
-        // lie under the bar while connected).
+        val maxScale = if (wide) sizes.wide else sizes.max
+        // The gaps between the parts: full, or narrower on a screen where the button (of the size
+        // sizes.full) leaves no room for the whole card above the tab bar (its last line used
+        // to lie under the bar while connected).
         val squeeze = if (room <= 0 || across) 0f else {
-            val full = header.height + statusPlace + tiles.height + card.height + button.height * ButtonMinScale +
+            val full = header.height + statusPlace + tiles.height + cardHigh + place * sizes.full +
                 (GapWide * 2 + GapNarrow * 2).toPx()
             val spareGaps = (GapWide - GapTopMin + (GapNarrow - GapNarrowMin) * 2).toPx()
             ((full - room) / spareGaps).coerceIn(0f, 1f)
@@ -1052,10 +1096,10 @@ private fun HomeColumn(modifier: Modifier, wide: Boolean = false, stats: Boolean
         val top = header.height + (GapWide - (GapWide - GapTopMin) * squeeze).roundToPx()
         val scale = when {
             room <= 0 -> 1f
-            across -> ((room - top - underButton).toFloat() / button.height).coerceIn(ButtonMinScale, maxScale)
-            else -> ((room - (top + underButton + gap + card.height)).toFloat() / button.height).coerceIn(ButtonMinScale, maxScale)
+            across -> ((room - top - underButton).toFloat() / place).coerceIn(sizes.min, maxScale)
+            else -> ((room - (top + underButton + gap + cardHigh)).toFloat() / place).coerceIn(sizes.min, maxScale)
         }
-        val buttonPlace = (button.height * scale).roundToInt()
+        val buttonPlace = (place * scale).roundToInt()
         val group = buttonPlace + underButton
         val rest = if (across) top + maxOf(group, card.height) else top + group + gap + card.height
         val height = maxOf(rest, constraints.minHeight)

@@ -509,7 +509,7 @@ internal fun figureGlow(accent: Color) = androidx.compose.ui.graphics.Shadow(
 
 /**
  * The main figure of a sheet, large and centred: the session duration, the operator. In the
- * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.5.2), in the
+ * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.6.0), in the
  * simple one on a plate tinted by [accent], as a message ([large] false) in both. [label] above
  * it, if any. [rolling] — a counter: digits of one width, and in the normal mode the changed
  * ones roll.

@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * The source of light behind the connect button (the owner's idea, 1.5.2). It moves about as if
+ * The source of light behind the connect button (the owner's idea, 1.6.0). It moves about as if
  * it were alive and never comes out from behind the disc; what is seen of it is the light past
  * the edge. Near the edge that is a bright crescent, in the middle — a faint even rim, and when
  * it goes right across, the light goes out on one side and comes up on another.

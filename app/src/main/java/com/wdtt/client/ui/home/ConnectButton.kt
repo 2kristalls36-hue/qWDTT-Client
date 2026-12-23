@@ -65,11 +65,11 @@ import kotlin.math.sin
 enum class TunnelUiState { Off, Connecting, On, Paused }
 
 /**
- * Round connect button, «Затмение» (1.5.2, the owner's choice): a round core and light from
+ * Round connect button, «Затмение» (1.6.0, the owner's choice): a round core and light from
  * behind it that melts into the wallpaper ([EclipseLight]): when off, a source of light moves
  * about behind the disc and shows as crescents; while connecting the light goes round by the
  * stages; connected, the whole corona. In the simple mode the button stays as it was before
- * 1.5.2: a flat core and a ring round it with a progress arc, radiating rings when connected
+ * 1.6.0: a flat core and a ring round it with a progress arc, radiating rings when connected
  * and, at the maximum level, a rotating neon rim, a soft glow and orbiting sparks. Decorative
  * speeds ease smoothly between «off» and «on» instead of jumping.
  */

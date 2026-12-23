@@ -51,7 +51,7 @@ internal val LocalPagePresence = androidx.compose.runtime.staticCompositionLocal
 
 /**
  * Light from behind an edge, as round the connect button: what the normal look marks as on or
- * main (the owner's choice, 1.5.2). A crescent at the active profile, dawn over a
+ * main (the owner's choice, 1.6.0). A crescent at the active profile, dawn over a
  * sheet; buttons have none. All of it is gradients put together in one shader: no blur, no
  * layer off the screen, nothing to work out again while it stands.
  */
@@ -354,7 +354,7 @@ internal fun Modifier.dawnInside(look: LevelLook, radius: Dp, shine: () -> Float
 }
 
 /**
- * Dawn over a sheet (the owner's choice, 1.5.2): once it opens, light comes up from behind its
+ * Dawn over a sheet (the owner's choice, 1.6.0): once it opens, light comes up from behind its
  * top edge and goes with it. Null in the simple mode. Without animations it is there at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)

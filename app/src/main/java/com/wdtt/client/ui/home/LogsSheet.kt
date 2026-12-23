@@ -154,7 +154,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** The window of the journal: dark, on the light theme of the normal mode light (1.5.2). */
+/** The window of the journal: dark, on the light theme of the normal mode light (1.6.0). */
 internal data class JournalColors(
     val ground: androidx.compose.ui.graphics.Color, val text: androidx.compose.ui.graphics.Color, val error: androidx.compose.ui.graphics.Color,
 ) {

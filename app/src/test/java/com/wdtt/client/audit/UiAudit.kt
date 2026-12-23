@@ -225,8 +225,8 @@ abstract class UiAuditBase(
         state.value = Snapshot((0..200).map { i -> Sample(now - (200 - i) * 3000L, i * 6.0 + 10 * kotlin.math.sin(i / 4.0), i * 1.5 + 3 * kotlin.math.sin(i / 3.0), 38L + i * 13 % 49) }, 2, 18_000)
     }
 
-    private val release = AppUpdate.Release("1.6.0", "Новое:\n- Первая новая функция приложения.\n- Вторая новая функция с описанием на две строки, чтобы проверить перенос.\n\nИсправления:\n- Исправлена ошибка.",
-        "qwdtt-client-1.6.0-arm64-v8a.apk", "https://example.com/a.apk", null, "https://example.com")
+    private val release = AppUpdate.Release("1.7.0", "Новое:\n- Первая новая функция приложения.\n- Вторая новая функция с описанием на две строки, чтобы проверить перенос.\n\nИсправления:\n- Исправлена ошибка.",
+        "qwdtt-client-1.7.0-arm64-v8a.apk", "https://example.com/a.apk", null, "https://example.com")
 
     protected fun walk() {
         out.deleteRecursively(); out.mkdirs()
@@ -334,7 +334,7 @@ abstract class UiAuditBase(
             step("journal") { press("Журнал подключения") }
             step("journal_all") { shown(hasText("Все события") and hasClickAction()).performClick() }
             back()
-            step("update_running", 4) { UpdateDownload.set(UpdateDownload.State.Running("1.6.0", 0.42f))
+            step("update_running", 4) { UpdateDownload.set(UpdateDownload.State.Running("1.7.0", 0.42f))
                 compose.shownList().performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 300) } }
             step("update_failed", 4) { UpdateDownload.set(UpdateDownload.State.Failed("Загрузка не выполнена. Проверьте подключение к интернету.")) }
             step("update_idle", look = false) { UpdateDownload.set(UpdateDownload.State.Idle) }

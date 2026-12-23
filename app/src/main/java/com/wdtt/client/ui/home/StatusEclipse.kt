@@ -37,7 +37,7 @@ internal fun statusReach(state: TunnelUiState, stage: StageView?, notice: Boolea
 }
 
 /**
- * The connect button in small by the words of the status, in the normal look (1.5.2, the owner's
+ * The connect button in small by the words of the status, in the normal look (1.6.0, the owner's
  * choice): a disc with light from behind it. Off — a thin crescent; connecting — the light goes
  * round by the stages; connected — all round, on a light ground the disc is filled; weak in a
  * pause, red where a stage failed. It moves only when the state changes.

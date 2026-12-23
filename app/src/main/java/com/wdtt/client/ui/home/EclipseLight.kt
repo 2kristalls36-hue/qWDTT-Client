@@ -24,7 +24,7 @@ import kotlin.math.sin
 internal val EclipseDisc = 78.dp
 
 /**
- * The connect button «Затмение» (the owner's choice, 1.5.2): the round core stays, the ring
+ * The connect button «Затмение» (the owner's choice, 1.6.0): the round core stays, the ring
  * around it is now light from behind it that melts into the wallpaper. Not connected — a
  * source of light moves about behind the disc ([LightWander]) and shows past its edge as a
  * crescent; connecting — the light goes round the disc by the stages; connected

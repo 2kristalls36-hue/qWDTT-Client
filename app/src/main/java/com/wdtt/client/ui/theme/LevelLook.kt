@@ -15,7 +15,7 @@ import com.wdtt.client.ui.festive.garlandAccent
 import com.wdtt.client.ui.home.Neon
 
 /**
- * What the normal look takes from the power level (the owner's choice, 1.5.2): one colour for
+ * What the normal look takes from the power level (the owner's choice, 1.6.0): one colour for
  * headings, buttons and links, and the light that shows what is on or main. The simple mode
  * has none of it: grey, flat and with the blue of the theme.
  */

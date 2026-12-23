@@ -1036,7 +1036,7 @@ internal enum class ButtonSizes(val place: androidx.compose.ui.unit.Dp, val min:
     /** The ring and the waves fill the whole box of the button. */
     Simple(place = 236.dp, min = 0.72f, full = 0.72f, max = 1f, wide = 1.25f),
     /**
-     * «Затмение» (the owner's choice, 1.5.2): a disc of 195 dp, as large as the former ring. Its
+     * «Затмение» (the owner's choice, 1.6.0): a disc of 195 dp, as large as the former ring. Its
      * light melts away under what is round it, so only 24 dp are kept past the disc.
      */
     Eclipse(place = 204.dp, min = 0.77f, full = 1f, max = 1.25f, wide = 1.5f),

@@ -59,6 +59,13 @@ internal object EdgeLight {
     /** How far from the edge the light reaches. */
     val Reach = 40.dp
 
+    /**
+     * The same under a button on a filled card, and how strong it is: it goes out before the
+     * card ends (16 dp round the button). Past the edge of the card it looked like dirt.
+     */
+    val ReachInCard = 15.dp
+    const val IN_CARD = 0.6f
+
     /** Share of [Reach] to strength, and to how much of the spreading colour there is. */
     private val AT = floatArrayOf(0f, 0.06f, 0.14f, 0.28f, 0.45f, 0.66f, 0.84f, 1f)
     private val FALL = floatArrayOf(1f, 0.74f, 0.50f, 0.32f, 0.19f, 0.08f, 0.02f, 0f)
@@ -67,7 +74,12 @@ internal object EdgeLight {
     private fun colors(near: Color, wide: Color, alpha: Float) =
         IntArray(AT.size) { lerp(near, wide, WIDE[it]).copy(alpha = alpha * FALL[it]).toArgb() }
 
-    private fun paint(shader: Shader) = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true; this.shader = shader }
+    /**
+     * For the rectangles the light is made of, side by side. Not smoothed at the edges: corner
+     * radii are rarely a whole number of pixels, and two smoothed edges in one pixel leave a
+     * thin line between the parts (seen on the owner's phone at 2.625).
+     */
+    private fun paint(shader: Shader) = Paint().apply { isAntiAlias = false; isDither = true; this.shader = shader }
 
     private fun alpha(share: Float) = (255 * share.coerceIn(0f, 1f)).toInt()
 
@@ -99,8 +111,9 @@ internal object EdgeLight {
 
         private fun corner(cx: Float, colors: IntArray, fromLeft: Boolean): Paint {
             // Sweep: 0 at the right, clockwise; the bottom is a quarter, the left a half.
-            val turn = if (fromLeft) floatArrayOf(0.25f, 0.33f, 0.42f, 0.5f) else floatArrayOf(0f, 0.08f, 0.17f, 0.25f)
-            val fade = intArrayOf(black(1f), black(0.72f), black(0.22f), 0).let { if (fromLeft) it else it.reversedArray() }
+            // Both end in nothing on the side of the box, on either side of the place where the sweep closes.
+            val turn = if (fromLeft) floatArrayOf(0.25f, 0.33f, 0.42f, 0.5f) else floatArrayOf(0f, 0.08f, 0.17f, 0.25f, 0.5f, 0.75f)
+            val fade = intArrayOf(black(1f), black(0.72f), black(0.22f), 0).let { if (fromLeft) it else it.reversedArray() + intArrayOf(black(1f), 0) }
             return paint(ComposeShader(ring(cx, h - r, r, out, colors), SweepGradient(cx, h - r, fade, turn), PorterDuff.Mode.DST_IN))
         }
 
@@ -235,7 +248,10 @@ internal object EdgeLight {
                     black(mask(if (fromLeft) at - gone else at + gone, 0f) / start)
                 }
                 val turn = FloatArray(STOPS) { (if (fromLeft) 0.5f else 0.75f) + 0.25f * stopAt(it) }
-                return paint(ComposeShader(out, SweepGradient(at, r, round, turn), PorterDuff.Mode.DST_IN))
+                // Nothing where the sweep closes, at the right: before its first stop it repeats that one.
+                val sweep = if (fromLeft) SweepGradient(at, r, round, turn)
+                    else SweepGradient(at, r, intArrayOf(0, 0) + round, floatArrayOf(0f, 0.5f) + turn)
+                return paint(ComposeShader(out, sweep, PorterDuff.Mode.DST_IN))
             }
         }
 
@@ -271,15 +287,20 @@ internal object EdgeLight {
     }
 }
 
-/** Light from under a main button of this [shape]; nothing in the simple mode. [tone] — a button of its own colour. */
+/**
+ * Light from under a main button with corners of this [radius]; nothing in the simple mode.
+ * [tone] — a button of its own colour; [inCard] — on a filled card, the light stays inside it.
+ */
 @Composable
-internal fun Modifier.lightUnder(radius: Dp, look: LevelLook?, tone: Color? = null): Modifier {
+internal fun Modifier.lightUnder(radius: Dp, look: LevelLook?, tone: Color? = null, inCard: Boolean = false): Modifier {
     if (look == null) return this
     val dark = isDarkSurface()
     val lit = if (tone == null) look else look.copy(near = tone, left = tone, right = tone)
     val presence = LocalPagePresence.current
     return drawWithCache {
-        val light = EdgeLight.Under(size, radius.toPx(), EdgeLight.Reach.toPx(), lit, if (dark) 0.85f else 0.62f)
+        val reach = if (inCard) EdgeLight.ReachInCard else EdgeLight.Reach
+        val strength = (if (dark) 0.85f else 0.62f) * if (inCard) EdgeLight.IN_CARD else 1f
+        val light = EdgeLight.Under(size, radius.toPx(), reach.toPx(), lit, strength)
         onDrawBehind { with(light) { draw(presence()) } }
     }
 }

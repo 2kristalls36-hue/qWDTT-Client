@@ -181,7 +181,7 @@ fun ArdttButton(
                     onClick = onClick,
                     enabled = clickable,
                     modifier = sized
-                        .then(if (clickable) Modifier.lightUnder(radius, look, tone) else Modifier)
+                        .then(if (clickable) Modifier.lightUnder(radius, look, tone, inCard = containerColor != null) else Modifier)
                         .background(
                             if (clickable) Brush.verticalGradient(0.35f to pair.container, 1f to low) else SolidColor(disabledPair.container),
                             RoundedCornerShape(radius),

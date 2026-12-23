@@ -27,7 +27,8 @@ internal val EclipseDisc = 78.dp
  * The connect button «Затмение» (the owner's choice, 1.5.2): the round core stays, the ring
  * around it is now light from behind it that melts into the wallpaper. Not connected — a
  * source of light moves about behind the disc ([LightWander]) and shows past its edge as a
- * crescent; connecting — the light goes round the disc by the stages; connected — the whole corona, alive but slow.
+ * crescent; connecting — the light goes round the disc by the stages; connected
+ * — the whole corona, alive but slow.
  *
  * What the light is like at every angle, worked out once a frame and used by every layer.
  * Angles in radians, 0 at three o'clock, clockwise as on the canvas.
@@ -64,7 +65,7 @@ internal class EclipseLight {
                 mix(round[n], round[(n + 1) % round.size], smooth(x - n))
             }
             // How much of the source is seen here: by the distance to it, squared, in radii.
-            val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 2f)
+            val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 1.75f)
             // The way from the start of the round to here: lit behind the point and fading out
             // ahead of it; before the start the light comes in softly, so it has no cut edge.
             val way = turns(a - start)
@@ -82,7 +83,7 @@ internal class EclipseLight {
             val gap = turns(a - start - travel * TAU + TAU / 2f) - 0.5f
             val front = exp(-(gap / 0.085f) * (gap / 0.085f))
             var close = off * (0.07f + 0.86f * moon) + run * (0.08f + 0.85f * maxOf(lit(0.08f, 0.10f), ahead, 0.95f * front)) + on * (0.82f + 0.18f * rays)
-            var wide = off * 0.58f * moon + run * (0.36f * lit(0.14f, 0.20f) + 0.26f * front) + on * (0.35f + 0.65f * rays)
+            var wide = off * 0.76f * moon + run * (0.36f * lit(0.14f, 0.20f) + 0.26f * front) + on * (0.35f + 0.65f * rays)
             if (failedTo > failedFrom) {
                 val inside = min(way - failedFrom, failedTo - way)
                 val s = smooth(((inside + 0.03f) / 0.07f).coerceIn(0f, 1f))
@@ -172,8 +173,8 @@ internal class LightRing(private val inner: Dp, private val outer: Dp, private v
 /** The light round the disc and on it, with the paints they keep from frame to frame. */
 internal class EclipsePainter {
     val light = EclipseLight()
-    private val corona = LightRing(inner = 6.dp, outer = 90.dp, pow = 2.1f)
-    private val glow = LightRing(inner = 6.dp, outer = 38.dp, pow = 2f)
+    private val corona = LightRing(inner = 6.dp, outer = 98.dp, pow = 1.85f)
+    private val glow = LightRing(inner = 6.dp, outer = 46.dp, pow = 1.9f)
     private val edge = LightRing(inner = 5.dp, outer = 12.dp, pow = 1.5f)
     private val wave = LightRing(inner = 26.dp, outer = 30.dp, pow = 1.6f)
     private val spill = LightRing(inner = 24.dp, outer = 0.5.dp, pow = 1f)
@@ -185,8 +186,8 @@ internal class EclipsePainter {
 
     /** Behind the disc. [burst] 0..1 — a wave of light running out, of the strength [burstAlpha]. */
     fun DrawScope.behind(dark: Boolean, burst: Float, burstAlpha: Float) {
-        with(corona) { light(light.hue, light.far, 0.6f) }
-        with(glow) { light(light.hue, light.near, if (dark) 0.85f else 0.7f) }
+        with(corona) { light(light.hue, light.far, 0.72f) }
+        with(glow) { light(light.hue, light.near, if (dark) 1f else 0.85f) }
         with(edge) { light(light.hue, light.near, if (dark) 1f else 0.85f, tint = if (dark) 0.45f else 0f) }
         if (burst < 1f) with(wave) { light(light.hue, full, burstAlpha * (1f - burst), peak = EclipseDisc + 60.dp * burst) }
     }

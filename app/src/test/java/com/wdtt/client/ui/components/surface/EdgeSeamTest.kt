@@ -58,14 +58,6 @@ class EdgeSeamTest {
         return if (worst > 4) where else ""
     }
 
-    @Test fun underAButton() {
-        for (radius in listOf(14f, 20.3f, 23.7f, 28f)) for (reach in listOf(15f, 40f)) {
-            val light = EdgeLight.Under(Size(w.toFloat(), h.toFloat()), radius * dp, reach * dp, look, 0.85f)
-            val seam = line(picture { with(light) { draw() } })
-            assertTrue("$radius, $reach: $seam", seam.isEmpty())
-        }
-    }
-
     @Test fun besideACard() {
         for (radius in listOf(14f, 20.3f, 23.7f, 28f)) {
             val light = EdgeLight.Crescent(Size(w.toFloat(), h.toFloat()), radius * dp, 40 * dp, 120 * dp, 1.5f * dp, look, 0.95f)

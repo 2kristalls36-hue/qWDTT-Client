@@ -22,13 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.ui.components.layout.ArdttBottomChrome
 import com.wdtt.client.ui.components.layout.LocalBarDocked
 import com.wdtt.client.ui.components.layout.fitRadius
 import com.wdtt.client.ui.components.surface.ArdttFloatingShell
-import com.wdtt.client.ui.components.surface.lightUnder
 import com.wdtt.client.ui.components.surface.LiquidGlass
 import com.wdtt.client.ui.components.surface.LiquidGlassPanel
 import com.wdtt.client.ui.components.surface.LocalGlassBackdrop
@@ -60,12 +58,11 @@ fun ArdttBarButton(
     val shape = RoundedCornerShape(radius)
     val look = com.wdtt.client.ui.theme.levelLook()
     if (look != null) {
-        // The main button of its screen, with light under it as the others.
+        // The main button of its screen: an even fill and a clean edge, as the others.
         Box(
             modifier.fillMaxWidth().height(ArdttBottomChrome.fieldHeight())
-                .lightUnder(radius, look)
                 .clip(shape)
-                .background(Brush.verticalGradient(0.35f to look.button, 1f to look.buttonLow))
+                .background(look.button)
                 .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {

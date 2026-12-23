@@ -51,20 +51,13 @@ internal val LocalPagePresence = androidx.compose.runtime.staticCompositionLocal
 
 /**
  * Light from behind an edge, as round the connect button: what the normal look marks as on or
- * main (the owner's choice, 1.5.2). A crescent at the active profile, light under the main
- * button, dawn over a sheet. All of it is gradients put together in one shader: no blur, no
+ * main (the owner's choice, 1.5.2). A crescent at the active profile, dawn over a
+ * sheet; buttons have none. All of it is gradients put together in one shader: no blur, no
  * layer off the screen, nothing to work out again while it stands.
  */
 internal object EdgeLight {
     /** How far from the edge the light reaches. */
     val Reach = 40.dp
-
-    /**
-     * The same under a button on a filled card, and how strong it is: it goes out before the
-     * card ends (16 dp round the button). Past the edge of the card it looked like dirt.
-     */
-    val ReachInCard = 15.dp
-    const val IN_CARD = 0.6f
 
     /** Share of [Reach] to strength, and to how much of the spreading colour there is. */
     private val AT = floatArrayOf(0f, 0.06f, 0.14f, 0.28f, 0.45f, 0.66f, 0.84f, 1f)
@@ -92,38 +85,6 @@ internal object EdgeLight {
         val stops = floatArrayOf(0f, ((r - 1f) / end).coerceAtLeast(0f)) + FloatArray(AT.size) { (r + reach * AT[it]) / end }
         val all = intArrayOf(0, 0) + colors
         return RadialGradient(cx, cy, end, all, stops, Shader.TileMode.CLAMP)
-    }
-
-    /**
-     * Light under a rounded box of [size]: whole along the bottom edge, dying away round the
-     * two lower corners. Drawn before the box itself.
-     */
-    class Under(size: Size, radius: Float, reach: Float, look: LevelLook, alpha: Float) {
-        private val r = radius.coerceAtMost(minOf(size.width, size.height) / 2f)
-        private val w = size.width
-        private val h = size.height
-        private val out = reach
-        private val near = look.near
-        private val middle = lerp(look.left, look.right, 0.5f)
-        private val bottom = paint(LinearGradient(0f, h, 0f, h + reach, colors(near, middle, alpha), AT, Shader.TileMode.CLAMP))
-        private val leftCorner = corner(r, colors(near, lerp(middle, look.left, 0.6f), alpha), fromLeft = true)
-        private val rightCorner = corner(w - r, colors(near, lerp(middle, look.right, 0.6f), alpha), fromLeft = false)
-
-        private fun corner(cx: Float, colors: IntArray, fromLeft: Boolean): Paint {
-            // Sweep: 0 at the right, clockwise; the bottom is a quarter, the left a half.
-            // Both end in nothing on the side of the box, on either side of the place where the sweep closes.
-            val turn = if (fromLeft) floatArrayOf(0.25f, 0.33f, 0.42f, 0.5f) else floatArrayOf(0f, 0.08f, 0.17f, 0.25f, 0.5f, 0.75f)
-            val fade = intArrayOf(black(1f), black(0.72f), black(0.22f), 0).let { if (fromLeft) it else it.reversedArray() + intArrayOf(black(1f), 0) }
-            return paint(ComposeShader(ring(cx, h - r, r, out, colors), SweepGradient(cx, h - r, fade, turn), PorterDuff.Mode.DST_IN))
-        }
-
-        fun DrawScope.draw(share: Float = 1f) = drawIntoCanvas {
-            val c = it.nativeCanvas
-            for (p in arrayOf(bottom, leftCorner, rightCorner)) p.alpha = alpha(share)
-            c.drawRect(r, h, w - r, h + out, bottom)
-            c.drawRect(-out, h - r, r, h + out, leftCorner)
-            c.drawRect(w - r, h - r, w + out, h + out, rightCorner)
-        }
     }
 
     /**
@@ -284,24 +245,6 @@ internal object EdgeLight {
             }
             c.restore()
         }
-    }
-}
-
-/**
- * Light from under a main button with corners of this [radius]; nothing in the simple mode.
- * [tone] — a button of its own colour; [inCard] — on a filled card, the light stays inside it.
- */
-@Composable
-internal fun Modifier.lightUnder(radius: Dp, look: LevelLook?, tone: Color? = null, inCard: Boolean = false): Modifier {
-    if (look == null) return this
-    val dark = isDarkSurface()
-    val lit = if (tone == null) look else look.copy(near = tone, left = tone, right = tone)
-    val presence = LocalPagePresence.current
-    return drawWithCache {
-        val reach = if (inCard) EdgeLight.ReachInCard else EdgeLight.Reach
-        val strength = (if (dark) 0.85f else 0.62f) * if (inCard) EdgeLight.IN_CARD else 1f
-        val light = EdgeLight.Under(size, radius.toPx(), reach.toPx(), lit, strength)
-        onDrawBehind { with(light) { draw(presence()) } }
     }
 }
 

@@ -33,7 +33,6 @@ class SupportCardShot {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme(themeMode = theme) {
-                // The light under the button stays inside the card.
                 CompositionLocalProvider(
                     LocalSimpleMode provides simple,
                     LocalLevelLook provides if (simple) null else LevelLook.of(PowerLevel.Stable, theme == "dark", festive = false),

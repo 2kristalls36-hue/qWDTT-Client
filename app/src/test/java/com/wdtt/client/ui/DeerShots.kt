@@ -26,8 +26,8 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * The reindeer close up for review (build/outputs/deershots): standing by day, by night and
- * as silhouettes, then the lead one through a stride of the trot and of the gallop.
+ * The New Year train close up for review (build/outputs/deershots): the figures by day, by
+ * night and as silhouettes, the lead reindeer through a stride of the trot and of the gallop.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -87,6 +87,24 @@ class DeerShots {
             if (cells[it].first != tab) { tab = cells[it].first; m = SleighMotion(seed = 7); frame = -1 }
             while (frame < cells[it].second) { m.advance(1f / 60f, false, tab.toFloat()); frame++ }
         }
+    }
+
+    /** The trailer and the sleigh close up, by day, by night and as silhouettes; the reins laid down, the clock out. */
+    @Test fun figures() {
+        val rest = TrainPose()
+        shot("figures.png", 2, 1, 1.6f, { Triple(it, rest, 0) })
+        shot("figures_more.png", 2, 2, 0.95f, { Triple(it % 2, rest, 1 + it / 2) })
+        val clock = TrainPose().apply {
+            clock = 1f
+            reinsLaid = 1f
+        }
+        shot("clock.png", 2, 1, 1f, { Triple(1 + it, clock, 0) })
+        val m = SleighMotion(seed = 11)
+        repeat(60 * 7) { m.advance(1f / 60f, true, 3f) }
+        shot("figures_going.png", 2, 2, 0.95f, { Triple(it % 2, m.pose, it / 2) })
+        // What passes by: the lead reindeer at eight moments of eight ways.
+        val ways = List(8) { k -> SleighMotion(seed = 20 + k).also { w -> repeat(60 * (6 + k % 3)) { w.advance(1f / 60f, true, 3f) } } }
+        shot("scenery.png", 4, 2, 0.7f, { Triple(3, ways[it].pose, it / 4) })
     }
 
     @Test fun shots() {

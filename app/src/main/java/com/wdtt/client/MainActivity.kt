@@ -118,7 +118,15 @@ class MainActivity : ComponentActivity() {
         // The first frame waits for the saved theme, power level and glass (at most a second;
         // the window's own background shows meanwhile): the app opens as it was left, without
         // showing the defaults first and jumping to the saved values.
-        lifecycleScope.launch { StartupSettings.load(applicationContext) }
+        lifecycleScope.launch {
+            StartupSettings.load(applicationContext)
+            // The shapes of the New Year train are worked out aside, not in its first frame.
+            val festive = BuildConfig.FESTIVE_PREVIEW ||
+                com.wdtt.client.ui.festive.FestiveCalendar.isActive(java.time.LocalDate.now())
+            if (festive && StartupSettings.simpleMode != true) {
+                launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.wdtt.client.ui.festive.SleighTrain.prepare() } }
+            }
+        }
         val started = android.os.SystemClock.uptimeMillis()
         val content = findViewById<android.view.View>(android.R.id.content)
         content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {

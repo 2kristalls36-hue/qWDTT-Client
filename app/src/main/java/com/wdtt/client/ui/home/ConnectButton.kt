@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.text as semanticText
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.repeatOnLifecycle
 import com.wdtt.client.lite.PowerLevel
 import kotlin.math.cos
 import kotlin.math.sin
@@ -64,13 +65,13 @@ import kotlin.math.sin
 enum class TunnelUiState { Off, Connecting, On, Paused }
 
 /**
- * Round connect button, «Затмение» (1.5.2, the owner's choice): a round core and light from
- * behind it that melts into the wallpaper ([EclipseLight]): a crescent with a bright point
- * when off, the point going round by the stages while connecting, the whole corona when
- * connected. In the simple mode the button stays as it was before 1.5.2: a flat core and a
- * ring round it with a progress arc, radiating rings when connected and, at the maximum
- * level, a rotating neon rim, a soft glow and orbiting sparks. Decorative speeds ease
- * smoothly between «off» and «on» instead of jumping.
+ * Round connect button, «Затмение» (1.6.0, the owner's choice): a round core and light from
+ * behind it that melts into the wallpaper ([EclipseLight]): when off, a source of light moves
+ * about behind the disc and shows as crescents; while connecting the light goes round by the
+ * stages; connected, the whole corona. In the simple mode the button stays as it was before
+ * 1.6.0: a flat core and a ring round it with a progress arc, radiating rings when connected
+ * and, at the maximum level, a rotating neon rim, a soft glow and orbiting sparks. Decorative
+ * speeds ease smoothly between «off» and «on» instead of jumping.
  */
 @Composable
 fun ConnectButton(
@@ -81,6 +82,17 @@ fun ConnectButton(
     modifier: Modifier = Modifier,
     /** Real connection stages; null — the client does not report them, a timed arc is shown. */
     stages: com.wdtt.client.lite.StageView? = null,
+) = ConnectButton(state, blend, onClick, modifier, stages, remember { LightWander() })
+
+/** With the source of light given from outside: its way is by chance, the tests need the same one. */
+@Composable
+internal fun ConnectButton(
+    state: TunnelUiState,
+    blend: () -> Float,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    stages: com.wdtt.client.lite.StageView?,
+    wander: LightWander,
 ) {
     // The power thumb position: blue → green on the first half,
     // green → neon on the second. Every layer mixes by it, so dragging the slider
@@ -120,19 +132,38 @@ fun ConnectButton(
     // rings stay where they were, and at the stable level, not connected, nothing moves.
     val turning = com.wdtt.client.ui.motion.LocalScreenShown.current &&
         if (eclipse) !reduced else (moved || state == TunnelUiState.Connecting || paused || stopping)
-    // The crescent and the corona only drift: a step 20 or 30 times a second does not show.
+    // The corona only drifts: a step 30 times a second does not show. The source of light
+    // moves about by itself: the slower it goes, the fewer steps it needs.
+    val roaming = eclipse && state == TunnelUiState.Off && stages?.failed != true
     val pause = if (!eclipse) 0L else when {
         state == TunnelUiState.Connecting || stopping || paused -> 0L
         on -> 33L
         else -> 50L
     }
-    LaunchedEffect(turning, pause) {
+    // The main screen opens — a tab chosen, the app brought back: the source sets out from the
+    // middle anew. Not while the light shows the stages: they would jump to another place.
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val roams by androidx.compose.runtime.rememberUpdatedState(roaming)
+    LaunchedEffect(shown, owner) {
+        if (shown && eclipse) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (roams) wander.open() }
+    }
+    LaunchedEffect(turning, pause, roaming) {
         if (!turning) return@LaunchedEffect
         var last = 0L
         while (true) {
-            if (pause > 0L) kotlinx.coroutines.delay(pause)
+            val wait = if (!roaming) pause else when {
+                wander.pace > 0.45f -> 10L
+                wander.pace > 0.1f -> 25L
+                else -> pause
+            }
+            if (wait > 0L) kotlinx.coroutines.delay(wait)
             withFrameNanos { t ->
-                if (last != 0L) phase += (t - last) / 1e9f * speed * motion
+                if (last != 0L) {
+                    val dt = (t - last) / 1e9f * motion
+                    if (eclipse) wander.step(dt, roaming)
+                    phase += dt * speed
+                }
                 last = t
             }
         }
@@ -281,7 +312,7 @@ fun ConnectButton(
                 if (travel.value > (goal ?: 0f)) travel.snapTo(0f)
                 if (goal != null) travel.animateTo(goal, tween(650)) else travel.animateTo(0.92f, tween(6000, easing = LinearEasing))
             }
-            // After the full circle the point is back where the crescent stands.
+            // After the full circle the light is back where the crescent stands.
             travel.value > 0.99f -> travel.snapTo(0f)
             else -> travel.animateTo(0f, tween(450))
         }
@@ -305,6 +336,9 @@ fun ConnectButton(
         failedFrom = if (failed && goal != null) goal else -1f,
         failedTo = if (failed && goal != null) goal + 1f / total else -1f,
         failed = FailedStage,
+        // Animations off: it stands still near the edge, always in the same place.
+        start = if (reduced) EclipseLight.START else wander.angle,
+        depth = if (reduced) LightWander.EDGE else wander.depth,
     )
 
     val rippling = !eclipse && on && !reduced && !stopping
@@ -522,7 +556,7 @@ fun ConnectButton(
                 })
                 .then(if (!eclipse) Modifier else Modifier.drawBehind {
                     // The light keeps its angles outside the snapshot state: worked out here too,
-                    // so the disc is drawn again (its edge, the point) whenever the light moves.
+                    // so the disc is drawn again (its edge) whenever the light moves.
                     shine()
                     val k = k()
                     val onF = onF()
@@ -535,7 +569,6 @@ fun ConnectButton(
                     drawCircle(Brush.radialGradient(0f to middle, 0.45f to middle, 1f to rim))
                     with(eclipsePainter) {
                         over(night.dark, onF, if (night.dark) 0f else k * onF)
-                        point(night.dark, (offF.value * 0.75f + runF.value * (if (failed) 0f else 1f)).coerceAtMost(1f))
                     }
                 })
                 .then(if (eclipse) Modifier else Modifier.drawBehind {

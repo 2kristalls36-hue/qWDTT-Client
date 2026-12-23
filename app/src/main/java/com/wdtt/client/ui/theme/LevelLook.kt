@@ -15,7 +15,7 @@ import com.wdtt.client.ui.festive.garlandAccent
 import com.wdtt.client.ui.home.Neon
 
 /**
- * What the normal look takes from the power level (the owner's choice, 1.5.2): one colour for
+ * What the normal look takes from the power level (the owner's choice, 1.6.0): one colour for
  * headings, buttons and links, and the light that shows what is on or main. The simple mode
  * has none of it: grey, flat and with the blue of the theme.
  */
@@ -30,9 +30,8 @@ internal data class LevelLook(
     val onMain: Color,
     /** The heading of a screen when it is not of one colour (the neon of the maximum level). */
     val heading: List<Color>?,
-    /** The main button: from [button] at the top to [buttonLow] at the bottom. */
+    /** The fill of the main button. */
     val button: Color,
-    val buttonLow: Color,
     val onButton: Color,
     /** The fill of a secondary button, over whatever lies under it. */
     val soft: Color,
@@ -40,20 +39,20 @@ internal data class LevelLook(
     companion object {
         private const val SOFT = 0.12f
 
-        private fun flat(light: Color, main: Color, onMain: Color, button: Color, buttonLow: Color, onButton: Color) =
-            LevelLook(light, light, light, main, onMain, null, button, buttonLow, onButton, light.copy(alpha = SOFT))
+        private fun flat(light: Color, main: Color, onMain: Color, button: Color, onButton: Color) =
+            LevelLook(light, light, light, main, onMain, null, button, onButton, light.copy(alpha = SOFT))
 
         fun of(level: PowerLevel, dark: Boolean, festive: Boolean): LevelLook = when (level) {
             PowerLevel.Stable -> if (dark) {
-                Color(0xFFA8D0FF).let { flat(it, it, Color(0xFF0B355D), it, Color(0xFFBCDBFF), Color(0xFF0B355D)) }
+                Color(0xFFA8D0FF).let { flat(it, it, Color(0xFF0B355D), it, Color(0xFF0B355D)) }
             } else {
-                Color(0xFF1565C0).let { flat(it, it, Color.White, it, Color(0xFF1C70CE), Color.White) }
+                Color(0xFF1565C0).let { flat(it, it, Color.White, it, Color.White) }
             }
             PowerLevel.Balanced -> if (dark) {
-                Color(0xFF4ADE80).let { flat(it, it, Color(0xFF08131F), it, Color(0xFF6BE899), Color(0xFF08131F)) }
+                Color(0xFF4ADE80).let { flat(it, it, Color(0xFF08131F), it, Color(0xFF08131F)) }
             } else {
                 // The green of the level is too light for text and under white labels: a deeper one there.
-                flat(Color(0xFF1B9E45), Color(0xFF147533), Color.White, Color(0xFF147533), Color(0xFF188239), Color.White)
+                flat(Color(0xFF1B9E45), Color(0xFF147533), Color.White, Color(0xFF147533), Color.White)
             }
             PowerLevel.Maximum -> if (festive) {
                 // New Year: the lights of the garland and its gold.
@@ -61,7 +60,7 @@ internal data class LevelLook(
                 LevelLook(
                     near = garlandAccent(dark), left = GarlandColors[0], right = GarlandColors[2],
                     main = gold, onMain = if (dark) Color(0xFF241A00) else Color.White, heading = null,
-                    button = gold, buttonLow = if (dark) Color(0xFFFFD777) else Color(0xFF936100),
+                    button = gold,
                     onButton = if (dark) Color(0xFF241A00) else Color.White, soft = gold.copy(alpha = SOFT),
                 )
             } else {
@@ -72,7 +71,7 @@ internal data class LevelLook(
                     onMain = if (dark) Color(0xFF2A0B45) else Color.White,
                     // On a light ground the pink end is too weak for letters: a deeper one.
                     heading = if (dark) listOf(neon[0], neon[2]) else listOf(Color(0xFF7A1FE0), Color(0xFFC3179F)),
-                    button = Color(0xFF5B45F5), buttonLow = Color(0xFF7A3CF6), onButton = Color.White,
+                    button = Color(0xFF5B45F5), onButton = Color.White,
                     soft = Color(0xFF8A4DFF).copy(alpha = if (dark) 0.20f else SOFT),
                 )
             }

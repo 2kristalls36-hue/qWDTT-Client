@@ -17,6 +17,7 @@ import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.home.ConnectButton
 import com.wdtt.client.ui.home.EclipseDisc
 import com.wdtt.client.ui.home.EclipseLight
+import com.wdtt.client.ui.home.LightWander
 import com.wdtt.client.ui.home.TunnelUiState
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Rule
@@ -32,6 +33,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w960dp-h1600dp-xhdpi")
 class EclipseButtonShots {
     @get:Rule val compose = createComposeRule()
+
+    private companion object { const val FILM = 20 }
 
     private fun stage(i: Int, failed: Boolean = false) = StageView(i, 6, "Подключение через звонок", failed)
 
@@ -68,6 +71,7 @@ class EclipseButtonShots {
 
     /** The way from a tap to the corona and back, a picture every 0.2 s. */
     @Test fun motion() {
+        val way = LightWander(kotlin.random.Random(1))
         val state = androidx.compose.runtime.mutableStateOf(TunnelUiState.Off)
         val at = androidx.compose.runtime.mutableStateOf<StageView?>(null)
         compose.mainClock.autoAdvance = false
@@ -75,7 +79,7 @@ class EclipseButtonShots {
             ArdttTheme("dark") {
                 Box(Modifier.size(320.dp), contentAlignment = Alignment.Center) {
                     ArdttBackdrop(level = PowerLevel.Balanced, animate = false)
-                    ConnectButton(state = state.value, blend = { 0.5f }, stages = at.value, onClick = {})
+                    ConnectButton(state = state.value, blend = { 0.5f }, stages = at.value, onClick = {}, modifier = Modifier, wander = way)
                 }
             }
         }
@@ -93,18 +97,42 @@ class EclipseButtonShots {
             compose.mainClock.advanceTimeBy(200)
             val file = java.io.File("build/outputs/roborazzi/eclipse_motion_%02d.png".format(i))
             compose.onRoot().captureRoboImage(file)
-            // Four stages of six done: the bright point stands there, not where it set out.
+            // Four stages of six done: the light has come that far and no further.
             if (i == 10) {
                 val picture = android.graphics.BitmapFactory.decodeFile(file.path)
-                fun brightness(turn: Float): Float {
-                    val a = EclipseLight.START + turn * EclipseLight.TAU
-                    val r = EclipseDisc.value * 2f
-                    val c = android.graphics.Color.valueOf(picture.getPixel((320 + r * kotlin.math.cos(a)).toInt(), (320 + r * kotlin.math.sin(a)).toInt()))
-                    return minOf(c.red(), c.green(), c.blue())
+                // [out] dp past the edge of the disc: there one layer draws, short of it another.
+                fun light(turn: Float, out: Float): Float {
+                    val a = way.angle + turn * EclipseLight.TAU
+                    val r = (EclipseDisc.value + out) * 2f
+                    return android.graphics.Color.valueOf(picture.getPixel((320 + r * kotlin.math.cos(a)).toInt(), (320 + r * kotlin.math.sin(a)).toInt())).green()
                 }
-                org.junit.Assert.assertTrue("the point is ${brightness(4 / 6f)}", brightness(4 / 6f) > 0.9f)
-                org.junit.Assert.assertTrue("the start is ${brightness(0f)}", brightness(0f) < 0.85f)
+                for (out in listOf(4f, -0.8f)) for (done in listOf(0.05f, 0.3f, 0.6f)) {
+                    org.junit.Assert.assertTrue("$out dp: done ${light(done, out)}, to do ${light(0.87f, out)}", light(done, out) > 2f * light(0.87f, out))
+                }
             }
+        }
+    }
+
+    /** The light left to itself, for the owner: a picture every 1/25 s of [FILM] seconds. */
+    @Test fun wander() {
+        org.junit.Assume.assumeTrue(System.getenv("ECLIPSE_FILM") != null)
+        val dark = System.getenv("ECLIPSE_FILM") == "dark"
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme(if (dark) "dark" else "light") {
+                Box(Modifier.size(320.dp), contentAlignment = Alignment.Center) {
+                    ArdttBackdrop(level = PowerLevel.Balanced, animate = false)
+                    ConnectButton(
+                        state = TunnelUiState.Off, blend = { if (dark) 1f else 0.5f }, stages = null, onClick = {}, modifier = Modifier,
+                        wander = androidx.compose.runtime.remember { LightWander(kotlin.random.Random(11)) },
+                    )
+                }
+            }
+        }
+        java.io.File("build/outputs/roborazzi/wander").mkdirs()
+        for (i in 0 until FILM * 25) {
+            compose.mainClock.advanceTimeBy(40)
+            compose.onRoot().captureRoboImage(java.io.File("build/outputs/roborazzi/wander/%04d.png".format(i)))
         }
     }
 

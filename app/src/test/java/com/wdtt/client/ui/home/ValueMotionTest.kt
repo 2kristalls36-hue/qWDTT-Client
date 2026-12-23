@@ -15,8 +15,4 @@ class ValueMotionTest {
         assertEquals("Ошибки", ArdttChoice(true, "Ошибки", count = 0).fullLabel)
         assertEquals("Ошибки\u00A012", ArdttChoice(true, "Ошибки", count = 12).fullLabel)
     }
-
-    @Test fun serviceOrder() {
-        assertEquals(listOf(0, 60), (0..1).map(::serviceDelay))
-    }
 }

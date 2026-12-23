@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -271,26 +269,17 @@ internal fun rowShares(need: List<Int>, shares: List<Float>, total: Int): List<I
 /**
  * One figure: the label in the top-left corner, the value in the bottom-right; one element
  * for TalkBack («label, value»).
- * [dot] — a status point before the value, as the service rows of the whitelists.
  */
 @Composable
 internal fun StatTile(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    tint: Color? = null,
-    dot: Boolean = false,
-    /** Three in a row: narrower padding and a smaller value, so a word does not break. */
-    compact: Boolean = false,
     sub: String? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val valueStyle = if (compact) {
-        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-    } else {
-        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-    }
+    val valueStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
     Column(
         modifier
             .heightIn(min = 64.dp)
@@ -299,29 +288,17 @@ internal fun StatTile(
             }
             .clip(TileShape)
             .background(scheme.surfaceVariant)
-            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        // Narrow tiles shrink a long word instead of breaking or cutting it, all of a row alike.
-        if (compact) {
-            com.wdtt.client.ui.components.control.FitText(
-                label,
-                minScale = 0.6f,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                textAlign = TextAlign.Start,
-            )
-        } else {
-            com.wdtt.client.ui.components.control.FitText(
-                label,
-                Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 2,
-                oneLineScale = 0.85f,
-                textAlign = TextAlign.Start,
-            )
-        }
+        com.wdtt.client.ui.components.control.FitText(
+            label,
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 2,
+            oneLineScale = 0.85f,
+            textAlign = TextAlign.Start,
+        )
         Spacer(Modifier.weight(1f))
         // With a sub line the glyph sits beside it, so the value gets the whole width.
         if (sub != null) {
@@ -353,15 +330,12 @@ internal fun StatTile(
                 it()
                 Box(Modifier.size(6.dp))
             }
-            if (dot && tint != null) {
-                Box(Modifier.padding(end = 6.dp).size(6.dp).background(tint, CircleShape))
-            }
             AutoSizeValue(
                 text = value,
                 style = valueStyle,
-                color = tint ?: scheme.onSurface,
-                maxSize = if (compact) 22.sp else 28.sp,
-                minSize = if (compact) 11.sp else 14.sp,
+                color = scheme.onSurface,
+                maxSize = 28.sp,
+                minSize = 14.sp,
             )
         }
     }
@@ -379,6 +353,8 @@ internal fun AutoSizeValue(
     modifier: Modifier = Modifier,
     maxSize: TextUnit,
     minSize: TextUnit,
+    /** The changed digits roll, as in the row of the main screen. */
+    rolling: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val rowSizes = LocalRowValueSize.current
@@ -452,8 +428,11 @@ internal fun AutoSizeValue(
                 }
                 val rowMin = rowSizes?.values?.minByOrNull { it.value }
                 val renderSize = if (rowMin == null || ownSize.value <= rowMin.value) ownSize else rowMin
+                val roll = if (rolling) com.wdtt.client.ui.components.control.valueRoll(text) else null
                 Text(
                     text = text,
+                    modifier = roll?.modifier ?: Modifier,
+                    onTextLayout = roll?.layout,
                     style = style.atSize(renderSize),
                     color = color,
                     maxLines = 1,
@@ -530,9 +509,10 @@ internal fun figureGlow(accent: Color) = androidx.compose.ui.graphics.Shadow(
 
 /**
  * The main figure of a sheet, large and centred: the session duration, the operator. In the
- * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.5.2), in the
+ * normal mode it stands right on the sheet with a soft glow (the owner's choice, 1.6.0), in the
  * simple one on a plate tinted by [accent], as a message ([large] false) in both. [label] above
- * it, if any.
+ * it, if any. [rolling] — a counter: digits of one width, and in the normal mode the changed
+ * ones roll.
  */
 @Composable
 internal fun HeroTile(
@@ -543,6 +523,7 @@ internal fun HeroTile(
     large: Boolean = true,
     valueModifier: Modifier = Modifier,
     valueStyle: androidx.compose.ui.text.TextStyle? = null,
+    rolling: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bare = large && !com.wdtt.client.ui.LocalSimpleMode.current
@@ -551,11 +532,12 @@ internal fun HeroTile(
     } else {
         MaterialTheme.typography.bodyLarge
     }).let { if (bare) it.copy(shadow = figureGlow(accent)) else it }
+        .let { if (bare && rolling) it.copy(fontFeatureSettings = "tnum") else it }
     Column(
         modifier
             .semantics(mergeDescendants = true) {}
-            .clip(TileShape)
-            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f)))
+            // Not clipped without a plate: the glow used to end in a level line.
+            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f), TileShape))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -574,6 +556,7 @@ internal fun HeroTile(
                 modifier = valueModifier,
                 maxSize = maxSize,
                 minSize = 24.sp,
+                rolling = bare && rolling,
             )
         } else {
             Text(

@@ -32,9 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.wdtt.client.ui.components.surface.ArdttFloatingShell
-import com.wdtt.client.ui.components.surface.lightUnder
 import com.wdtt.client.ui.theme.ArdttAlpha
 import com.wdtt.client.ui.theme.ArdttButtonLabelStyle
 import com.wdtt.client.ui.theme.ArdttElevation
@@ -174,18 +171,12 @@ fun ArdttButton(
                 )
             } else if (look != null) {
                 val radius = controlRadius()
-                // A button of its own colour (support, deletion) lights in that colour.
-                val tone = pair.container.takeIf { containerColor != null || variant == ArdttButtonVariant.Danger }
-                val low = if (tone == null) look.buttonLow else lerp(tone, Color.White, if (com.wdtt.client.ui.theme.isDarkSurface()) 0.12f else 0.04f)
+                // An even fill and a clean edge: no light, no shadow, no gradient (the owner's choice).
                 Button(
                     onClick = onClick,
                     enabled = clickable,
                     modifier = sized
-                        .then(if (clickable) Modifier.lightUnder(radius, look, tone) else Modifier)
-                        .background(
-                            if (clickable) Brush.verticalGradient(0.35f to pair.container, 1f to low) else SolidColor(disabledPair.container),
-                            RoundedCornerShape(radius),
-                        ),
+                        .background(if (clickable) pair.container else disabledPair.container, RoundedCornerShape(radius)),
                     shape = RoundedCornerShape(radius),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent,

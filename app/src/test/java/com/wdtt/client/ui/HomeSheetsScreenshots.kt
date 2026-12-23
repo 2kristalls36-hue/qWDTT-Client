@@ -65,21 +65,29 @@ class HomeSheetsScreenshots {
         Shadows.shadowOf(phone).setNetworkOperatorName(name)
     }
 
+    private fun signal() {
+        SignalHistory.clear()
+        val end = SystemClock.elapsedRealtime()
+        val levels = listOf(4, 4, 3, 3, 4, 3, 2, 2, 3, 4, 4, 4, 3, 1, 0, 1, 2, 3, 3, 4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 4)
+        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l, -125 + l * 10 + i % 3) }
+    }
+
+    /** The same form as [clear]; how long they have lasted stands in the place of the network. */
     @Test fun detected() {
         operator("МегаФон")
+        signal()
         Whitelists.pretend(ShadowNetwork.newInstance(105), detected = true, at = System.currentTimeMillis(),
             since = System.currentTimeMillis() - 2_520_000)
         shot("whitelists_detected") {
             WhitelistsSheet(Whitelists.Notice(Whitelists.Badge.Detected, System.currentTimeMillis(), false), ToneColors.Warn) {}
         }
+        for (text in listOf("МегаФон", "Длительность", "42 мин", "Уровень сигнала за 5 минут")) compose.onNodeWithText(text).assertExists()
+        for (text in listOf("Доступны", "Недоступны", "Сеть")) compose.onNodeWithText(text).assertDoesNotExist()
     }
 
     @Test fun clear() {
         operator("МегаФон")
-        SignalHistory.clear()
-        val end = SystemClock.elapsedRealtime()
-        val levels = listOf(4, 4, 3, 3, 4, 3, 2, 2, 3, 4, 4, 4, 3, 1, 0, 1, 2, 3, 3, 4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 4)
-        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l, -125 + l * 10 + i % 3) }
+        signal()
         Whitelists.pretend(ShadowNetwork.newInstance(106), detected = false, at = System.currentTimeMillis())
         shot("whitelists_clear") {
             WhitelistsSheet(Whitelists.Notice(Whitelists.Badge.Clear, System.currentTimeMillis(), false), green) {}
@@ -90,10 +98,7 @@ class HomeSheetsScreenshots {
 
     @Test fun clearSelected() {
         operator("МегаФон")
-        SignalHistory.clear()
-        val end = SystemClock.elapsedRealtime()
-        val levels = listOf(4, 4, 3, 3, 4, 3, 2, 2, 3, 4, 4, 4, 3, 1, 0, 1, 2, 3, 3, 4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 4)
-        levels.forEachIndexed { i, l -> SignalHistory.add(end - (levels.size - 1 - i) * 10_000L, l, -125 + l * 10 + i % 3) }
+        signal()
         Whitelists.pretend(ShadowNetwork.newInstance(109), detected = false, at = System.currentTimeMillis())
         shot("whitelists_clear_selected", after = {
             compose.onNode(hasContentDescription("Сейчас:", substring = true), useUnmergedTree = true)
@@ -115,6 +120,7 @@ class HomeSheetsScreenshots {
 
     @Test fun detectedOverWifi() {
         operator("МегаФон")
+        signal()
         Whitelists.pretend(ShadowNetwork.newInstance(107), detected = true, at = System.currentTimeMillis(),
             since = System.currentTimeMillis() - 2_520_000)
         shot("whitelists_detected_wifi") {

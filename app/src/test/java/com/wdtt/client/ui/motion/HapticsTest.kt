@@ -74,12 +74,27 @@ class HapticsTest {
         val played = shadow.primitiveSegmentsInPrimitiveEffects.orEmpty()
         assertEquals(1, played.size)
         assertEquals(VibrationEffect.Composition.PRIMITIVE_TICK, played[0].id)
-        assertEquals(beats(Haptic.Tick)[0].scale * 0.5f, played[0].scale, 0.01f)
+        assertEquals(beats(Haptic.Tick)[0].scale * 0.5f * FORCE, played[0].scale, 0.01f)
         // As touch feedback: the system applies the user's touch vibration strength.
         assertEquals(
             android.os.VibrationAttributes.USAGE_TOUCH,
             (shadow.vibrationAttributesFromLastVibration as android.os.VibrationAttributes).usage,
         )
+    }
+
+    /** Firmer by 30 %, but never past what the motor can: there a pulse gets longer. */
+    @Test fun everythingIsFirmer() {
+        assertEquals(1.3f, FORCE, 0f)
+        val shadow = shadowOf(vibrator)
+        shadow.setSupportedPrimitives(PRIMITIVE_LIST)
+        AppHaptics(View(app), null) { true }.perform(Haptic.Reject)
+        ShadowLooper.idleMainLooper()
+        val (first, second) = shadow.primitiveSegmentsInPrimitiveEffects.orEmpty().map { it.scale }
+        assertEquals(1f, first, 0f)
+        assertEquals(0.7f * 1.3f, second, 0.001f)
+        assertEquals(8L to (255 * 0.6f * 0.7f * 1.3f).toInt(), pulse(P_TICK, 0.6f))
+        assertEquals(14L * 13 / 10 to 255, pulse(P_CLICK, 1f))
+        assertEquals(1, pulse(P_TICK, 0f).second)
     }
 
     /** A power level is felt once; another level right after it is felt too. */

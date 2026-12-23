@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -64,6 +65,22 @@ internal fun valueRoll(text: String, count: Int? = null): ValueRoll {
         val indices = moving.keys + text.indices.filter { text[it].isDigit() }.take(added)
         val mask = Path()
         for (i in indices) mask.addRect(now.getBoundingBox(i))
+        val glow = now.layoutInput.style.shadow?.takeIf { it != Shadow.None }
+        if (glow != null) {
+            // A large figure with light round it: the light stays whole under the rolling digits
+            // (cut to their boxes, it showed as a plate), and the digits fade at the edges.
+            glow(prior, now, glow, p)
+            clipPath(mask, ClipOp.Difference) { drawText(now, shadow = Shadow.None) }
+            for (i in indices) {
+                val box = now.getBoundingBox(i)
+                val from = moving[i]?.let { prior.getBoundingBox(it) }
+                clipRect(box.left, box.top, box.right, box.bottom) {
+                    if (from != null) rolling(prior, from, box, -sign * p * box.height, 1f - p)
+                    rolling(now, box, box, if (from == null) 0f else sign * (1f - p) * box.height, p)
+                }
+            }
+            return@drawWithContent
+        }
         clipPath(mask, ClipOp.Difference) { this@drawWithContent.drawContent() }
         for (i in indices) {
             val box = now.getBoundingBox(i)
@@ -82,6 +99,34 @@ internal fun valueRoll(text: String, count: Int? = null): ValueRoll {
         frames.current = result
     }
 }
+
+/** The light round the old value goes over into the light round the new one, as strong all the way. */
+private fun DrawScope.glow(prior: TextLayoutResult, now: TextLayoutResult, shadow: Shadow, p: Float) {
+    val full = shadow.color.alpha
+    val old = full * (1f - p)
+    val new = 1f - (1f - full) / (1f - old)
+    // The shadow alone: the letters themselves all but clear (not quite, or nothing is drawn).
+    fun light(text: TextLayoutResult, alpha: Float) = drawText(
+        text, color = shadow.color.copy(alpha = 1f / 255f), shadow = shadow.copy(color = shadow.color.copy(alpha = alpha)),
+    )
+    if (old > 0f) light(prior, old)
+    if (new > 0f) light(now, new)
+}
+
+/** The digit of [text] at [from], shown in [box] and moved by [shift]; soft at the upper and lower edges of the box. */
+private fun DrawScope.rolling(text: TextLayoutResult, from: Rect, box: Rect, shift: Float, alpha: Float) {
+    val dy = box.top - from.top + shift
+    val color = text.layoutInput.style.color
+    val clear = color.copy(alpha = 0f)
+    val edges = Brush.verticalGradient(
+        0f to clear, ROLL_EDGE to color, 1f - ROLL_EDGE to color, 1f to clear,
+        startY = box.top - dy, endY = box.bottom - dy,
+    )
+    translate(box.left - from.left, dy) { drawText(text, brush = edges, alpha = alpha, shadow = Shadow.None) }
+}
+
+/** Above and below a digit at rest there is more room than this share of its line. */
+private const val ROLL_EDGE = 0.14f
 
 @Composable
 internal fun DrawnCheck(tint: Color, modifier: Modifier) {

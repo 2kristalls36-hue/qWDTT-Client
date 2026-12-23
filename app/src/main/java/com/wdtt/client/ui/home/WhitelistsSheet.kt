@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +30,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +48,7 @@ import kotlin.math.floor
 /** Words of the card on whitelists (interface text rules in CLAUDE.md). */
 internal object WhitelistsText {
     fun title(badge: Whitelists.Badge) = when (badge) {
-        Whitelists.Badge.Detected -> "Обнаружены белые списки в мобильной сети"
+        Whitelists.Badge.Detected -> "Обнаружены белые списки"
         Whitelists.Badge.Clear -> "Белые списки не обнаружены"
         Whitelists.Badge.Unavailable, Whitelists.Badge.Unknown -> "Проверка белых списков недоступна"
     }
@@ -61,11 +57,6 @@ internal object WhitelistsText {
     const val OPERATOR_UNKNOWN = "Не определён"
     const val NETWORK = "Сеть"
     const val NETWORK_MOBILE = "Мобильная"
-    const val LISTED = "Сервисы из белых списков"
-    const val LISTED_VALUE = "Доступны"
-    const val OTHERS = "Остальные сервисы"
-    const val OTHERS_VALUE = "Недоступны"
-    const val DETECTED = "Обнаружены"
     const val DURATION = "Длительность"
     const val CHECKED = "Проверено"
     /** Checked over Wi‑Fi: the network tile stays «Мобильная», the time says where it was checked. */
@@ -77,19 +68,15 @@ internal object WhitelistsText {
         val minutes = (now - at).coerceAtLeast(0L) / 60_000L
         if (minutes < 1) return "только что"
         if (minutes < 60) return "$minutes ${plural(minutes, "минуту", "минуты", "минут")} назад"
-        return day(at, now, zone, "сегодня ")
+        return day(at, now, zone)
     }
 
-    /** «в 14:32» (today), «вчера в 23:10», «11 декабря в 23:10»: when the whitelists were found. */
-    fun detected(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
-        if (at <= 0L) "—" else day(at, now, zone, "")
-
-    private fun day(at: Long, now: Long, zone: java.time.ZoneId, todayPrefix: String): String {
+    private fun day(at: Long, now: Long, zone: java.time.ZoneId): String {
         val then = java.time.Instant.ofEpochMilli(at).atZone(zone)
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val time = "%d:%02d".format(then.hour, then.minute)
         return when (then.toLocalDate()) {
-            today -> "${todayPrefix}в $time"
+            today -> "сегодня в $time"
             today.minusDays(1) -> "вчера в $time"
             else -> "${then.dayOfMonth} ${MONTHS[then.monthValue - 1]} в $time"
         }
@@ -123,14 +110,12 @@ internal object WhitelistsText {
 }
 
 /**
- * Whitelists of the mobile network in detail: the operator, how the network was checked,
- * what answers, when they were found, how long they have gone on and when it was checked.
- * Opened from the badge under the logo.
+ * Whitelists of the mobile network in detail: the operator, how long they have gone on, when
+ * the network was checked and its signal. Opened from the badge under the profile.
  */
 @Composable
 internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val detected = notice.badge == Whitelists.Badge.Detected
     val details = remember(notice) { Whitelists.details(context) }
     // Once a minute while open: the duration and «только что» move on.
     var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(homeTimeMillis()) }
@@ -161,33 +146,11 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
             )
         }
         val checked = if (notice.at > 0L) WhitelistsText.checked(notice.at, now) else null
-        val network = WhitelistsText.NETWORK_MOBILE
-        // A third of a row is too narrow for «при Wi‑Fi»: there the title already names the mobile network.
-        fun checkedLabel(narrow: Boolean) =
-            if (notice.overWifi && !narrow) WhitelistsText.CHECKED_OVER_WIFI else WhitelistsText.CHECKED
+        val checkedLabel = if (notice.overWifi) WhitelistsText.CHECKED_OVER_WIFI else WhitelistsText.CHECKED
         val operator = details.operator ?: WhitelistsText.OPERATOR_UNKNOWN
         when (notice.badge) {
-            Whitelists.Badge.Detected -> {
-                TileGroup(Modifier.layoutId(SheetStretch)) {
-                    TileRow {
-                        RevealedTile(0, WhitelistsText.LISTED, WhitelistsText.LISTED_VALUE, AnswerGreen, cell())
-                        RevealedTile(1, WhitelistsText.OTHERS, WhitelistsText.OTHERS_VALUE, ToneColors.Warn, cell())
-                    }
-                    // When, for how long and when checked: three short values in one row.
-                    if (details.since > 0L || checked != null) TileRow {
-                        if (details.since > 0L) {
-                            StatTile(WhitelistsText.DETECTED, WhitelistsText.detected(details.since, now), cell(), compact = true)
-                            StatTile(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), cell(), compact = true)
-                        }
-                        if (checked != null) StatTile(checkedLabel(details.since > 0L), checked, cell(), compact = details.since > 0L)
-                    }
-                    TileRow {
-                        StatTile(WhitelistsText.OPERATOR, operator, cell())
-                        StatTile(WhitelistsText.NETWORK, network, cell())
-                    }
-                }
-            }
-            Whitelists.Badge.Clear -> {
+            // One form for both answers (the owner's choice): the colour and the title tell them apart.
+            Whitelists.Badge.Detected, Whitelists.Badge.Clear -> {
                 val chart = SignalHistory.supported
                 CompactOperatorTile(
                     operator, tone,
@@ -195,8 +158,13 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                         .heightIn(min = 64.dp, max = 72.dp),
                 )
                 TileRow {
-                    StatTile(WhitelistsText.NETWORK, network, cell())
-                    if (checked != null) StatTile(checkedLabel(false), checked, cell())
+                    // The network is always the mobile one; with whitelists on, how long they have lasted says more.
+                    if (notice.badge == Whitelists.Badge.Detected && details.since > 0L) {
+                        StatTile(WhitelistsText.DURATION, WhitelistsText.duration(now - details.since), cell())
+                    } else {
+                        StatTile(WhitelistsText.NETWORK, WhitelistsText.NETWORK_MOBILE, cell())
+                    }
+                    if (checked != null) StatTile(checkedLabel, checked, cell())
                 }
                 if (chart) SignalChart(Modifier.layoutId(SheetStretch))
             }
@@ -206,25 +174,10 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                         else "Не удалось проверить мобильную сеть.",
                     tone, Modifier.layoutId(SheetStretch).fillMaxWidth(), large = false,
                 )
-                if (checked != null) StatTile(checkedLabel(false), checked, Modifier.fillMaxWidth())
+                if (checked != null) StatTile(checkedLabel, checked, Modifier.fillMaxWidth())
             }
         }
     }
-}
-
-/** A service tile shown once on opening: fades in and rises 4 dp, 60 ms after the previous. */
-@Composable
-private fun RevealedTile(index: Int, label: String, value: String, tint: Color, modifier: Modifier) {
-    val instant = com.wdtt.client.ui.components.control.instantValues()
-    val reveal = remember { androidx.compose.animation.core.Animatable(if (instant) 1f else 0f) }
-    androidx.compose.runtime.LaunchedEffect(instant) {
-        if (instant) reveal.snapTo(1f)
-        else reveal.animateTo(1f, androidx.compose.animation.core.tween(300, serviceDelay(index)))
-    }
-    StatTile(label, value, modifier.graphicsLayer {
-        alpha = reveal.value
-        translationY = 4.dp.toPx() * (1f - reveal.value)
-    }, tint = tint, dot = true)
 }
 
 @Composable
@@ -240,8 +193,8 @@ private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier
     Column(
         modifier
             .semantics(mergeDescendants = true) {}
-            .clip(RoundedCornerShape(16.dp))
-            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f)))
+            // Not clipped without a plate: the glow used to end in a level line under the name.
+            .then(if (bare) Modifier else Modifier.background(accent.copy(alpha = 0.12f), RoundedCornerShape(16.dp)))
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,7 +207,8 @@ private fun CompactOperatorTile(value: String, accent: Color, modifier: Modifier
         AutoSizeValue(
             text = value,
             style = valueStyle,
-            color = accent,
+            // Large letters: 3 to 1. The orange of the badge was lost on a light sheet.
+            color = com.wdtt.client.ui.theme.ArdttSurface.readable(accent, scheme.surfaceVariant, 3f),
             maxSize = valueStyle.fontSize,
             minSize = 24.sp,
         )
@@ -450,8 +404,3 @@ internal fun signalPowerColor(dbm: Int): Color {
 
 internal fun signalColor(level: Int): Color =
     SignalBarColors[level.coerceIn(0, SignalHistory.MAX_LEVEL)]
-
-/** As the active subscription in the profile card. */
-private val AnswerGreen = Color(0xFF22C55E)
-
-internal fun serviceDelay(index: Int) = index * 60

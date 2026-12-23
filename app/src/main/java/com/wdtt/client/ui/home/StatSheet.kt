@@ -222,10 +222,10 @@ internal fun StatSheet(
     var end by remember(data) { mutableLongStateOf(elapsed()) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(connected, data, owner) {
-        if (connected) owner.lifecycle.everyWhileVisible({ 1000L }) {
-            now = wall()
-            end = elapsed()
-        }
+        if (connected) owner.lifecycle.everyWhileVisible({ 1000L }) { end = elapsed() }
+    }
+    LaunchedEffect(connected, since, owner) {
+        if (connected) owner.lifecycle.everyWhileVisible({ toNextSecond(wall() - since) }) { now = wall() }
     }
     val all = data.samples
     val sessionMs = when {
@@ -289,7 +289,7 @@ internal fun StatSheet(
             )
             kind == StatKind.Time -> TileGroup(Modifier.layoutId(SheetStretch), firstShare = 1.3f) {
                 val duration = sessionDuration(now - since)
-                HeroTile(duration, accent, Modifier.fillMaxWidth(),
+                HeroTile(duration, accent, Modifier.fillMaxWidth(), rolling = true,
                     valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
                 val zone = ZoneId.systemDefault()
                 val start = Instant.ofEpochMilli(since).atZone(zone)

@@ -109,7 +109,7 @@ fun ArdttBackdrop(
     modifier: Modifier = Modifier,
     level: PowerLevel,
     animate: Boolean = true,
-    /** The tunnel works: the glows are a little brighter (the owner's choice, 1.5.2). */
+    /** The tunnel works: the glows are a little brighter (the owner's choice, 1.6.0). */
     lit: Boolean = false,
 ) {
     val colors = glowColors(level)

@@ -37,10 +37,8 @@ class LevelLookTest {
     }
 
     @Test fun labelsReadOnTheMainButton() = each { name, look, _ ->
-        for (fill in listOf(look.button, look.buttonLow)) {
-            val c = contrast(look.onButton, fill)
-            assertTrue("$name: label $c", c >= 4.5f)
-        }
+        val c = contrast(look.onButton, look.button)
+        assertTrue("$name: label $c", c >= 4.5f)
         assertTrue("$name: on main", contrast(look.onMain, look.main) >= 4.5f)
     }
 

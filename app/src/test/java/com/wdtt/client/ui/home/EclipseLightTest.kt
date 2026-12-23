@@ -34,9 +34,38 @@ class EclipseLightTest {
         }
     }
 
-    @Test fun thePointGoesRoundWithTheStages() {
-        assertEquals(EclipseLight.START, light(run = 1f).point, 0.001f)
-        assertEquals(EclipseLight.START + EclipseLight.TAU / 2, light(run = 1f, travel = 0.5f).point, 0.001f)
+    /** The strength near the disc a share [way] of the turn on from where the round begins. */
+    private fun EclipseLight.nearAt(way: Float) = near[(EclipseLight.turns(EclipseLight.START + way * EclipseLight.TAU) * n).toInt()]
+
+    @Test fun theLightGoesRoundWithTheStages() {
+        val l = light(run = 1f, travel = 4 / 6f)
+        for (way in listOf(0.05f, 0.3f, 0.6f)) assertTrue("done at $way: ${l.nearAt(way)}", l.nearAt(way) > 0.85f)
+        for (way in listOf(0.8f, 0.87f)) assertTrue("ahead at $way: ${l.nearAt(way)}", l.nearAt(way) < 0.25f)
+    }
+
+    private fun source(at: Float, depth: Float) =
+        EclipseLight().apply { update(0f, 1f, 0f, 0f, 0f, 0f, green, neon, 0f, start = at, depth = depth) }
+
+    /** Wherever the source is behind the disc, its light has no seam and closes on itself. */
+    @Test fun theCrescentHasNoSeam() {
+        for (depth in 0..9) for (place in 0..24) {
+            val l = source(place * 0.5f - 6f, depth / 10f)
+            assertTrue("near at $place, $depth: ${steepest(l.near)}", steepest(l.near) < 0.12f)
+            assertEquals(l.near[0], l.near[n], 0.02f)
+            assertEquals(l.far[0], l.far[n], 0.02f)
+        }
+    }
+
+    /** Near the edge — a bright crescent on its side only; in the middle — a faint even rim. */
+    @Test fun theLightShowsWhereTheSourceIs() {
+        val edge = source(EclipseLight.START, LightWander.EDGE)
+        assertTrue("${edge.nearAt(0f)}", edge.nearAt(0f) > 0.85f)
+        assertTrue("${edge.nearAt(0.5f)}", edge.nearAt(0.5f) < 0.1f)
+        val middle = source(EclipseLight.START, 0f)
+        assertTrue("${middle.near.min()} ${middle.near.max()}", middle.near.min() > 0.1f && middle.near.max() < 0.25f)
+        assertEquals(middle.near.min(), middle.near.max(), 0.001f)
+        // The nearer to the edge, the brighter.
+        for (d in 1..8) assertTrue(source(0f, d / 10f).near.max() > source(0f, (d - 1) / 10f).near.max())
     }
 
     @Test fun connectedTheLightIsAllRound() {

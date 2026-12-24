@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material3.HorizontalDivider
@@ -55,7 +54,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -66,10 +64,9 @@ import com.wdtt.client.ui.theme.NEON_FLOW_MS
 import com.wdtt.client.ui.theme.drawFlowingNeon
 import com.wdtt.client.ui.theme.BrandWordmark
 
-/** Where the app's source code, the project it is built on and its licence are. */
+/** Where the app's source code and its licence are; the project it is built on is named in the README. */
 internal object AboutLinks {
     const val SOURCE = "https://github.com/2kristalls36-hue/qWDTT-Client"
-    const val QWDTT = "https://github.com/SpaceNeuroX/proxy-turn-vk-android"
     const val LICENCE = "https://github.com/2kristalls36-hue/qWDTT-Client/blob/main/LICENSE"
     /** The page of voluntary support (CloudTips); empty — the «Поддержка» section is not shown. */
     const val DONATE = "https://pay.cloudtips.ru/p/7edaf342"
@@ -77,9 +74,8 @@ internal object AboutLinks {
 
 /**
  * «О приложении», opened by a long press on the logo of the main screen: a card in the
- * middle of the screen with the banner of the brand, the version,
- * what the app is for and links to its source code, to qWDTT it is built on and to its
- * licence. It comes in with a short rise and goes with a tap beside it or «Назад».
+ * middle of the screen with the banner of the brand, the version and links to its source
+ * code and licence. It comes in with a short rise and goes with a tap beside it or «Назад».
  */
 @Composable
 fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
@@ -136,12 +132,6 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
-                Text(
-                    "Приложение для подключения к серверу qWDTT по подписке.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -158,12 +148,13 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                     }
                     AboutLink(Icons.Outlined.Code, "Исходный код", "2kristalls36-hue/qWDTT-Client") { open(AboutLinks.SOURCE) }
                     AboutDivider()
-                    AboutLink(Icons.Outlined.Handshake, "Основано на qWDTT", "SpaceNeuroX/proxy-turn-vk-android") { open(AboutLinks.QWDTT) }
-                    AboutDivider()
                     AboutLink(Icons.Outlined.Gavel, "Лицензия", "GNU GPL v3") { open(AboutLinks.LICENCE) }
                     if (AboutLinks.DONATE.isNotBlank()) {
-                        AboutDivider()
-                        AboutLink(Icons.Outlined.LocalCafe, SupportText.TITLE, "pay.cloudtips.ru") { open(AboutLinks.DONATE) }
+                        // In the coffee colours of the support card in the settings (the owner's decision).
+                        AboutLink(
+                            Icons.Outlined.LocalCafe, SupportText.TITLE, "pay.cloudtips.ru",
+                            coffee = if (com.wdtt.client.ui.theme.isDarkSurface()) SupportColors.Night else SupportColors.Day,
+                        ) { open(AboutLinks.DONATE) }
                     }
                 }
             }
@@ -202,11 +193,15 @@ internal fun AboutHeader() {
 
 /** One link: its sign in a round plate, what it is, where it leads, the «opens outside» mark. */
 @Composable
-private fun AboutLink(icon: ImageVector, title: String, address: String, external: Boolean = true, onClick: () -> Unit) {
+private fun AboutLink(
+    icon: ImageVector, title: String, address: String, external: Boolean = true,
+    coffee: SupportColors.Set? = null, onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (coffee != null) Modifier.background(coffee.container) else Modifier)
             .clickable(role = Role.Button, onClickLabel = if (external) "Открыть ссылку" else "Открыть", onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -216,17 +211,17 @@ private fun AboutLink(icon: ImageVector, title: String, address: String, externa
             Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(com.wdtt.client.ui.theme.mainColor().copy(alpha = 0.12f)),
+                .background(coffee?.button ?: com.wdtt.client.ui.theme.mainColor().copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = com.wdtt.client.ui.theme.mainColor(), modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = coffee?.onButton ?: com.wdtt.client.ui.theme.mainColor(), modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = coffee?.label ?: scheme.onSurface)
             Text(
                 address,
                 style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
+                color = coffee?.body ?: scheme.onSurfaceVariant,
                 // A long address breaks at a slash instead of losing its end.
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -236,7 +231,7 @@ private fun AboutLink(icon: ImageVector, title: String, address: String, externa
             Icon(
                 Icons.AutoMirrored.Outlined.OpenInNew,
                 contentDescription = null,
-                tint = scheme.outline,
+                tint = coffee?.label ?: scheme.outline,
                 modifier = Modifier.size(18.dp),
             )
         }

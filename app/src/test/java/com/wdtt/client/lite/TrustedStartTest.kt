@@ -37,16 +37,12 @@ class TrustedStartTest {
     private val isEnded = AccountCalls.isEnded
     private var asked = 0
     private lateinit var profileId: String
-    private var globalLink = ""
 
     @Before fun setUp() {
         com.wdtt.client.testing.FakeAndroidKeyStore.install()
         AccountCalls.create = { _, _ -> asked++; Result.failure(IllegalStateException("offline")) }
         AccountCalls.isEnded = { _, _ -> asked++; false }
         runBlocking {
-            // No call link anywhere: not in the profile, not the default one in the settings.
-            globalLink = SettingsStore(context).globalVkHashes.first()
-            SettingsStore(context).saveGlobalVkHashes("")
             // A profile without a call link.
             val profile = ProfilesStore(context).createProfile("Сервер", "203.0.113.7", "", 9, 9000, "test-password")
             profileId = profile.id
@@ -61,7 +57,6 @@ class TrustedStartTest {
         runBlocking {
             lite.saveConnectMethod(ConnectMethod.Default)
             ProfilesStore(context).deleteProfile(profileId)
-            SettingsStore(context).saveGlobalVkHashes(globalLink)
         }
     }
 
@@ -88,15 +83,6 @@ class TrustedStartTest {
         // When the pause ends: the account's calls are asked for.
         assertEquals(TunnelActions.Problem.NoAccountCalls, work { TunnelActions.prepareActive(context) })
         assertTrue(asked > 0)
-    }
-
-    @Test fun callLinkOfflineCreatesNoLink() {
-        runBlocking { lite.saveConnectMethod(ConnectMethod.CallLink) }
-        assertEquals(TunnelActions.Problem.NoCallLink, work { TunnelActions.prepareActive(context, offline = true) })
-        signIn()
-        // The link is made when the pause ends, not now.
-        assertNull(work { TunnelActions.prepareActive(context, offline = true) })
-        assertEquals("", runBlocking { SettingsStore(context).vkHashes.first() })
     }
 
     @Test fun teamsIsTheSameOffline() {

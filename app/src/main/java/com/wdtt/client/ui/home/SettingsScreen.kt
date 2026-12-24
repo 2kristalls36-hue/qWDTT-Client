@@ -102,13 +102,12 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     // The way of connecting (VK Teams by default), then the VK account: the way
-                    // itself, the way on when VK Teams is unavailable, or call links made by it.
+                    // itself, or the way on when VK Teams is unavailable.
                     var vkSignedIn by com.wdtt.client.ui.profiles.rememberVkSignedIn()
                     var vkBusy by remember { mutableStateOf(false) }
                     var confirmSignOut by remember { mutableStateOf(false) }
                     var vkNote by remember { mutableStateOf<String?>(null) }
                     val method by lite.connectMethod.collectAsStateWithLifecycle(com.wdtt.client.lite.ConnectMethod.Default)
-                    val linkMode = method == com.wdtt.client.lite.ConnectMethod.CallLink
                     val tunnelRunning by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
                     val tunnelConnecting by com.wdtt.client.TunnelManager.isConnecting.collectAsStateWithLifecycle()
                     val methodLocked = tunnelRunning || tunnelConnecting
@@ -180,18 +179,12 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                         // VK Teams needs nothing from the account until it is unavailable.
                                         vkNote = null
                                         haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                                    } else if (!linkMode) {
+                                    } else {
                                         // Right after sign-in the account's calls for the power level are prepared.
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.PREPARING
                                         val level = lite.powerLevel.first()
                                         val made = com.wdtt.client.lite.AccountCalls.ensure(context, level.calls)
                                         vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.READY }, { com.wdtt.client.ui.profiles.VkAccountText.notPrepared(it) })
-                                        haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
-                                    } else {
-                                        // With a call link: a link is created and saved as the default.
-                                        vkNote = com.wdtt.client.ui.profiles.VkAccountText.CREATING
-                                        val made = com.wdtt.client.lite.TunnelActions.createDefaultCallLink(context)
-                                        vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.CREATED }, { com.wdtt.client.ui.profiles.VkAccountText.notCreated(it) })
                                         haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
                                     }
                                     vkBusy = false
@@ -199,71 +192,6 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
-
-                        // Connecting with a call link and no account (VK closed anonymous
-                        // joining): its link settings show with it.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = linkMode,
-                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
-                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-                        ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Default call link: used by profiles without their own link.
-                        val defaultLink by settings.globalVkHashes.collectAsStateWithLifecycle("")
-                        var linkDraft by remember(defaultLink) { mutableStateOf(defaultLink) }
-                        Text(
-                            com.wdtt.client.ui.profiles.VkAccountText.DEFAULT_TITLE,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        Hint(com.wdtt.client.ui.profiles.VkAccountText.DEFAULT_HINT)
-                        com.wdtt.client.ui.components.control.ArdttTextField(
-                            value = linkDraft,
-                            onValueChange = { linkDraft = it },
-                            placeholder = "https://vk.com/call/join/…",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (linkDraft.trim() != defaultLink.trim()) {
-                            ArdttButton(
-                                text = "Сохранить",
-                                onClick = {
-                                    scope.launch {
-                                        com.wdtt.client.lite.TunnelActions.saveDefaultCallLink(context, linkDraft)
-                                        vkNote = null
-                                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (vkSignedIn) {
-                            var creating by remember { mutableStateOf(false) }
-                            ArdttButton(
-                                text = if (defaultLink.isBlank()) com.wdtt.client.ui.profiles.VkAccountText.CREATE_LINK else com.wdtt.client.ui.profiles.VkAccountText.CREATE_NEW_LINK,
-                                variant = ArdttButtonVariant.Outlined,
-                                busy = creating,
-                                enabled = !creating && !vkBusy,
-                                onClick = {
-                                    scope.launch {
-                                        creating = true
-                                        vkNote = com.wdtt.client.ui.profiles.VkAccountText.CREATING
-                                        val made = com.wdtt.client.lite.TunnelActions.createDefaultCallLink(context)
-                                        vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.CREATED }, { com.wdtt.client.ui.profiles.VkAccountText.notCreated(it) })
-                                        haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
-                                        creating = false
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            // A dead link replaced by a new call (TunnelManager.recreateCallLinkOrStop).
-                            val recreate by lite.recreateCallLink.collectAsStateWithLifecycle(true)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SwitchLine(com.wdtt.client.ui.profiles.VkAccountText.RECREATE_TITLE, recreate) { scope.launch { lite.saveRecreateCallLink(it) } }
-                                Hint(if (recreate) com.wdtt.client.ui.profiles.VkAccountText.RECREATE_ON else com.wdtt.client.ui.profiles.VkAccountText.RECREATE_OFF)
-                            }
-                        }
-                        }
-                        }
                     }
                     if (confirmSignOut) {
                         com.wdtt.client.ui.components.surface.ArdttDialog(

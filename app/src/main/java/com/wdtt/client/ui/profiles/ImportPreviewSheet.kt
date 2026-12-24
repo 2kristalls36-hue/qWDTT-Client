@@ -43,7 +43,7 @@ private val Good = Color(0xFF22C55E)
 
 /**
  * Card shown before a profile is added: the server is asked about each profile
- * (reachable, free places for devices, subscription end, VK call link) and only then
+ * (reachable, free places for devices, subscription end) and only then
  * «Добавить» saves it. Adding is allowed in any case, also before the answer; the card only informs.
  */
 @Composable
@@ -126,19 +126,6 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
                     if (sub.untilText.isEmpty()) sub.hint else "${sub.hint}\nДействует ${sub.untilText}.",
                 )
             }
-        }
-        val ctx = LocalContext.current
-        val defaultLink by remember { com.wdtt.client.SettingsStore(ctx).globalVkHashes }.collectAsState("")
-        // The call link is checked only for connecting with a call link and no VK account.
-        val linkMode by remember { com.wdtt.client.lite.LiteSettings(ctx).callLinkMode }.collectAsState(false)
-        if (!linkMode) {
-            // Connecting through the VK account: nothing to check here.
-        } else if (profile.vkHashes.isBlank() && defaultLink.isNotBlank()) {
-            CheckLine(Good, "Ссылка на звонок VK не указана.\nБудет использоваться ссылка из настроек.")
-        } else if (profile.vkHashes.isBlank()) {
-            CheckLine(ToneColors.Warn, "Ссылка на звонок VK не указана.\nЕё можно добавить в настройках профиля.")
-        } else {
-            CheckLine(Good, "Ссылка на звонок VK указана.")
         }
     }
 }

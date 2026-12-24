@@ -412,7 +412,7 @@ func teamsErrorSummary(resp map[string]interface{}) string {
 	for _, key := range []string{"error_code", "error_msg", "code", "statusCode", "statusText", "reason"} {
 		switch v := teamsFind(resp, key).(type) {
 		case string:
-			parts = append(parts, key+"="+truncateVKCallsLog(v, 120))
+			parts = append(parts, key+"="+truncateLog(v, 120))
 		case float64:
 			parts = append(parts, key+"="+strconv.FormatInt(int64(v), 10))
 		}
@@ -437,4 +437,12 @@ func teamsWorkerPlan(requested, perCall int) (total, groupSize int) {
 		total = 1
 	}
 	return total, groupSize
+}
+
+// truncateLog обрезает строку для журнала.
+func truncateLog(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }

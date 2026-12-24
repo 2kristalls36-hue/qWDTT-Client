@@ -12,13 +12,12 @@ import java.net.URLEncoder
 object ProfileTransfer {
     private const val DEFAULT_DTLS_PORT = 56000
 
-    /** Same format as qWDTT export, so the link opens in qWDTT and qWDTT Client. Carries the VK call link. */
+    /** Same format as qWDTT export, so the link opens in qWDTT and qWDTT Client. A call link it came with stays in it. */
     suspend fun link(context: Context, profile: ConnectionProfile): String {
-        val hashes = profile.vkHashes.ifBlank { SettingsStore(context).globalVkHashes.first() }
         fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
         val peer = PeerAddress.ensurePort(profile.peer, DEFAULT_DTLS_PORT)
         val dk = if (profile.diagKey.isNotBlank()) "&dk=" + enc(profile.diagKey) else ""
-        return "qwdtt://config?name=${enc(profile.name)}&peer=${enc(peer)}&hashes=${enc(hashes)}" +
+        return "qwdtt://config?name=${enc(profile.name)}&peer=${enc(peer)}&hashes=${enc(profile.vkHashes)}" +
             "&workers=${profile.workersPerHash}&port=${profile.listenPort}&pass=${enc(profile.password)}$dk"
     }
 

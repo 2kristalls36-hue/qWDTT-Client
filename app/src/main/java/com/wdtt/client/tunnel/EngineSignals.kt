@@ -9,8 +9,7 @@ internal object EngineSignals {
     private const val RECOVERY_PREFIX = "RECOVERY|"
 
     /**
-     * `VK_WAIT|<seconds>`: the engine waits out a VK limit (flood control, a pause after
-     * a captcha) and retries by itself; 0 — the wait is over. Null — not this signal.
+     * `VK_WAIT|<seconds>`: the engine waits out a VK limit (flood control) and retries by itself; 0 — the wait is over. Null — not this signal.
      */
     fun vkWaitSeconds(line: String): Int? {
         if (!line.startsWith(VK_WAIT_PREFIX)) return null

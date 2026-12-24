@@ -24,10 +24,10 @@ func resetCredentialCaches(t *testing.T) {
 	})
 }
 
-func putCreds(cacheID int, link string, expires time.Time) {
+func putCreds(cacheID int, expires time.Time) {
 	cache := getStreamCache(cacheID * streamsPerCache)
 	cache.mutex.Lock()
-	cache.creds = TurnCredentials{Username: "u" + link, Password: "p", ServerAddrs: []string{"203.0.113.1:19302"}, ExpiresAt: expires, Link: link}
+	cache.creds = TurnCredentials{Username: "u", Password: "p", ServerAddrs: []string{"203.0.113.1:19302"}, ExpiresAt: expires, MintedAt: time.Now(), Link: teamsLinkPlaceholder}
 	cache.mutex.Unlock()
 }
 
@@ -37,9 +37,9 @@ func TestCredsStoreReusedOnlyOnTheSameNetwork(t *testing.T) {
 	now := time.Now()
 
 	setupCredsStore(path, "net-A", now)
-	putCreds(10, "hash1", now.Add(8*time.Minute)) // group 1: kept
-	putCreds(20, "hash1", now.Add(time.Minute))   // group 2: too little left to reuse
-	putCreds(99, "hash1", now.Add(8*time.Minute)) // diagnostics/ping: never saved
+	putCreds(10, now.Add(8*time.Minute)) // group 1: kept
+	putCreds(20, now.Add(time.Minute))   // group 2: too little left to reuse
+	putCreds(99, now.Add(8*time.Minute)) // diagnostics/ping: never saved
 	persistCreds()
 
 	info, err := os.Stat(path)
@@ -58,8 +58,8 @@ func TestCredsStoreReusedOnlyOnTheSameNetwork(t *testing.T) {
 	if !credsPreloaded(10) || credsPreloaded(20) || credsPreloaded(99) {
 		t.Fatal("wrong caches marked as preloaded")
 	}
-	u, _, addrs, err := getVkCredsCached(t.Context(), "hash1", 100)
-	if err != nil || u != "uhash1" || len(addrs) != 1 {
+	u, _, addrs, err := getVkCredsCached(t.Context(), teamsLinkPlaceholder, 100)
+	if err != nil || u != "u" || len(addrs) != 1 {
 		t.Fatalf("group 1 did not get the stored credentials: %q %v %v", u, addrs, err)
 	}
 
@@ -81,7 +81,7 @@ func TestCredsStoreDropsInvalidatedCredentials(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vk_turn_cache.json")
 	now := time.Now()
 	setupCredsStore(path, "net-A", now)
-	putCreds(10, "hash1", now.Add(8*time.Minute))
+	putCreds(10, now.Add(8*time.Minute))
 	persistCreds()
 
 	getStreamCache(100).invalidate(100)
@@ -117,12 +117,12 @@ func TestCredsStoreKeepsOtherProcessesEntries(t *testing.T) {
 	now := time.Now()
 
 	setupCredsStore(path, "net-A", now) // the first process: group 1
-	putCreds(10, "hash1", now.Add(8*time.Minute))
+	putCreds(10, now.Add(8*time.Minute))
 	persistCreds(10)
 
 	resetCredentialCaches(t) // another process, started meanwhile: group 2
 	setupCredsStore(path, "net-A", now)
-	putCreds(20, "hash1", now.Add(8*time.Minute))
+	putCreds(20, now.Add(8*time.Minute))
 	persistCreds(20)
 
 	resetCredentialCaches(t)

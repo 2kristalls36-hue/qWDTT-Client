@@ -57,7 +57,6 @@ func TestIsVKLimitError(t *testing.T) {
 		"error_code:29 Rate limit reached",
 		"error_code: 29",
 		"TURN allocate: error 29",
-		"CAPTCHA_WAIT_REQUIRED: global lockout active",
 	}
 	for _, m := range limited {
 		if !isVKLimitError(errors.New(m)) {
@@ -104,19 +103,14 @@ func TestCredsRetryDelay(t *testing.T) {
 		attempt int
 		base    time.Duration
 	}{{1, 2 * time.Second}, {2, 4 * time.Second}, {5, 32 * time.Second}, {6, time.Minute}, {40, time.Minute}} {
-		d := credsRetryDelay(network, c.attempt, 0, time.Time{})
+		d := credsRetryDelay(network, c.attempt, 0)
 		if d < c.base || d >= c.base+time.Second {
 			t.Fatalf("network, attempt %d: delay %v, want [%v, %v)", c.attempt, d, c.base, c.base+time.Second)
 		}
 	}
 
 	flood := errors.New("Flood control")
-	if d := credsRetryDelay(flood, 1, 1, time.Time{}); d < time.Minute || d >= time.Minute+10*time.Second {
+	if d := credsRetryDelay(flood, 1, 1); d < time.Minute || d >= time.Minute+10*time.Second {
 		t.Fatalf("flood: delay %v, want about a minute", d)
-	}
-	// A captcha lockout longer than the backoff is waited out to its end.
-	until := time.Now().Add(3 * time.Minute)
-	if d := credsRetryDelay(errors.New("CAPTCHA_WAIT_REQUIRED"), 1, 1, until); d < 3*time.Minute-time.Second || d > 3*time.Minute+4*time.Second {
-		t.Fatalf("lockout: delay %v, want the rest of the lockout", d)
 	}
 }

@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** «Способ подключения» in the settings: VK Teams by default, the call link brings its settings. */
+/** «Способ подключения» in the settings: VK Teams by default, or the VK account. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
@@ -63,7 +63,7 @@ class ConnectMethodSettingsTest {
         }
     }
 
-    @Test fun teamsByDefaultAndTheCallLinkBringsItsSettings() {
+    @Test fun teamsByDefaultAndTheAccountAsksToSignIn() {
         compose.mainClock.autoAdvance = false
         runBlocking { LiteSettings(compose.activity).saveConnectMethod(ConnectMethod.Default) }
         step(800)
@@ -73,16 +73,16 @@ class ConnectMethodSettingsTest {
 
         assert(shown("СПОСОБ ПОДКЛЮЧЕНИЯ")) { "no «Способ подключения» section" }
         ConnectMethod.entries.forEach { assert(shown(it.title)) { "no choice «${it.title}»" } }
-        assert(shown("без аккаунта VK и ссылки на звонок")) { "the VK Teams hint is not shown" }
+        assert(shown("без аккаунта VK")) { "the VK Teams hint is not shown" }
         assert(shown("Для подключения через VK Teams вход не требуется.")) { "the account line does not follow VK Teams" }
-        assert(!shown("Ссылка на звонок по умолчанию")) { "call link settings shown with VK Teams" }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/connect_method_teams.png")
 
-        compose.onAllNodesWithText("Ссылка").onFirst().performClick()
+        compose.onAllNodesWithText("Аккаунт VK").onFirst().performClick()
         settle()
         step(600)
-        assertEquals(ConnectMethod.CallLink, runBlocking { LiteSettings(compose.activity).connectMethod.first() })
-        assert(shown("Ссылка на звонок по умолчанию")) { "call link settings not shown with the call link" }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/connect_method_link.png")
+        assertEquals(ConnectMethod.Account, runBlocking { LiteSettings(compose.activity).connectMethod.first() })
+        assert(shown("Войти через VK")) { "no way to sign in" }
+        assert(!shown("Ссылка")) { "the call link is still offered" }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/connect_method_account.png")
     }
 }

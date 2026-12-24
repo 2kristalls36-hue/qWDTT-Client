@@ -334,10 +334,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                                     Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
                                     onOpenProfiles()
                                 }
-                                TunnelActions.Problem.NoCallLink -> {
-                                    Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
-                                    sheetOpen = true
-                                }
                                 // The VK account is in the settings, the first section after «Подключение».
                                 TunnelActions.Problem.NoVkAccount -> {
                                     Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()

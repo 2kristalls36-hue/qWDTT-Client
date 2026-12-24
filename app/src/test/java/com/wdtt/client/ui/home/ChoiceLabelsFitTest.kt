@@ -36,7 +36,7 @@ class ChoiceLabelsFitTest {
 
     /** Paddings around each switcher (screen width minus groove width) and its labels. */
     private val cases = listOf(
-        "settings" to (64 to listOf("VK Teams", "Аккаунт VK", "Ссылка")),
+        "settings" to (64 to listOf("VK Teams", "Аккаунт VK")),
         "theme" to (64 to listOf("Системная", "Светлая", "Тёмная")),
         "apps" to (32 to listOf("Приложения", "Сайты")),
         "mode" to (32 to listOf("Мимо туннеля 999", "Только выбранные 999")),

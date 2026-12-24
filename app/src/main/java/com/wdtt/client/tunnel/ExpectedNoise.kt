@@ -30,8 +30,6 @@ private val NEVER_DEMOTE = listOf(
     "dtls",
     "wrap_auth",
     "неверный пароль",
-    "captcha",
-    "капч",
     "не удалось",
     "лимит",
     "fail",

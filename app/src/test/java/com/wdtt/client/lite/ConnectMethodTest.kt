@@ -1,7 +1,6 @@
 package com.wdtt.client.lite
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
@@ -17,28 +16,36 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The way of connecting: VK Teams by default, kept from before 1.4, and what it sets up. */
+/** The way of connecting: VK Teams by default, and what it sets up. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ConnectMethodTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val lite = LiteSettings(context)
-    private val oldSwitch = booleanPreferencesKey("call_link_mode")
     private val methodKey = stringPreferencesKey("connect_method")
 
     @After fun reset() { runBlocking { lite.saveConnectMethod(ConnectMethod.Default) } }
 
-    @Test fun anInstallFromBefore14KeepsTheCallLinkAndMovesTheAccountToTeams() {
+    @Test fun aCallLinkFromBefore16BecomesTeams() {
         assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf()))
-        assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to false)))
-        assertEquals(ConnectMethod.CallLink, LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to true)))
-        // A method chosen in 1.4 wins over the old switch.
-        assertEquals(
-            ConnectMethod.Account,
-            LiteSettings.connectMethodOf(mutablePreferencesOf(oldSwitch to true, methodKey to "account")),
-        )
+        assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf(methodKey to "call_link")))
+        assertEquals(ConnectMethod.Account, LiteSettings.connectMethodOf(mutablePreferencesOf(methodKey to "account")))
         assertEquals(ConnectMethod.Teams, LiteSettings.connectMethodOf(mutablePreferencesOf(methodKey to "unknown")))
     }
+
+    @Test fun aProfileWithACallLinkConnectsWithoutIt() { runBlocking {
+        com.wdtt.client.testing.FakeAndroidKeyStore.install()
+        val store = ProfilesStore(context)
+        val profile = store.createProfile("Сервер", "203.0.113.7", "ownhash1234567890", 9, 9000, "test-password")
+        val settings = SettingsStore(context)
+        settings.saveCurrentProfile(profile.id, profile.name)
+        assertNull(TunnelActions.prepareActive(context))
+        assertEquals(SettingsStore.VK_AUTH_TEAMS, settings.vkAuthMode.first())
+        assertEquals("", settings.vkHashes.first())
+        // The profile itself keeps it: a move to qWDTT loses nothing.
+        assertEquals("ownhash1234567890", store.getProfileOnce(profile.id)!!.vkHashes)
+        store.deleteProfile(profile.id)
+    } }
 
     @Test fun teamsNeedsNeitherTheAccountNorACallLink() { runBlocking {
         com.wdtt.client.testing.FakeAndroidKeyStore.install()
@@ -51,15 +58,14 @@ class ConnectMethodTest {
         assertNull(TunnelActions.prepareActive(context))
         val settings = SettingsStore(context)
         assertEquals(SettingsStore.VK_AUTH_TEAMS, settings.vkAuthMode.first())
-        // Three calls of 8 streams, as with the account.
-        assertEquals(PowerLevel.Maximum.accountWorkers, settings.workersPerHash.first())
+        assertEquals(PowerLevel.Maximum.workers, settings.workersPerHash.first())
         ProfilesStore(context).deleteProfile(profile.id)
     } }
 
     @Test fun theEngineModeIsKeptAsGiven() {
         assertEquals("teams", SettingsStore.normalizeVkAuthMode("Teams"))
-        assertEquals("anonymous", SettingsStore.normalizeVkAuthMode("anonymous"))
+        assertEquals("teams", SettingsStore.normalizeVkAuthMode("anonymous"))
         assertEquals("account", SettingsStore.normalizeVkAuthMode("account"))
-        assertEquals("account", SettingsStore.normalizeVkAuthMode(null))
+        assertEquals("teams", SettingsStore.normalizeVkAuthMode(null))
     }
 }

@@ -49,41 +49,23 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Slim VK WebView: LOGIN (remixsid) or TOKEN (access_token fallback).
- * No JOIN_CALL / TURN intercept — Connect uses anonymous vkcalls.
+ * The window of signing in to VK: open until the session cookie (remixsid) is there.
  */
 class VkLoginActivity : ComponentActivity() {
-    enum class Mode { LOGIN, TOKEN }
-
-    private var mode: Mode = Mode.LOGIN
     // The request this window answers. Closed in any way (the cross, the system back
     // gesture) it is answered with a refusal, so the caller does not wait for the timeout.
     private var loginWaiter: CompletableDeferred<Result<Unit>>? = null
-    private var tokenWaiter: CompletableDeferred<Result<String>>? = null
     private var loginHandled = false
     private var loginFlowAttempt = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         active = this
-        mode = when (intent.getStringExtra(EXTRA_MODE)) {
-            Mode.TOKEN.name -> Mode.TOKEN
-            else -> Mode.LOGIN
-        }
-        when (mode) {
-            Mode.LOGIN -> loginWaiter = pendingLogin.get()
-            Mode.TOKEN -> tokenWaiter = pendingToken.get()
-        }
+        loginWaiter = pendingLogin.get()
         CookieManager.getInstance().setAcceptCookie(true)
 
-        val title = when (mode) {
-            Mode.LOGIN -> "Вход в VK"
-            Mode.TOKEN -> "Получение доступа к VK…"
-        }
-        val startUrl = when (mode) {
-            Mode.LOGIN -> VkSession.loginStartUrl(0)
-            Mode.TOKEN -> VkCallHashGenerator.oauthTokenStartUrl()
-        }
+        val title = "Вход в VK"
+        val startUrl = VkSession.loginStartUrl(0)
 
         val settings = SettingsStore(applicationContext)
         setContent {
@@ -164,7 +146,7 @@ class VkLoginActivity : ComponentActivity() {
                                         maybeComplete(url.orEmpty())
                                         injectLoginErrorWatcher(view)
                                         // Login flow fallbacks if stuck on broken VK ID page
-                                        if (mode == Mode.LOGIN && !loginHandled) {
+                                        if (!loginHandled) {
                                             val u = url.orEmpty()
                                             if (loginFlowAttempt < 2 &&
                                                 (u.contains("error") || u.contains("blank") ||
@@ -210,13 +192,12 @@ class VkLoginActivity : ComponentActivity() {
         // A request already answered ignores this (complete() on a finished one is a no-op).
         if (isFinishing) {
             loginWaiter?.complete(Result.failure(IllegalStateException("Вход отменён.")))
-            tokenWaiter?.complete(Result.failure(IllegalStateException("Доступ не получен.")))
         }
         super.onDestroy()
     }
 
     private fun retryLogin(view: WebView?, reason: String) {
-        if (loginHandled || mode != Mode.LOGIN) return
+        if (loginHandled) return
         if (loginFlowAttempt >= 2) {
             AppLog.e(TAG_ACT, "All login variants exhausted ($reason)")
             pendingLogin.getAndSet(null)?.complete(
@@ -240,29 +221,17 @@ class VkLoginActivity : ComponentActivity() {
     }
 
     private fun maybeComplete(url: String) {
-        when (mode) {
-            Mode.LOGIN -> {
-                if (loginHandled) return
-                if (VkSession.hasSessionCookie() && !VkSession.looksLikeLoginUrl(url)) {
-                    loginHandled = true
-                    AppLog.i(TAG_ACT, "Login OK remixsid present")
-                    pendingLogin.getAndSet(null)?.complete(Result.success(Unit))
-                    finish()
-                }
-            }
-            Mode.TOKEN -> {
-                val token = VkCallHashGenerator.extractAccessToken(url)
-                if (!token.isNullOrBlank()) {
-                    AppLog.i(TAG_ACT, "Token OK")
-                    pendingToken.getAndSet(null)?.complete(Result.success(token))
-                    finish()
-                }
-            }
+        if (loginHandled) return
+        if (VkSession.hasSessionCookie() && !VkSession.looksLikeLoginUrl(url)) {
+            loginHandled = true
+            AppLog.i(TAG_ACT, "Login OK remixsid present")
+            pendingLogin.getAndSet(null)?.complete(Result.success(Unit))
+            finish()
         }
     }
 
     private fun maybeCaptureDisplayName(view: WebView?) {
-        if (mode != Mode.LOGIN || !VkSession.hasSessionCookie()) return
+        if (!VkSession.hasSessionCookie()) return
         view ?: return
         view.evaluateJavascript(CAPTURE_PROFILE_NAME_JS) { raw ->
             val normalized = raw
@@ -306,7 +275,6 @@ class VkLoginActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_MODE = "mode"
         private const val TIMEOUT_MS = 5 * 60_000L
         private const val TAG = "VkLogin"
         private const val TAG_ACT = "VkLogin"
@@ -358,7 +326,6 @@ class VkLoginActivity : ComponentActivity() {
 
         private val mutex = Mutex()
         private val pendingLogin = AtomicReference<CompletableDeferred<Result<Unit>>?>(null)
-        private val pendingToken = AtomicReference<CompletableDeferred<Result<String>>?>(null)
         @Volatile private var active: VkLoginActivity? = null
 
         suspend fun login(context: Context): Result<Unit> = mutex.withLock {
@@ -369,7 +336,6 @@ class VkLoginActivity : ComponentActivity() {
             val deferred = CompletableDeferred<Result<Unit>>()
             pendingLogin.getAndSet(deferred)?.cancel()
             val intent = Intent(context, VkLoginActivity::class.java).apply {
-                putExtra(EXTRA_MODE, Mode.LOGIN.name)
                 // WebView flags; Activity context still works with NEW_TASK on modern Android.
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -395,32 +361,8 @@ class VkLoginActivity : ComponentActivity() {
             }
         }
 
-        suspend fun awaitAccessToken(context: Context): String = mutex.withLock {
-            val deferred = CompletableDeferred<Result<String>>()
-            pendingToken.getAndSet(deferred)?.cancel()
-            val intent = Intent(context, VkLoginActivity::class.java).apply {
-                putExtra(EXTRA_MODE, Mode.TOKEN.name)
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
-                )
-            }
-            AppLog.i(TAG, "Starting VK token WebView")
-            context.startActivity(intent)
-            try {
-                withTimeout(TIMEOUT_MS) {
-                    deferred.await().getOrThrow()
-                }
-            } finally {
-                pendingToken.set(null)
-                runCatching { active?.finish() }
-            }
-        }
-
         private fun notifyCancelled() {
             pendingLogin.getAndSet(null)?.complete(Result.failure(IllegalStateException("Вход отменён.")))
-            pendingToken.getAndSet(null)?.complete(Result.failure(IllegalStateException("Доступ не получен.")))
         }
     }
 }

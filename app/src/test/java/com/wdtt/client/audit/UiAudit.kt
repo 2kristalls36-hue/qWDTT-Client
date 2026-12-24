@@ -185,7 +185,6 @@ abstract class UiAuditBase(
         lite.savePowerLevel(level)
         lite.saveSimpleMode(!glass)
         lite.saveConnectMethod(ConnectMethod.Teams)
-        SettingsStore(ctx).saveGlobalVkHashes("DefaultCallHash0123456789")
         SettingsStore(ctx).saveBypassRoutes("example.com\n*.example.org\n203.0.113.0/24\nvery-long-subdomain.of-some-service.example.com")
         SettingsStore(ctx).saveExcludedApps("org.example.a0,org.example.a1,org.example.a2")
         SettingsStore(ctx).saveAllowedApps("org.example.a3")
@@ -242,7 +241,7 @@ abstract class UiAuditBase(
             val raw = { cur: ConnectionStep, done: Set<ConnectionStep>, failed: ConnectionStep? ->
                 ConnectionPipelineState(current = cur, completed = done, failed = failed, visible = true, transportKind = ConnectionTransportKind.RAW, dtlsUsed = false)
             }
-            listOf(ConnectionStep.DNS, ConnectionStep.VK, ConnectionStep.CAPTCHA, ConnectionStep.RAW).forEach { s ->
+            listOf(ConnectionStep.DNS, ConnectionStep.VK, ConnectionStep.RAW).forEach { s ->
                 step("connecting_${s.name}", 3) {
                     TunnelManager.isConnecting.value = true
                     TunnelManager.connectionPipeline.value = raw(s, ConnectionStep.entries.filter { it.order < s.order }.toSet(), null)
@@ -322,7 +321,6 @@ abstract class UiAuditBase(
             // Settings.
             step("settings_teams", 8) { compose.tab("Настройки").performClick() }
             step("settings_account_out") { runBlocking { lite.saveConnectMethod(ConnectMethod.Account) } }
-            step("settings_link") { runBlocking { lite.saveConnectMethod(ConnectMethod.CallLink) } }
             step("settings_signed_in", 8) {
                 android.webkit.CookieManager.getInstance().setCookie("https://vk.com", "remixsid=0123456789abcdef")
                 runBlocking { lite.saveConnectMethod(ConnectMethod.Account) }

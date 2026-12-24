@@ -754,21 +754,9 @@ func (cfg *diagConfig) diagnose(ctx context.Context, rep *diagReporter) diagVerd
 				Text:  "Приложение не смогло создать звонок VK Teams.\nПри следующем подключении приложение повторит попытку.",
 				Facts: withFact(facts, "error", shortErr(err))}
 		}
-		if isVkAnonDisabledError(err) {
-			rep.step("turn", diagFail, "VK: анонимный вход в звонки отключён")
-			return diagVerdict{Code: "vk_anon_disabled", Sev: "error", Title: "VK отключил анонимный вход",
-				Text:  "Ссылка рабочая, но VK больше не пускает в звонки без аккаунта. Включите «Вход через аккаунт VK» в настройках туннеля и войдите в VK.",
-				Facts: withFact(facts, "error", shortErr(err))}
-		}
-		if callErr, ok := asCallUnavailableError(err); ok {
-			rep.step("turn", diagFail, fmt.Sprintf("VK: ссылка на звонок недействительна (код %d)", callErr.Code))
-			return diagVerdict{Code: "vk_call_invalid", Sev: "error", Title: "Ссылка на звонок VK не работает",
-				Text:  "VK отвечает, что звонка нет или ссылка недействительна: звонок завершён или хеш устарел. Обновите VK-хеши или возьмите новую ссылку у администратора.",
-				Facts: withFact(facts, "error", shortErr(err))}
-		}
 		rep.step("turn", diagFail, "VK не выдал доступ к TURN: "+shortErr(err))
 		return diagVerdict{Code: "vk_creds", Sev: "error", Title: "VK не выдал доступ к TURN",
-			Text:  "Не удалось получить TURN-креды по ссылке на звонок. Проверьте VK-хеши (вкладка «Хеши») или решите капчу и подключитесь снова.",
+			Text:  "Не удалось получить доступ к звонку аккаунта VK.\nПри следующем подключении приложение повторит попытку.",
 			Facts: withFact(facts, "error", shortErr(err))}
 	}
 
@@ -1109,7 +1097,7 @@ func passwordVerdict(status string, facts map[string]string) (diagVerdict, bool)
 // ─── Автозапуск ───
 
 // diagCredsReadyAt — когда первая группа получила креды (unix ms). Таймер
-// автопроверки отсчитывается от него: пока решается капча, проверять нечего.
+// автопроверки отсчитывается от него: пока доступа нет, проверять нечего.
 var diagCredsReadyAt atomic.Int64
 
 func markDiagCredsReady() {

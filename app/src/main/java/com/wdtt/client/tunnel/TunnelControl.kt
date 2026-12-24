@@ -21,7 +21,7 @@ object TunnelControl {
     /**
      * Every entry point (button, widget, quick settings tile, shortcut) starts here:
      * the active profile, RAW mode and the chosen power are applied first. Without
-     * a profile or a VK call link the app opens instead of failing silently.
+     * a profile or the VK account the app opens instead of failing silently.
      */
     fun startFromSavedSettings(context: Context) {
         val appContext = context.applicationContext

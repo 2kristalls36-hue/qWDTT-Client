@@ -30,7 +30,7 @@ class AccountCallsTest {
         assertEquals(listOf(1, 2, 5), PowerLevel.entries.map { it.calls })
         // The engine and the account's list hold as many.
         assertTrue(PowerLevel.entries.all { it.calls <= com.wdtt.client.SettingsStore.VK_TEAMS_MAX_CALLS && it.calls <= com.wdtt.client.SettingsStore.MAX_VK_HASHES })
-        assertEquals(listOf(8, 16, 40), PowerLevel.entries.map { it.accountWorkers })
+        assertEquals(listOf(8, 16, 40), PowerLevel.entries.map { it.workers })
     }
 
     @Test fun planKeepsLiveDropsEndedCreatesTheRest() {

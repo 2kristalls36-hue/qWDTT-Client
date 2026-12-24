@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-const workersPerGroup = 9
-
 // Режим аккаунта VK: у каждой ссылки свои TURN-креды и своя квота VK —
 // 10 relay на ссылку, квоты разных ссылок независимы (замер 02.12.2026).
 // По умолчанию 8: 2 relay запаса, пока VK не отпустил соединения, брошенные
@@ -119,8 +117,8 @@ type configRelay struct {
 	inFlight atomic.Bool
 }
 
-// isVKLimitError — VK ограничил запросы (flood control, rate limit, error 29)
-// или действует пауза после капчи: повторять сразу бессмысленно и вредно.
+// isVKLimitError — VK ограничил запросы (flood control, rate limit, error 29):
+// повторять сразу бессмысленно и вредно.
 func isVKLimitError(err error) bool {
 	if err == nil {
 		return false
@@ -131,12 +129,11 @@ func isVKLimitError(err error) bool {
 		strings.Contains(t, "too many requests") ||
 		strings.Contains(t, "error_code:29") ||
 		strings.Contains(t, "error_code: 29") ||
-		strings.Contains(t, "error 29") ||
-		strings.Contains(t, "captcha_wait_required")
+		strings.Contains(t, "error 29")
 }
 
 // vkLimitDelay — пауза после ограничения со стороны VK: 1 → 2 → 4 → 8 → 10 мин
-// плюс разброс. Частые повторы только продлевают ограничение и ведут к капче.
+// плюс разброс. Частые повторы только продлевают ограничение.
 func vkLimitDelay(streak int) time.Duration {
 	if streak < 1 {
 		streak = 1
@@ -152,15 +149,11 @@ func vkLimitDelay(streak int) time.Duration {
 }
 
 // credsRetryDelay — пауза перед повтором получения доступа к звонку группой:
-// после ограничения VK — vkLimitDelay (но не раньше конца паузы после капчи),
+// после ограничения VK — vkLimitDelay,
 // после прочих ошибок (сеть, DNS) — 2 → 4 → … → 60 с плюс разброс.
-func credsRetryDelay(err error, attempt, limitStreak int, lockoutUntil time.Time) time.Duration {
+func credsRetryDelay(err error, attempt, limitStreak int) time.Duration {
 	if isVKLimitError(err) {
-		d := vkLimitDelay(limitStreak)
-		if until := time.Until(lockoutUntil); until > d {
-			d = until + time.Duration(rand.Intn(3000))*time.Millisecond
-		}
-		return d
+		return vkLimitDelay(limitStreak)
 	}
 	if attempt < 1 {
 		attempt = 1
@@ -282,17 +275,12 @@ func WorkerGroup(
 		}
 		log.Printf("[ГРУППА #%d] Ошибка кредов: %v", groupID, err)
 		markDiagCredsFailed()
-		if _, dead := asCallUnavailableError(err); dead {
-			log.Printf("[ГРУППА #%d] Звонок недоступен — группа остановлена", groupID)
-			passOn("звонок недоступен")
-			return
-		}
 		if isVKLimitError(err) {
 			limitStreak++
 		} else {
 			limitStreak = 0
 		}
-		wait := credsRetryDelay(err, attempt, limitStreak, time.Unix(globalCaptchaLockout.Load(), 0))
+		wait := credsRetryDelay(err, attempt, limitStreak)
 		if isVKLimitError(err) {
 			announceVKWait(wait)
 			log.Printf("[ГРУППА #%d] VK ограничил запросы — повтор через %v", groupID, wait.Truncate(time.Second))
@@ -317,7 +305,7 @@ func WorkerGroup(
 	// credsProven — на текущих кредах уже работал хотя бы один поток. Отказ
 	// 486 на свежих кредах, на которых ничего не получилось, — отказ самого
 	// relay, а не квота личности: новые креды (новый вход в звонок) его не
-	// лечат и только приближают капчу (anton48, pkg/proxy/quotabreaker.go).
+	// лечат (anton48, pkg/proxy/quotabreaker.go).
 	var credsProven atomic.Bool
 	// Креды прошлого запуска уже работали; 486 на них — места держат аллокации
 	// прошлого процесса, и лекарство как раз свежие креды.

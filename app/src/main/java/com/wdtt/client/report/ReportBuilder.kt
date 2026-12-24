@@ -143,7 +143,7 @@ object ReportBuilder {
         }
         for (g in profiles.groups.first()) put("группа", g.name)
         server(store.peer.first()); put("сервер", store.deployIp.first())
-        links(store.vkHashes.first()); links(store.globalVkHashes.first()); links(store.secondaryVkHash.first())
+        links(store.vkHashes.first())
         lite.accountCalls().forEach(::links)
         put("пароль", store.connectionPassword.first()); put("ключ", store.diagKey.first())
         lite.trustedSsids.first().forEach { put("сеть Wi‑Fi", it) }

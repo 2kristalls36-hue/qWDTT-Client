@@ -126,13 +126,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
-            android:name=".ManlCaptchaActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="false" />
-
-        <activity
             android:name=".VkAuthActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:launchMode="singleTask"
@@ -150,10 +143,6 @@
 
         <receiver
             android:name=".VkAuthCancelReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name=".CaptchaCancelReceiver"
             android:exported="false" />
 
         <receiver

@@ -94,7 +94,6 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         activeActivities++
         currentActivity = this
-        ManlCaptchaWebViewManager.checkAndShowPendingCaptcha(this)
         VkAuthWebViewManager.checkAndShowPendingAuth(this)
     }
 

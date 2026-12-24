@@ -504,13 +504,12 @@ class ProfilesStore(context: Context) {
     suspend fun applyProfile(context: Context, id: String) {
         val p = getProfileOnce(id) ?: return
         // save to settings
-        // qWDTT Client: the profile's own call link has priority; the default link from
-        // the settings is used only when the profile has none (useGlobalHashes is ignored).
-        val finalHashes = p.vkHashes.ifBlank { settings.globalVkHashes.first() }
         val manualPorts = settings.manualPortsEnabled.first()
         val serverDtlsPort = if (manualPorts) settings.serverDtlsPort.first() else 56000
         val peerWithPort = PeerAddress.ensurePort(p.peer, serverDtlsPort)
-        settings.save(peerWithPort, finalHashes, "", p.workersPerHash, "udp", p.listenPort)
+        // A call link the profile carries (from qWDTT) is kept with it but not used: the
+        // calls come from VK Teams or the account.
+        settings.save(peerWithPort, "", p.workersPerHash, "udp", p.listenPort)
         settings.saveConnectionPassword(p.password)
         settings.saveDiagKey(p.diagKey)
         settings.saveCurrentProfile(p.id, p.name)

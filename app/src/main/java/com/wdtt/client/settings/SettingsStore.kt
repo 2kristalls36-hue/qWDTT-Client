@@ -32,8 +32,7 @@ class SettingsStore(context: Context) {
          */
         const val VK_ACCOUNT_WORKERS_PER_CALL = 8
 
-        /** The engine's -vk-auth: anonymous (a call link), teams (VK Teams) or account. */
-        const val VK_AUTH_ANONYMOUS = "anonymous"
+        /** The engine's -vk-auth: teams (VK Teams) or account (the VK account's calls). */
         const val VK_AUTH_TEAMS = "teams"
         const val VK_AUTH_ACCOUNT = "account"
         /** VK Teams: no call link; the engine creates a call for each group itself. */
@@ -42,28 +41,14 @@ class SettingsStore(context: Context) {
         const val VK_TEAMS_MAX_CALLS = 6
 
         fun normalizeVkAuthMode(mode: String?): String = when {
-            mode.equals(VK_AUTH_ANONYMOUS, ignoreCase = true) -> VK_AUTH_ANONYMOUS
-            mode.equals(VK_AUTH_TEAMS, ignoreCase = true) -> VK_AUTH_TEAMS
-            else -> VK_AUTH_ACCOUNT
+            mode.equals(VK_AUTH_ACCOUNT, ignoreCase = true) -> VK_AUTH_ACCOUNT
+            // Also "anonymous" (a call link without the account), saved until 1.6.0.
+            else -> VK_AUTH_TEAMS
         }
-        const val VK_ACCOUNT_MAX_WORKERS_PER_CALL = 10
-        /** Потоков в одной группе Go-клиента (workersPerGroup). */
-        const val WORKERS_PER_VK_GROUP = 9
         const val MAX_VK_HASHES = 6
-        /** Потолок потоков Go-клиента (go_client/main.go, maxWorkers). */
-        const val MAX_TOTAL_WORKERS = 162
-
-        /** Макс. потоков: 27 на каждый хеш (1→27, 2→54 … 6→162). */
-        fun maxAnonymousWorkers(hashCount: Int): Int {
-            val n = hashCount.coerceIn(1, MAX_VK_HASHES)
-            return (n * WORKERS_PER_VK_GROUP * 3).coerceAtMost(MAX_TOTAL_WORKERS)
-        }
-
         private val Context.dataStore by preferencesDataStore("settings")
         private val PEER = stringPreferencesKey("peer")
         private val VK_HASHES = stringPreferencesKey("vk_hashes")
-        private val GLOBAL_VK_HASHES = stringPreferencesKey("global_vk_hashes")
-        private val SECONDARY_VK_HASH = stringPreferencesKey("secondary_vk_hash")
         private val WORKERS_PER_HASH = intPreferencesKey("workers_per_hash")
         private val PROTOCOL = stringPreferencesKey("protocol")
         private val LISTEN_PORT = intPreferencesKey("listen_port")
@@ -114,13 +99,11 @@ class SettingsStore(context: Context) {
         private val DEPLOY_BOT_TOKEN = stringPreferencesKey("deploy_bot_token")
         private val DEPLOY_BOT_TOKEN_ENCRYPTED = stringPreferencesKey("deploy_bot_token_encrypted")
 
-        // ═══ Captcha Solve Mode ═══
-        private val CAPTCHA_MODE = stringPreferencesKey("captcha_mode") // "auto", "wv", or "rjs"
-        private val CAPTCHA_SOLVE_METHOD = stringPreferencesKey("captcha_solve_method") // "manual" or "auto"
-        private val CAPTCHA_WBV_SOLVE_METHOD = stringPreferencesKey("captcha_wbv_solve_method") // "manual" or "auto"
+        /** Keys of the captcha solver and of joining by a call link, removed in 1.6.0. */
+        private val REMOVED_KEYS = listOf("captcha_mode", "captcha_solve_method", "captcha_wbv_solve_method", "vk_anon_path",
+            "global_vk_hashes", "secondary_vk_hash")
 
-        private val VK_AUTH_MODE = stringPreferencesKey("vk_auth_mode") // "account" or "anonymous"
-        private val VK_ANON_PATH = stringPreferencesKey("vk_anon_path") // "vkcalls" or "legacy"
+        private val VK_AUTH_MODE = stringPreferencesKey("vk_auth_mode") // "teams" or "account"
         private val GO_DNS_PRESET = stringPreferencesKey("go_dns_preset") // yandex/cloudflare/google/custom
         private val GO_DNS_CUSTOM = stringPreferencesKey("go_dns_custom")
         private val GO_DNS_DOH_CUSTOM = stringPreferencesKey("go_dns_doh_custom")
@@ -182,18 +165,11 @@ class SettingsStore(context: Context) {
         private val HAS_SEEN_WELCOME_DIALOG = booleanPreferencesKey("has_seen_welcome_dialog")
         private val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
 
-        /** versionCode, при первом запуске после которого включается VKCalls у всех. */
-        const val VKCALLS_FORCE_MIGRATION_VERSION = 23
 
         private val migrationMutex = Mutex()
         private val migrationReady = CompletableDeferred<Unit>()
         @Volatile
         private var migrationStarted = false
-
-        /** Нормализованный путь VK для Go-клиента. */
-        fun normalizeVkAnonPath(path: String?): String {
-            return if (path.equals("legacy", ignoreCase = true)) "legacy" else "vkcalls"
-        }
 
         const val TURN_TRANSPORT_UDP = "udp"
         const val TURN_TRANSPORT_TCP = "tcp"
@@ -344,11 +320,6 @@ class SettingsStore(context: Context) {
             migrationReady.await()
         }
 
-        suspend fun resolveVkAnonPath(context: Context): String {
-            awaitMigrations(context)
-            return normalizeVkAnonPath(SettingsStore(context).vkAnonPath.first())
-        }
-
         private fun scheduleMigrations(store: SettingsStore) {
             if (migrationStarted) return
             synchronized(this) {
@@ -380,8 +351,6 @@ class SettingsStore(context: Context) {
 
     val peer: Flow<String> = dataStore.data.map { it[PEER] ?: "" }
     val vkHashes: Flow<String> = dataStore.data.map { it[VK_HASHES] ?: "" }
-    val globalVkHashes: Flow<String> = appContext.dataStore.data.map { it[GLOBAL_VK_HASHES] ?: "" }
-    val secondaryVkHash: Flow<String> = appContext.dataStore.data.map { it[SECONDARY_VK_HASH] ?: "" }
     val workersPerHash: Flow<Int> = dataStore.data.map { it[WORKERS_PER_HASH] ?: 9 }
     val protocol: Flow<String> = dataStore.data.map { it[PROTOCOL] ?: "udp" }
     val listenPort: Flow<Int> = dataStore.data.map { it[LISTEN_PORT] ?: 9000 }
@@ -466,11 +435,7 @@ class SettingsStore(context: Context) {
         readSecret(it, DEPLOY_BOT_TOKEN_ENCRYPTED, DEPLOY_BOT_TOKEN)
     }
 
-    // ═══ Captcha Solve Mode ═══
-    val captchaMode: Flow<String> = dataStore.data.map { it[CAPTCHA_MODE] ?: "auto" }
-    val captchaSolveMethod: Flow<String> = dataStore.data.map { it[CAPTCHA_SOLVE_METHOD] ?: "auto" }
-    val vkAuthMode: Flow<String> = dataStore.data.map { it[VK_AUTH_MODE] ?: "anonymous" }
-    val vkAnonPath: Flow<String> = dataStore.data.map { it[VK_ANON_PATH] ?: "vkcalls" }
+    val vkAuthMode: Flow<String> = dataStore.data.map { normalizeVkAuthMode(it[VK_AUTH_MODE]) }
     val goDnsPreset: Flow<String> = dataStore.data.map { normalizeGoDnsPreset(it[GO_DNS_PRESET]) }
     val goDnsCustom: Flow<String> = dataStore.data.map { it[GO_DNS_CUSTOM] ?: "" }
     val goDnsDohCustom: Flow<String> = dataStore.data.map { it[GO_DNS_DOH_CUSTOM] ?: "" }
@@ -479,7 +444,6 @@ class SettingsStore(context: Context) {
     val interfaceRole: Flow<String> = dataStore.data.map {
         if ((it[INTERFACE_ROLE] ?: "admin").equals("user", ignoreCase = true)) "user" else "admin"
     }
-    val captchaWbvSolveMethod: Flow<String> = dataStore.data.map { it[CAPTCHA_WBV_SOLVE_METHOD] ?: "auto" }
 
     // ═══ VPN Exclusions Mode ═══
     val isWhitelist: Flow<Boolean> = dataStore.data.map { it[IS_WHITELIST] ?: false }
@@ -644,7 +608,6 @@ class SettingsStore(context: Context) {
     suspend fun save(
         peer: String,
         vkHashes: String,
-        secondaryVkHash: String,
         workersPerHash: Int,
         protocol: String,
         listenPort: Int,
@@ -659,7 +622,6 @@ class SettingsStore(context: Context) {
 
             prefs[PEER] = peer
             prefs[VK_HASHES] = cleanVkHashes
-            prefs[SECONDARY_VK_HASH] = secondaryVkHash
             prefs[WORKERS_PER_HASH] = workersPerHash
             prefs[PROTOCOL] = protocol
             prefs[LISTEN_PORT] = listenPort
@@ -667,7 +629,7 @@ class SettingsStore(context: Context) {
         }
     }
 
-    /** The call links the engine joins (the account's calls in account mode). */
+    /** The account's calls the engine joins (account mode). */
     suspend fun saveVkHashes(hashes: String) {
         dataStore.edit { prefs -> prefs[VK_HASHES] = hashes }
     }
@@ -704,10 +666,6 @@ class SettingsStore(context: Context) {
 
     suspend fun saveTurnHosts(hosts: String) {
         dataStore.edit { prefs -> prefs[TURN_HOSTS] = sanitizeTurnHosts(hosts).trim() }
-    }
-
-    suspend fun saveGlobalVkHashes(hashes: String) {
-        appContext.dataStore.edit { it[GLOBAL_VK_HASHES] = hashes }
     }
 
     suspend fun saveDeploy(
@@ -786,30 +744,10 @@ class SettingsStore(context: Context) {
         }
     }
 
-    // ═══ Сохранение режима обхода капчи ═══
-    suspend fun saveCaptchaMode(mode: String) {
-        dataStore.edit { prefs ->
-            prefs[CAPTCHA_MODE] = mode
-        }
-    }
-
-    suspend fun saveCaptchaSolveMethod(method: String) {
-        dataStore.edit { prefs ->
-            prefs[CAPTCHA_SOLVE_METHOD] = method
-        }
-    }
-
     suspend fun saveVkAuthMode(mode: String) {
         val normalized = normalizeVkAuthMode(mode)
         dataStore.edit { prefs ->
             prefs[VK_AUTH_MODE] = normalized
-        }
-    }
-
-    suspend fun saveVkAnonPath(path: String) {
-        val normalized = if (path.equals("legacy", ignoreCase = true)) "legacy" else "vkcalls"
-        dataStore.edit { prefs ->
-            prefs[VK_ANON_PATH] = normalized
         }
     }
 
@@ -850,15 +788,6 @@ class SettingsStore(context: Context) {
                 if (urls.isNotEmpty()) "doh:$urls" else "doh-yandex"
             }
             else -> preset
-        }
-    }
-
-    suspend fun saveWbvCaptchaSolveMethod(method: String) {
-        dataStore.edit { prefs ->
-            prefs[CAPTCHA_WBV_SOLVE_METHOD] = method
-            if (prefs[CAPTCHA_MODE] == "wv") {
-                prefs[CAPTCHA_SOLVE_METHOD] = method
-            }
         }
     }
 
@@ -955,9 +884,7 @@ class SettingsStore(context: Context) {
             if (currentCode <= lastSeen) {
                 return@edit
             }
-            if (lastSeen < VKCALLS_FORCE_MIGRATION_VERSION && currentCode >= VKCALLS_FORCE_MIGRATION_VERSION) {
-                prefs[VK_ANON_PATH] = "vkcalls"
-            }
+            REMOVED_KEYS.forEach { prefs.remove(stringPreferencesKey(it)) }
             prefs[LAST_SEEN_VERSION_CODE] = currentCode
         }
     }

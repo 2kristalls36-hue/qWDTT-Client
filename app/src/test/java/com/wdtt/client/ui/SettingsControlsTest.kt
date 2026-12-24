@@ -67,7 +67,7 @@ class SettingsControlsTest {
     }
 
     @Test fun narrowChoicesWrapInOneRow() {
-        val labels = listOf("VK Teams", "Аккаунт VK", "Ссылка")
+        val labels = listOf("VK Teams", "Аккаунт VK", "Третий")
         compose.setContent {
             Column(Modifier.width(260.dp)) {
                 SettingsChoices(labels.map { ArdttChoice(it, it) }, labels.last(), {})

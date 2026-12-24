@@ -8,13 +8,13 @@ package com.wdtt.client.lite
  *   When VK Teams gives no access and the VK account is signed in, the app connects through
  *   the account for that connection.
  * - [Account]: the VK account's calls (AccountCalls), 8 streams each.
- * - [CallLink]: a call link without the account (anonymous joining, closed by VK on
- *   02.12.2026); the old stream counts on one link.
+ *
+ * Until 1.6.0 there was a third way, a call link without the account: VK closed anonymous
+ * joining on 02.12.2026.
  */
 enum class ConnectMethod(internal val key: String, val title: String) {
     Teams("teams", "VK Teams"),
-    Account("account", "Аккаунт VK"),
-    CallLink("call_link", "Ссылка");
+    Account("account", "Аккаунт VK");
 
     companion object {
         val Default = Teams

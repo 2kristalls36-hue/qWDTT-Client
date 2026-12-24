@@ -601,7 +601,7 @@ object VkAuthWebViewManager {
                 logAuth("Хеш звонка недействителен: ${hash.take(8)}…", isError = true)
                 finishWith(
                     Result.failure(
-                        Exception("Ссылка на звонок VK недействительна или устарела. Обновите хеш звонка.")
+                        Exception("Звонок VK недействителен или завершён.")
                     )
                 )
             }
@@ -764,7 +764,7 @@ object VkAuthWebViewManager {
         }
         if (out.isEmpty() && clean.isNotEmpty() && clean.all { VkCallLiveness.isConfirmedEnded(it) }) {
             // VK прямо ответил, что звонков нет — окно входа тут не поможет.
-            throw Exception("Все звонки VK завершены: замените ссылки на новые")
+            throw Exception("Все звонки VK завершены")
         }
         if (out.isEmpty() && clean.isNotEmpty() && firstError != null && hasVkSessionCookie()) {
             // Не вышло ни с одной ссылкой при живой сессии: возможно, VK просит
@@ -1558,7 +1558,7 @@ class VkAuthActivity : ComponentActivity() {
             VkAuthWebViewManager.logAuth("Хеш звонка недействителен: ${joinHash.take(8)}…", isError = true)
             VkAuthWebViewManager.notifyTurnResult(
                 Result.failure(
-                    Exception("Ссылка на звонок VK недействительна или устарела. Обновите хеш звонка.")
+                    Exception("Звонок VK недействителен или завершён.")
                 )
             )
             finish()

@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.sp
 enum class ConnectionStep(val order: Int, val label: String, val detail: String) {
     DNS(0, "DNS", "Проверка DNS до VK"),
     VK(1, "VK", "Получение TURN-кредов"),
-    CAPTCHA(2, "Капча", "Решение Smart Captcha"),
     WRAP(3, "WRAP", "RTP-маскировка трафика"),
     TURN(4, "TURN", "Relay через VK"),
     DTLS(5, "DTLS", "Handshake с сервером"),
@@ -57,7 +56,6 @@ data class ConnectionPipelineState(
     val completed: Set<ConnectionStep> = emptySet(),
     val failed: ConnectionStep? = null,
     val visible: Boolean = false,
-    val captchaRequired: Boolean = false,
     val timedOut: Boolean = false,
     val timeoutSec: Int = 10,
     val transportKind: ConnectionTransportKind = ConnectionTransportKind.VPN,
@@ -78,7 +76,6 @@ data class ConnectionPipelineState(
     fun stepsToShow(): List<ConnectionStep> = buildList {
         add(ConnectionStep.DNS)
         add(ConnectionStep.VK)
-        if (captchaRequired) add(ConnectionStep.CAPTCHA)
         add(ConnectionStep.WRAP)
         add(ConnectionStep.TURN)
         if (dtlsUsed) add(ConnectionStep.DTLS)

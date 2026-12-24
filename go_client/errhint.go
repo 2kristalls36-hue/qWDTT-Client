@@ -28,7 +28,7 @@ func workerErrorHint(err error) string {
 	case strings.Contains(text, "turn квота") || strings.Contains(text, "quota") || strings.Contains(text, "486"):
 		return "VK исчерпал TURN-слоты — уменьшите потоки или смените VK-хеш/аккаунт"
 	case strings.Contains(text, "turn allocate"):
-		return "ошибка TURN relay — VK может резать UDP; попробуйте другой хеш или режим капчи"
+		return "ошибка TURN relay — VK может резать UDP"
 	case strings.Contains(text, "rate limit") || strings.Contains(text, "flood") || strings.Contains(text, "error 29"):
 		return "VK временно ограничил запросы — подождите или смените IP/хеш"
 	case strings.Contains(text, "rtp aead") || strings.Contains(text, "auth failed") || strings.Contains(text, "tag mismatch"):

@@ -95,7 +95,7 @@ func TestMintTeamsErrorHidesTokens(t *testing.T) {
 func TestTeamsAuthModeSurvivesNormalization(t *testing.T) {
 	previous := getVkAuthMode()
 	defer setVkAuthMode(previous)
-	for in, want := range map[string]string{"Teams": "teams", "anonymous": "anonymous", "account": "account", "": "account"} {
+	for in, want := range map[string]string{"Teams": "teams", "anonymous": "teams", "account": "account", "": "teams"} {
 		if got := setVkAuthMode(in); got != want {
 			t.Errorf("setVkAuthMode(%q) = %q, want %q", in, got, want)
 		}
@@ -131,7 +131,7 @@ func goodTurnReply() string {
 }
 
 // Each group gets its own guest and call; a new process on the same network takes
-// them from the store for up to two hours, another network or the link mode does not.
+// them from the store for up to two hours, another network or the account mode does not.
 func TestTeamsCredsReusedAcrossRestarts(t *testing.T) {
 	// The directory first: its removal then runs after the background saves end.
 	path := filepath.Join(t.TempDir(), "vk_turn_cache.json")
@@ -164,7 +164,7 @@ func TestTeamsCredsReusedAcrossRestarts(t *testing.T) {
 		t.Fatalf("registrations after a restart = %d, want 2", *mints)
 	}
 
-	// Older than two hours, another network, the link mode: nothing is reused.
+	// Older than two hours, another network, the account mode: nothing is reused.
 	resetCredentialCaches(t)
 	if n := setupCredsStore(path, "net-A", now.Add(teamsReuseMaxAge+time.Minute)); n != 0 {
 		t.Fatalf("loaded %d credentials older than %v", n, teamsReuseMaxAge)
@@ -172,9 +172,9 @@ func TestTeamsCredsReusedAcrossRestarts(t *testing.T) {
 	if n := setupCredsStore(path, "net-B", now); n != 0 {
 		t.Fatalf("loaded %d on another network", n)
 	}
-	setVkAuthMode("anonymous")
+	setVkAuthMode("account")
 	if n := setupCredsStore(path, "net-A", now); n != 0 {
-		t.Fatalf("loaded %d VK Teams credentials in the link mode", n)
+		t.Fatalf("loaded %d VK Teams credentials in the account mode", n)
 	}
 	setVkAuthMode(vkAuthModeTeams)
 

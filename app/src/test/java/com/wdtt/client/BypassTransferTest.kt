@@ -75,16 +75,4 @@ class BypassTransferTest {
         assertEquals("Файл не является файлом обхода qWDTT.", bad.exceptionOrNull()?.message)
         assertTrue(runCatching { BypassTransfer.preview("   ") }.isFailure)
     }
-
-    @Test fun profileLinkHasPriorityOverDefault() = runBlocking {
-        com.wdtt.client.testing.FakeAndroidKeyStore.install()
-        val store = ProfilesStore(ctx)
-        val own = store.createProfile("Own", "203.0.113.10:56002", "ownhash123", 9, 9000, "x")
-        val none = store.createProfile("None", "203.0.113.11:56002", "", 9, 9000, "x")
-        s.saveGlobalVkHashes("defaulthash456")
-        store.applyProfile(ctx, own.id)
-        assertEquals("ownhash123", s.vkHashes.first())
-        store.applyProfile(ctx, none.id)
-        assertEquals("defaulthash456", s.vkHashes.first())
-    }
 }

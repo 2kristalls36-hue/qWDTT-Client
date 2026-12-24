@@ -156,10 +156,6 @@ class TunnelService : Service() {
                         val peerWithPort = if (basePeer.isBlank()) basePeer
                             else if (isRawTun || noDtlsEnabled) PeerAddress.withPort(basePeer, effectiveServerPort)
                             else PeerAddress.ensurePort(basePeer, effectiveServerPort)
-                        val vkAnonPath = SettingsStore.normalizeVkAnonPath(
-                            intent.getStringExtra("vk_anon_path")?.takeIf { it.isNotEmpty() }
-                                ?: store.vkAnonPath.first()
-                        )
                         val goDnsArg = intent.getStringExtra("go_dns_arg")?.takeIf { it.isNotEmpty() }
                             ?: store.resolveGoDnsArg()
                         val obfsMode = SettingsStore.normalizeObfsMode(
@@ -183,16 +179,12 @@ class TunnelService : Service() {
                         val params = TunnelParams(
                             peer = peerWithPort,
                             vkHashes = intent.getStringExtra("vk_hashes")?.takeIf { it.isNotEmpty() } ?: store.vkHashes.first(),
-                            secondaryVkHash = intent.getStringExtra("secondary_vk_hash")?.takeIf { it.isNotEmpty() } ?: store.secondaryVkHash.first(),
                             workersPerHash = intent.getIntExtra("workers_per_hash", 0).takeIf { it > 0 } ?: store.workersPerHash.first(),
                             port = intent.getIntExtra("port", 0).takeIf { it > 0 } ?: store.listenPort.first(),
                             sni = intent.getStringExtra("sni")?.takeIf { it.isNotEmpty() } ?: store.sni.first(),
                             connectionPassword = intent.getStringExtra("connection_password")?.takeIf { it.isNotEmpty() } ?: store.connectionPassword.first(),
                             protocol = intent.getStringExtra("protocol")?.takeIf { it.isNotEmpty() } ?: store.protocol.first(),
-                            captchaMode = sanitizeCaptchaMode(intent.getStringExtra("captcha_mode")?.takeIf { it.isNotEmpty() } ?: store.captchaMode.first()),
-                            captchaSolveMethod = intent.getStringExtra("captcha_solve_method")?.takeIf { it.isNotEmpty() } ?: store.captchaSolveMethod.first(),
                             vkAuthMode = intent.getStringExtra("vk_auth_mode")?.takeIf { it.isNotEmpty() } ?: store.vkAuthMode.first(),
-                            vkAnonPath = vkAnonPath,
                             goDnsArg = goDnsArg,
                             obfsMode = obfsMode,
                             connectionMode = connectionMode,
@@ -255,15 +247,11 @@ class TunnelService : Service() {
                 val params = TunnelParams(
                     peer = peerWithPort,
                     vkHashes = store.vkHashes.first(),
-                    secondaryVkHash = store.secondaryVkHash.first(),
                     workersPerHash = store.workersPerHash.first(),
                     port = store.listenPort.first(),
                     sni = store.sni.first(),
                     connectionPassword = store.connectionPassword.first(),
-                    captchaMode = sanitizeCaptchaMode(store.captchaMode.first()),
-                    captchaSolveMethod = store.captchaSolveMethod.first(),
                     vkAuthMode = store.vkAuthMode.first(),
-                    vkAnonPath = SettingsStore.normalizeVkAnonPath(store.vkAnonPath.first()),
                     goDnsArg = store.resolveGoDnsArg(),
                     obfsMode = SettingsStore.normalizeObfsMode(store.obfsMode.first()),
                     connectionMode = SettingsStore.normalizeConnectionMode(store.connectionMode.first()),
@@ -320,7 +308,7 @@ class TunnelService : Service() {
     /**
      * A start whose preparation was left to the service: after a pause on a trusted network,
      * or when the network changed between the tap and the start. «Подключение» from here on;
-     * the account's calls and the call link are asked of VK now, then the tunnel starts.
+     * the account's calls are asked of VK now, then the tunnel starts.
      */
     private fun prepareThenStart() {
         if (prepareJob?.isActive == true) return
@@ -352,10 +340,6 @@ class TunnelService : Service() {
         updateNotification(NotificationPhase.Connecting())
         acquireWakeLock()
         acquireWifiLock()
-
-        // Подготавливаем CaptchaWebViewManager (не создаёт WebView — просто сохраняет контекст)
-        // Вызываем всегда — дёшево, а WebView создаётся на лету при каждом запросе капчи
-        CaptchaWebViewManager.onTunnelStart(applicationContext)
 
         TunnelManager.start(this, params, isSwitching = false, forceStart = forceStart)
         startStatsUpdater()
@@ -393,9 +377,6 @@ class TunnelService : Service() {
         unwatchTrustedWifi()
         pauseApplied = false
         TunnelManager.trustedPause.value = null
-
-        // Уничтожаем текущий WebView (если капча решается) и чистим контекст
-        CaptchaWebViewManager.onTunnelStop()
 
         TunnelManager.stop(force = force)
         releaseWakeLock()
@@ -527,7 +508,6 @@ class TunnelService : Service() {
         com.wdtt.client.lite.RawLog.add("[СЕТЬ] Доверенная сеть Wi‑Fi: подключение приостановлено")
         updateJob?.cancel()
         networkRecoveryJob?.cancel()
-        CaptchaWebViewManager.onTunnelStop()
         TunnelManager.stop(force = true)
         TunnelManager.trustedPause.value = ssid
         releaseWakeLock()
@@ -1112,16 +1092,6 @@ class TunnelService : Service() {
         }
     }
 
-    private fun sanitizeCaptchaMode(mode: String?): String {
-        return when (mode?.lowercase()) {
-            "auto" -> "auto"
-            "rjs" -> "rjs"
-            "wv" -> "wv"
-            else -> "auto"
-        }
-    }
-
-
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -1171,7 +1141,7 @@ class TunnelService : Service() {
         updateJob?.cancel()
         updateJob = TunnelManager.scope.launch(Dispatchers.Main) {
             // Сторож следит за пропажей уже поднятого VPN-интерфейса, а не за его
-            // отсутствием во время подключения (капча, VK-креды и т.д.).
+            // отсутствием во время подключения (VK-креды и т.д.).
             var wasEverUp = false
             delay(1000)
 
@@ -1190,7 +1160,7 @@ class TunnelService : Service() {
                             delay(2000)
                             continue
                         }
-                        // Старт ещё идёт (вход по аккаунту VK, DNS, капча…) — FGS нельзя убивать,
+                        // Старт ещё идёт (вход по аккаунту VK, DNS…) — FGS нельзя убивать,
                         // иначе Android снимает уведомление и усыпляет приложение.
                         if (TunnelManager.isConnecting.value) {
                             val stage = com.wdtt.client.lite.ConnectionStages.view(TunnelManager.connectionPipeline.value)

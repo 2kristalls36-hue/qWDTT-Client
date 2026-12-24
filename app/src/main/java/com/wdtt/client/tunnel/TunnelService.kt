@@ -109,6 +109,7 @@ class TunnelService : Service() {
         createNotificationChannel()
         followNotificationSetting()
         followNotificationFacts()
+        com.wdtt.client.lite.UptimeLog.follow(this, TunnelManager.scope)
         logPromotion()
         // Сразу берем лок при создании
         acquireWakeLock()
@@ -1353,6 +1354,7 @@ class TunnelService : Service() {
         super.onDestroy()
         notificationSettingJob?.cancel()
         factsJob?.cancel()
+        com.wdtt.client.lite.UptimeLog.release(this, TunnelManager.scope)
         com.wdtt.client.lite.DefaultNetwork.unwatch(applicationContext)
         unwatchTrustedWifi()
         networkRecoveryJob?.cancel()

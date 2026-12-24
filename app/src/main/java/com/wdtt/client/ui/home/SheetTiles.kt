@@ -276,10 +276,14 @@ internal fun StatTile(
     value: String,
     modifier: Modifier = Modifier,
     sub: String? = null,
+    /** A counter: digits of one width, and in the normal mode the changed ones roll. */
+    rolling: Boolean = false,
+    valueModifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val valueStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+        .let { if (rolling) it.copy(fontFeatureSettings = "tnum") else it }
     Column(
         modifier
             .heightIn(min = 64.dp)
@@ -334,8 +338,10 @@ internal fun StatTile(
                 text = value,
                 style = valueStyle,
                 color = scheme.onSurface,
+                modifier = valueModifier,
                 maxSize = 28.sp,
                 minSize = 14.sp,
+                rolling = rolling && !com.wdtt.client.ui.LocalSimpleMode.current,
             )
         }
     }

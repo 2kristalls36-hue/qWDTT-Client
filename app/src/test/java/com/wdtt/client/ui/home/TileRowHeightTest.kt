@@ -44,7 +44,7 @@ class TileRowHeightTest(private val screen: String, private val font: Float) {
     private val now = 1_800_000_000_000L
     private val data = Snapshot((0..100).map { i -> Sample(i * 3000L, i * 6.0, i * 1.5, 38L + i * 13 % 49) }, 2, 18000)
     private val rows = mapOf(
-        StatKind.Time to listOf("Начало сеанса" to "Сеть"),
+        StatKind.Time to listOf("Текущий сеанс" to "За 30 дней"),
         StatKind.Traffic to listOf("Получено" to "Отправлено", "Текущий профиль" to "Всего на устройстве"),
         StatKind.Ping to listOf("Сейчас" to "Средняя", "Наименьшая" to "Наибольшая"),
     )

@@ -58,9 +58,7 @@ import com.wdtt.client.speed
 import com.wdtt.client.ui.components.surface.LocalGlassBackdrop
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.motion.LocalAppHaptics
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -69,9 +67,12 @@ import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import com.wdtt.client.lite.UptimeLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal enum class StatKind(val title: String) {
     Time("Время подключения"),
@@ -224,6 +225,8 @@ internal fun StatSheet(
     elapsed: () -> Long = SystemClock::elapsedRealtime,
     /** All profiles on this device, deleted and moved ones included. */
     device: Double? = null,
+    /** The history of the connection; null — the one kept on the device. */
+    uptime: List<com.wdtt.client.lite.UptimeMark>? = null,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -244,7 +247,7 @@ internal fun StatSheet(
     }
     val ranges = availableRanges(sessionMs)
     // The periods lie side by side, the longer to the left, and follow the finger.
-    val pager = key(kind) { rememberPagerState { ranges.size } }
+    val pager = key(kind) { rememberPagerState { if (kind == StatKind.Time) UPTIME_DAYS else ranges.size } }
     val range = ranges.getOrElse(pager.currentPage) { ranges.last() }
     val haptics = LocalAppHaptics.current
     LaunchedEffect(pager) {
@@ -265,25 +268,28 @@ internal fun StatSheet(
                 fontWeight = FontWeight.Bold)
         }
         when {
+            // The history is kept without a connection too.
+            kind == StatKind.Time -> {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                if (uptime == null) LaunchedEffect(Unit) {
+                    withContext(Dispatchers.IO) { UptimeLog.load(context.applicationContext) }
+                }
+                val kept by UptimeLog.marks.collectAsState()
+                val marks = uptime ?: kept
+                val zone = ZoneId.systemDefault()
+                val days = remember(marks, now / 10_000, zone) { uptimeDays(marks, now, zone) }
+                TileRow {
+                    val duration = if (since > 0) sessionDuration(now - since) else "—"
+                    StatTile("Текущий сеанс", duration, cell(), rolling = true,
+                        valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
+                    StatTile("За 30 дней", span(days.sumOf { it.total }), cell())
+                }
+                UptimeCard(days, now, pager, zone, Modifier.layoutId(SheetStretch))
+            }
             !connected || all.isEmpty() -> HeroTile(
                 if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
                 if (connected) accent else scheme.outline, Modifier.layoutId(SheetStretch), large = false,
             )
-            kind == StatKind.Time -> TileGroup(Modifier.layoutId(SheetStretch), firstShare = 1.3f) {
-                val duration = sessionDuration(now - since)
-                HeroTile(duration, accent, Modifier.fillMaxWidth(), rolling = true,
-                    valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
-                val zone = ZoneId.systemDefault()
-                val start = Instant.ofEpochMilli(since).atZone(zone)
-                val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-                val pattern = if (start.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
-                TileRow {
-                    StatTile("Начало сеанса", start.format(DateTimeFormatter.ofPattern(pattern, Locale("ru"))), cell())
-                    StatTile("Сеть", if (mobile) "Мобильная" else "Wi‑Fi", cell())
-                }
-                StatTile("Перерывы в подключении", if (data.breaks == 0) "Нет"
-                    else "${data.breaks} · всего ${data.breakMs / 1000} с", Modifier.fillMaxWidth())
-            }
             kind == StatKind.Ping -> {
                 val recent = all.filter { it.time in (end - range.ms)..end }
                 val stats = pingRange(recent)

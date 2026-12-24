@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -299,5 +300,6 @@ internal fun Modifier.neonLines(): Modifier {
     } else {
         null
     }
-    return drawBehind { with(lines) { draw(phase?.value ?: 0f, if (phase == null) 0f else 1f) } }
+    // The lines fly past the edges of the head, not over the card.
+    return clipToBounds().drawBehind { with(lines) { draw(phase?.value ?: 0f, if (phase == null) 0f else 1f) } }
 }

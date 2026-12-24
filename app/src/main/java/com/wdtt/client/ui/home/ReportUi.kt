@@ -73,11 +73,12 @@ internal object ReportText {
 
     const val TITLE = "Запись работы приложения"
     const val HINT = "Для любых проблем: сбои, зависания, неверная работа экранов и кнопок, подключение."
-    const val AGREE = "Согласиться и начать"
+    const val AGREE = "Принимаю"
+    const val REVOKE = "Отозвать согласие"
     const val START = "Начать запись"
     const val STOP = "Остановить запись"
     const val ISLAND_STOP = "Остановить"
-    const val RULES = "Что записывается"
+    const val RULES = "Соглашение"
     const val BACK = "Назад"
     const val ON = "Идёт запись"
     const val ON_HINT = "Приложением можно пользоваться как обычно. Запись завершится автоматически через 30 минут."
@@ -86,21 +87,6 @@ internal object ReportText {
     const val REMOVE = "Удалить запись"
     const val REMOVE_BODY = "Запись не отправлена. Восстановить её после удаления нельзя."
     const val CANCEL = "Отмена"
-
-    const val ABOUT = "Запись показывает разработчику, что происходило в приложении: перед сбоем, при неверной работе экранов и кнопок, при проблемах с подключением."
-    const val INSIDE = "Записывается"
-    val inside = listOf(
-        "Открытые экраны и нажатия", "Сбои, зависания и ошибки", "Журнал подключения, состояние сети и уровень сигнала",
-        "Время работы подключения за 3 дня", "Модель устройства, версия Android, настройки",
-    )
-    const val OUTSIDE = "Не записывается"
-    val outside = listOf(
-        "Изображение экрана и введённый текст", "Адрес сервера, пароль и ссылки",
-        "Имя профиля, аккаунт VK и сети Wi‑Fi", "Выбранные приложения и сайты",
-    )
-    const val RULES_END = "Запись длится не более 30 минут и хранится только на этом устройстве, пока не будет удалена или отправлена.\n" +
-        "Приложение отправляет отчёт только после просмотра и подтверждения.\n" +
-        "Отчёт передаётся через GitHub в зашифрованном виде."
 
     const val SHEET = "Отчёт разработчику"
     const val WORDS = "Что произошло"
@@ -111,6 +97,7 @@ internal object ReportText {
     const val DELETE = "Удалить"
     const val CLOSE = "Закрыть"
     const val NO_CONNECTION = "Отчёт не отправлен: нет связи с сервером отчётов."
+    const val NOT_READY = "Не удалось подготовить отчёт."
     const val REFUSED = "Отчёт не отправлен: приём отчётов недоступен."
     const val KEPT = "\nЗапись хранится на устройстве."
     const val NUMBER_HINT = "По этому номеру разработчик найдёт отчёт."
@@ -147,8 +134,8 @@ internal object ReportWindows {
 }
 
 /**
- * The tab «Запись»: the recordings kept on the device and a new one. Until the first one
- * there is what gets into a recording and the consent instead of an empty list.
+ * The tab «Запись»: the recordings kept on the device and a new one. The first one asks for
+ * the agreement ([RecordingAgreementSheet]).
  */
 @Composable
 internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
@@ -159,6 +146,7 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
     val saved by ReportRecorder.saved.collectAsStateWithLifecycle()
     val agreed by lite.reportConsent.collectAsState(null)
     var rules by rememberSaveable { mutableStateOf(false) }
+    var begin by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
     val on = state as? ReportRecorder.State.On
 
@@ -166,29 +154,29 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
     // The window gives way: what is being recorded is behind it.
     fun start() { if (ReportRecorder.start(context)) onLeave() }
 
-    when {
-        agreed == null -> Unit
-        rules || (agreed == false && on == null) -> {
-            RecordRules(Modifier.weight(1f, fill = false))
-            if (agreed == true) ArdttButton(text = ReportText.BACK, variant = ArdttButtonVariant.Tonal, onClick = { rules = false }, modifier = Modifier.fillMaxWidth())
-            else ArdttButton(text = ReportText.AGREE, onClick = { scope.launch { lite.saveReportConsent(); start() } }, modifier = Modifier.fillMaxWidth())
-        }
-        else -> {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Muted(if (on != null) ReportText.ON_HINT else ReportText.HINT)
-                if (on != null) RunningRow(on.since)
-                saved.forEach { SavedRow(it, onOpen = { open(it) }, onRemove = { removing = it }) }
-                if (saved.isEmpty() && on == null) Muted(ReportText.NONE)
-                if (saved.size >= ReportRecorder.MAX_SAVED && on == null) Muted(ReportText.FULL)
-            }
-            if (on != null) {
-                ArdttButton(text = ReportText.STOP, onClick = { ReportRecorder.stop(context)?.let(::open) }, modifier = Modifier.fillMaxWidth())
-            } else {
-                ArdttButton(text = ReportText.START, enabled = saved.size < ReportRecorder.MAX_SAVED, onClick = ::start, modifier = Modifier.fillMaxWidth())
-            }
-            ArdttButton(text = ReportText.RULES, variant = ArdttButtonVariant.Outlined, onClick = { rules = true }, modifier = Modifier.fillMaxWidth())
-        }
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Muted(if (on != null) ReportText.ON_HINT else ReportText.HINT)
+        if (on != null) RunningRow(on.since)
+        saved.forEach { SavedRow(it, onOpen = { open(it) }, onRemove = { removing = it }) }
+        if (saved.isEmpty() && on == null) Muted(ReportText.NONE)
+        if (saved.size >= ReportRecorder.MAX_SAVED && on == null) Muted(ReportText.FULL)
     }
+    if (on != null) {
+        ArdttButton(text = ReportText.STOP, onClick = { ReportRecorder.stop(context)?.let(::open) }, modifier = Modifier.fillMaxWidth())
+    } else {
+        ArdttButton(
+            text = ReportText.START, enabled = agreed != null && saved.size < ReportRecorder.MAX_SAVED, modifier = Modifier.fillMaxWidth(),
+            onClick = { if (agreed == true) start() else { begin = true; rules = true } },
+        )
+    }
+    ArdttButton(text = ReportText.RULES, variant = ArdttButtonVariant.Outlined, enabled = agreed != null, onClick = { begin = false; rules = true }, modifier = Modifier.fillMaxWidth())
+    if (rules) RecordingAgreementSheet(
+        accepted = agreed == true,
+        // Asked for by «Начать запись», it starts at once; opened by its own button, it starts nothing.
+        onAccept = { scope.launch { lite.saveReportConsent(); rules = false; if (begin) start() } },
+        onRevoke = { scope.launch { lite.saveReportConsent(false); rules = false } },
+        onDismiss = { rules = false },
+    )
     removing?.let { gone ->
         com.wdtt.client.ui.components.surface.ArdttDialog(
             title = ReportText.REMOVE,
@@ -251,26 +239,29 @@ private fun SavedRow(saved: ReportRecorder.Saved, onOpen: () -> Unit, onRemove: 
     }
 }
 
-/** What gets into a recording and what does not. */
+/**
+ * The agreement in a window of its own (as in ARDTT): the whole text, a tick that it has been
+ * read and only then «Принимаю». Accepted already, it can be read again or taken back.
+ */
 @Composable
-private fun RecordRules(modifier: Modifier = Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(ReportText.ABOUT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        RuleList(ReportText.INSIDE, ReportText.inside, "✓", com.wdtt.client.ui.theme.mainColor())
-        RuleList(ReportText.OUTSIDE, ReportText.outside, "✕", MaterialTheme.colorScheme.error)
-        Text(ReportText.RULES_END, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun RuleList(title: String, lines: List<String>, mark: String, color: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        lines.forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(mark, style = MaterialTheme.typography.bodyMedium, color = color, modifier = Modifier.clearAndSetSemantics {})
-                Text(line, style = MaterialTheme.typography.bodyMedium)
+internal fun RecordingAgreementSheet(accepted: Boolean, onAccept: () -> Unit, onRevoke: () -> Unit, onDismiss: () -> Unit) {
+    var read by rememberSaveable { mutableStateOf(false) }
+    ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.94f, modifier = Modifier.padding(horizontal = 20.dp)) {
+        Text(com.wdtt.client.report.RecordingAgreement.TITLE, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            com.wdtt.client.report.RecordingAgreement.sections.forEach { part ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(part.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(part.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+        }
+        if (accepted) {
+            ArdttButton(text = ReportText.CLOSE, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            ArdttButton(text = ReportText.REVOKE, variant = ArdttButtonVariant.Outlined, onClick = onRevoke, modifier = Modifier.fillMaxWidth())
+        } else {
+            com.wdtt.client.ui.components.control.ArdttCheckboxRow(label = com.wdtt.client.report.RecordingAgreement.READ, checked = read, onCheckedChange = { read = it })
+            ArdttButton(text = ReportText.AGREE, enabled = read, onClick = onAccept, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -294,7 +285,13 @@ internal fun ReportSheet(
     var sending by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var number by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) { if (number == null) report = load(context) }
+    LaunchedEffect(Unit) {
+        // A report that cannot be cleaned is not shown and not sent, and must not close the app.
+        if (number == null) try { report = load(context) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+            com.wdtt.client.lite.RawLog.add("[ОТЧЁТ] не подготовлен: ${generateSequence(e) { it.cause }.last()}")
+            problem = ReportText.NOT_READY + if (source is ReportSource.Recording) ReportText.KEPT else ""
+        }
+    }
     val recording = (source as? ReportSource.Recording)?.saved
     var whole by rememberSaveable { mutableStateOf(false) }
 

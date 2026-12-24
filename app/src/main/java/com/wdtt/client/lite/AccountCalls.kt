@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  */
 object AccountCalls {
     /** Most calls kept: the maximum level's. */
-    val MAX = PowerLevel.entries.size
+    val MAX = PowerLevel.entries.maxOf { it.calls }
 
     /** What happened to the calls, for the journal and the tests. */
     data class Plan(val kept: List<String>, val dropped: List<String>, val missing: Int)

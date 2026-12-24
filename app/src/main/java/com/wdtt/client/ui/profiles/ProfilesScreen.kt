@@ -57,6 +57,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.MainActivity
@@ -102,6 +108,14 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     val details = profiles.firstOrNull { it.id == detailsId }
     var deleting by remember { mutableStateOf<ConnectionProfile?>(null) }
 
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    fun use(id: String) {
+        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+        com.wdtt.client.lite.TunnelActions.useProfile(context, context as? MainActivity, id) { problem ->
+            Toast.makeText(context, com.wdtt.client.lite.TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun offer(text: String?, emptyMessage: String) {
         val parsed = text?.let { ProfileImport.parse(it) }
         when {
@@ -146,14 +160,40 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
         if (profiles.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(top = top, bottom = ArdttBottomChrome.scrollContentPadding(extra = 0.dp))) { EmptyProfiles() }
         } else {
+            val order = rememberProfileOrder(listState, top, ArdttBottomChrome.scrollContentPadding(extra = 0.dp)) { ids ->
+                scope.launch { store.reorderProfiles(ids) }
+            }
+            LaunchedEffect(profiles) { order.stored(profiles) }
             LazyColumn(
                 state = listState,
                 // The last profile can pass under the add button.
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = ArdttBottomChrome.scrollContentPadding(extra = 12.dp)),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(profiles, key = { it.id }) { p ->
-                    Box(Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(240), fadeOutSpec = androidx.compose.animation.core.tween(160))) {
+                items(order.arranged(profiles), key = { it.id }) { p ->
+                    val raised = order.raised(p.id)
+                    val lift by androidx.compose.animation.core.animateFloatAsState(if (order.held == p.id) 1.02f else 1f, label = "lift")
+                    Box(
+                        Modifier
+                            .zIndex(if (raised) 1f else 0f)
+                            .animateItem(
+                                fadeInSpec = androidx.compose.animation.core.tween(240),
+                                // The lifted one goes with the finger.
+                                placementSpec = if (raised) null else androidx.compose.animation.core.spring(
+                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                                    visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
+                                ),
+                                fadeOutSpec = androidx.compose.animation.core.tween(160),
+                            )
+                            .graphicsLayer { translationY = order.shift(p.id); scaleX = lift; scaleY = lift }
+                            .then(if (profiles.size > 1) Modifier.movable(order, p.id) else Modifier)
+                            .semantics {
+                                if (profiles.size > 1) customActions = listOf(
+                                    CustomAccessibilityAction("Переместить выше") { order.step(p.id, -1) },
+                                    CustomAccessibilityAction("Переместить ниже") { order.step(p.id, 1) },
+                                )
+                            },
+                    ) {
                         // Not through the tunnel: each server measured directly while the list is in view.
                         val direct = com.wdtt.client.lite.rememberServerPing(
                             PeerAddress.host(p.peer),
@@ -164,7 +204,9 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                             profile = p,
                             active = p.id == activeId,
                             ping = pingShown(if (running && p.id == activeId) ping else 0L, direct).first,
-                            onClick = { detailsId = p.id },
+                            // Let go without moving: that was a hold, not a tap.
+                            onClick = { if (order.held == null) detailsId = p.id },
+                            lifted = order.raised(p.id),
                         )
                     }
                 }
@@ -258,10 +300,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             ping = if (running && isActive) ping else 0L,
             onDismiss = { detailsId = null },
             onMakeActive = {
-                scope.launch {
-                    store.applyProfile(context, p.id)
-                    detailsId = null
-                }
+                use(p.id)
+                detailsId = null
             },
             onDelete = { detailsId = null; deleting = p },
         )
@@ -318,7 +358,7 @@ private fun scanQr(context: Context, onText: (String?) -> Unit) {
 }
 
 @Composable
-private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, onClick: () -> Unit) {
+internal fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, onClick: () -> Unit, lifted: Boolean = false) {
     val context = LocalContext.current
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
@@ -334,6 +374,8 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
     Row(
         Modifier
             .fillMaxWidth()
+            // Over the others: they do not show through it.
+            .then(if (lifted) Modifier.shadow(6.dp, shape).background(scheme.surfaceContainerLowest, shape) else Modifier)
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(20.dp), seed = 5)
             // The active one: a crescent of light from behind its left edge, past the card.
             .then(

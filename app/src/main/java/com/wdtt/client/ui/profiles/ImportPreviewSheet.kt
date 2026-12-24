@@ -44,25 +44,26 @@ private val Good = Color(0xFF22C55E)
 /**
  * Card shown before a profile is added: the server is asked about each profile
  * (reachable, free places for devices, subscription end, VK call link) and only then
- * «Добавить» saves it. Adding is allowed in any case; the card only informs.
+ * «Добавить» saves it. Adding is allowed in any case, also before the answer; the card only informs.
  */
 @Composable
 fun ImportPreviewSheet(
     parsed: ParsedImport,
     onAdd: (checks: Map<String, ProfileStatusClient.Check>) -> Unit,
     onDismiss: () -> Unit,
+    check: suspend (android.content.Context, ConnectionProfile) -> ProfileStatusClient.Check =
+        { context, p -> ProfileStatusClient.check(context, p.peer, p.password) },
 ) {
     val context = LocalContext.current
     val checks = remember(parsed) { mutableStateMapOf<String, ProfileStatusClient.Check>() }
     LaunchedEffect(parsed) {
         coroutineScope {
             parsed.profiles.forEach { p ->
-                launch { checks[p.id] = ProfileStatusClient.check(context, p.peer, p.password) }
+                launch { checks[p.id] = check(context, p) }
             }
         }
     }
     val single = parsed.profiles.size == 1
-    val done = checks.size == parsed.profiles.size
 
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
@@ -73,8 +74,6 @@ fun ImportPreviewSheet(
         ArdttButton(
             text = if (single) "Добавить" else "Добавить все",
             onClick = { onAdd(checks.toMap()) },
-            busy = !done,
-            enabled = done,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -100,8 +99,11 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text("Проверка сервера…", style = MaterialTheme.typography.bodyMedium)
             }
-            ProfileStatusClient.Check.Unreachable -> CheckLine(ToneColors.Warn, "Сервер не отвечает.\nПроверка повторится при подключении.")
-            ProfileStatusClient.Check.Rejected -> CheckLine(ToneColors.Critical, "Сервер не принял профиль: срок подписки истёк или профиль недействителен.")
+            ProfileStatusClient.Check.Unreachable -> CheckLine(ToneColors.Warn, "Не удалось получить сведения о профиле.\nПриложение повторит запрос при подключении.")
+            ProfileStatusClient.Check.Rejected -> CheckLine(
+                ToneColors.Warn,
+                "Сервер не предоставил сведения о профиле.\nСрок подписки истёк, профиль недействителен или сведения для него не ведутся.",
+            )
             is ProfileStatusClient.Check.Ok -> {
                 CheckLine(Good, "Сервер доступен.")
                 val info = check.info

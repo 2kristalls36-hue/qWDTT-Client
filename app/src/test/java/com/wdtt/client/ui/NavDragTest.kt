@@ -184,6 +184,39 @@ class NavDragTest {
         assertEquals(listOf(Haptic.Grab), felt)
     }
 
+    @Test fun dropletSwellsWhenHeldOrPulledNotOnATap() {
+        var touching by mutableStateOf(false)
+        var dragging by mutableStateOf(false)
+        var lift = 0f
+        var most = 0f
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            lift = com.wdtt.client.ui.components.layout.dropletLift(touching, dragging).value
+            if (lift > most) most = lift
+        }
+        fun set(touch: Boolean, drag: Boolean, ms: Long) {
+            touching = touch; dragging = drag
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(ms)
+        }
+        set(false, false, 100)
+        // A tap, however unhurried within its limit.
+        set(true, false, 200); set(false, false, 800)
+        assertEquals(0f, most, 0f)
+        // Two taps in a row are not one hold.
+        set(true, false, 150); set(false, false, 50); set(true, false, 150); set(false, false, 800)
+        assertEquals(0f, most, 0f)
+        set(true, false, 1500)
+        assertEquals(1f, lift, 0.01f)
+        set(false, false, 1500)
+        assertEquals(0f, lift, 0.01f)
+        // Pulled at once: it swells without the wait, and shrinks as soon as it is let go.
+        set(true, true, 150)
+        org.junit.Assert.assertTrue("lift $lift", lift > 0.5f)
+        set(false, true, 1500)
+        assertEquals(0f, lift, 0.01f)
+    }
+
     @Test fun glassHoldVibratesOnTouchAndOnRelease() {
         val felt = mutableListOf<com.wdtt.client.ui.motion.Haptic>()
         var route = "a"

@@ -69,7 +69,8 @@ internal var cutoutOverride: Rect? = null
  * Where the island is, in pixels. The words are always under the status bar and under the
  * camera: nothing is lost behind it, and a tap reaches the app (the bar itself takes the taps
  * that fall on it). [neck] is the camera the island grows from; null when there is none in the
- * middle of the top edge.
+ * middle or its real outline is not known: many phones name a strip from the edge of the screen
+ * instead of the lens, and a black strip down from the edge is not what the island grows from.
  */
 internal data class IslandPlace(val centerX: Float, val top: Float, val neck: Rect?) {
     companion object {
@@ -80,7 +81,7 @@ internal data class IslandPlace(val centerX: Float, val top: Float, val neck: Re
             return IslandPlace(
                 centerX = middle?.exactCenterX() ?: (width / 2f),
                 top = maxOf(statusBottom, under) + gap,
-                neck = middle,
+                neck = middle?.takeIf { it.top > 0 },
             )
         }
     }
@@ -96,7 +97,14 @@ private fun rememberCutouts(): List<Rect> {
         fun refresh() {
             val cut = view.rootWindowInsets?.displayCutout
             // Only what is cut into the top edge.
-            val next = cut?.boundingRects.orEmpty().filter { it.top < cut!!.safeInsetTop }.map { Rect(it) }
+            val strips = cut?.boundingRects.orEmpty().filter { it.top < cut!!.safeInsetTop }.map { Rect(it) }
+            // The outline is the lens itself, where the maker gives one.
+            val lens = if (Build.VERSION.SDK_INT >= 31) cut?.cutoutPath?.let { path ->
+                val b = android.graphics.RectF()
+                @Suppress("DEPRECATION") path.computeBounds(b, true)
+                Rect().also { b.roundOut(it) }.takeIf { !it.isEmpty }
+            } else null
+            val next = strips.map { s -> if (lens != null && Rect.intersects(s, lens) && lens.width() <= s.width() + 2) lens else s }
             if (next != found) found = next
         }
         refresh()
@@ -191,15 +199,14 @@ private fun Neck(camera: Rect, top: Float) {
         val l = camera.left - air
         val r = camera.right + air
         val t = (camera.top - air).coerceAtLeast(0f)
-        // A notch runs into the edge of the screen: nothing to round there.
-        val round = if (camera.top <= 0) 0f else (r - l) / 2f
+        val round = (r - l) / 2f
         val into = top + 2.dp.toPx()
         drawPath(
             Path().apply {
                 moveTo(l - soft, into)
                 quadraticTo(l, into, l, into - soft)
                 lineTo(l, t + round)
-                if (round > 0f) arcTo(androidx.compose.ui.geometry.Rect(l, t, r, t + 2 * round), 180f, 180f, false) else lineTo(r, t)
+                arcTo(androidx.compose.ui.geometry.Rect(l, t, r, t + 2 * round), 180f, 180f, false)
                 lineTo(r, into - soft)
                 quadraticTo(r, into, r + soft, into)
                 close()

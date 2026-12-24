@@ -1,5 +1,8 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +120,35 @@ internal fun HomeSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), compact = compact) {
         CappedFont((height / SheetPerFont).coerceIn(LowSheetFontMax, SheetFontMax)) { StretchColumn((height - around).coerceAtLeast(0.dp), content = content) }
     }
+}
+
+/**
+ * The one layout of the cards of the main screen (the owner's decision): the title with its icon,
+ * under it the rows of tiles, and at the bottom the chart, which takes the spare height. A message
+ * instead of the chart comes first ([mainFirst]). A new card is made of this and lays out nothing itself.
+ */
+@Composable
+internal fun HomeCard(
+    title: String,
+    tone: Color,
+    onDismiss: () -> Unit,
+    icon: @Composable () -> Unit,
+    main: @Composable (Modifier) -> Unit,
+    /** Rows ([TileRow]) and whole-width tiles; null — nothing but the main thing. */
+    tiles: (@Composable () -> Unit)?,
+    mainFirst: Boolean = false,
+) = HomeSheet(onDismiss) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(tone.copy(alpha = .16f)).border(1.dp, tone.copy(alpha = .45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+    val stretch = Modifier.layoutId(SheetStretch).fillMaxWidth()
+    if (mainFirst) main(stretch)
+    if (tiles != null) TileGroup(content = tiles)
+    if (!mainFirst) main(stretch)
 }
 
 /**

@@ -112,4 +112,18 @@ class ReportTest {
         assertEquals("Записей нет.", report.lines.last())
         assertEquals("Что произошло: —", report.comment("  "))
     }
+
+    /** Android reads «[:» as the beginning of a class name and refuses the pattern: 1.6.0b №17 fell on it. */
+    @Test fun noPatternBreaksOnAndroid() {
+        val bad = java.io.File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { f ->
+            f.readLines().filter { !it.trim().startsWith("//") && "\"" in it && Regex("""\[\^?:""").containsMatchIn(it.substringAfter("\"")) }.map { "${f.name}: $it" }
+        }.toList()
+        assertEquals(emptyList<String>(), bad)
+    }
+
+    @Test fun addressesNextToRussianLettersAreCutToo() {
+        val r = ReportRedactor()
+        val s = r.line("адресAA:BB:CC:DD:EE:FFи aa-bb-cc-dd-ee-ff, серверhttps://host.example.ru/x, тел89161234567ок")
+        for (left in listOf("BB:CC", "bb-cc", "host.example", "9161234567")) assertTrue("$left: $s", left !in s)
+    }
 }

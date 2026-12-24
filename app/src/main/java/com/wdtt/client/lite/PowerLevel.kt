@@ -5,7 +5,7 @@ package com.wdtt.client.lite
  * the interface never shows it (see CLAUDE.md, «Тексты интерфейса»).
  *
  * With the VK account (the main way since VK closed anonymous joining) a level is a
- * number of the account's calls, [calls], 8 streams each: 8, 16, 24. [workers] is the
+ * number of calls, [calls], 8 streams each: 8, 16, 40. [workers] is the
  * old count for the mode with a call link and no account (9, 18, 27 on one link).
  */
 enum class PowerLevel(
@@ -39,8 +39,12 @@ enum class PowerLevel(
         suits = "Видео\u00A04K, большие файлы", battery = "Повышенный",
     );
 
-    /** The account's calls this level runs on. */
-    internal val calls: Int get() = ordinal + 1
+    /**
+     * The calls (of VK Teams or of the account) this level runs on. One stream carries about
+     * 1.5–1.75 Mbit/s, so the speed is the number of streams: with 24 «Максимальный» gave
+     * half of what the server gives with 40 (measured by the owner, 1.6.0).
+     */
+    internal val calls: Int get() = when (this) { Stable -> 1; Balanced -> 2; Maximum -> 5 }
 
     /** Streams with the VK account: 8 per call. */
     internal val accountWorkers: Int get() = calls * com.wdtt.client.SettingsStore.VK_ACCOUNT_WORKERS_PER_CALL

@@ -31,7 +31,11 @@ object ReportSender {
         url: String = "https://api.github.com/repos/$REPO/issues",
         routes: List<Proxy> = AppUpdate.routes(),
     ): Result = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("title", "Отчёт").put("body", ReportSeal.seal(text)).toString().toByteArray(Charsets.UTF_8)
+        val sealed = try { ReportSeal.seal(text) } catch (e: java.security.GeneralSecurityException) {
+            com.wdtt.client.lite.RawLog.add("[ОТЧЁТ] не зашифрован: $e")
+            return@withContext Result.Refused
+        }
+        val body = JSONObject().put("title", "Отчёт").put("body", sealed).toString().toByteArray(Charsets.UTF_8)
         for (route in routes) {
             val conn = URL(url).openConnection(route) as HttpURLConnection
             try {

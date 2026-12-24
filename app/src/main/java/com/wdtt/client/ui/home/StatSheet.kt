@@ -258,42 +258,50 @@ internal fun StatSheet(
     val onLonger: (() -> Unit)? = if (range.ordinal < ranges.lastIndex) ({ select(range.ordinal + 1) }) else null
     val onShorter: (() -> Unit)? = if (range.ordinal > 0) ({ select(range.ordinal - 1) }) else null
     val dots = if (ranges.size > 1) ChartDots(ranges.size, ranges.indexOf(range), accent) else null
-    HomeSheet(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = .16f))
-                .border(1.dp, accent.copy(alpha = .45f), CircleShape), contentAlignment = Alignment.Center) {
-                StatIcon(kind, accent)
-            }
-            Text(kind.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold)
+    // The history is kept without a connection too.
+    val zone = ZoneId.systemDefault()
+    val days = if (kind == StatKind.Time) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        if (uptime == null) LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) { UptimeLog.load(context.applicationContext) }
         }
-        when {
-            // The history is kept without a connection too.
-            kind == StatKind.Time -> {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                if (uptime == null) LaunchedEffect(Unit) {
-                    withContext(Dispatchers.IO) { UptimeLog.load(context.applicationContext) }
-                }
-                val kept by UptimeLog.marks.collectAsState()
-                val marks = uptime ?: kept
-                val zone = ZoneId.systemDefault()
-                val days = remember(marks, now / 10_000, zone) { uptimeDays(marks, now, zone) }
-                TileRow {
+        val kept by UptimeLog.marks.collectAsState()
+        val marks = uptime ?: kept
+        remember(marks, now / 10_000, zone) { uptimeDays(marks, now, zone) }
+    } else emptyList()
+    val empty = kind != StatKind.Time && (!connected || all.isEmpty())
+    val secondary = scheme.secondary
+    HomeCard(
+        kind.title, accent, onDismiss,
+        icon = { StatIcon(kind, accent) },
+        main = { modifier ->
+            when {
+                empty -> HeroTile(
+                    if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
+                    if (connected) accent else scheme.outline, modifier, large = false,
+                )
+                kind == StatKind.Time -> UptimeCard(days, now, pager, zone, modifier)
+                kind == StatKind.Ping -> PingChart(
+                    pager = pager, ranges = ranges, end = end, samples = all, accent = accent,
+                    dots = dots, onLonger = onLonger, onShorter = onShorter, modifier = modifier,
+                )
+                else -> SpeedChart(
+                    pager = pager, ranges = ranges, end = end, samples = all, accent = accent, secondary = secondary,
+                    dots = dots, onLonger = onLonger, onShorter = onShorter, modifier = modifier,
+                )
+            }
+        },
+        tiles = if (empty) null else ({
+            when (kind) {
+                StatKind.Time -> TileRow {
                     val duration = if (since > 0) sessionDuration(now - since) else "—"
                     StatTile("Текущий сеанс", duration, cell(), rolling = true,
                         valueModifier = Modifier.semantics { contentDescription = "Длительность сеанса: $duration" })
                     StatTile("За 30 дней", span(days.sumOf { it.total }), cell())
                 }
-                UptimeCard(days, now, pager, zone, Modifier.layoutId(SheetStretch))
-            }
-            !connected || all.isEmpty() -> HeroTile(
-                if (connected) "Ожидание данных." else "Нет подключения.\nДанные доступны во время подключения.",
-                if (connected) accent else scheme.outline, Modifier.layoutId(SheetStretch), large = false,
-            )
-            kind == StatKind.Ping -> {
-                val recent = all.filter { it.time in (end - range.ms)..end }
-                val stats = pingRange(recent)
-                TileGroup {
+                StatKind.Ping -> {
+                    val recent = all.filter { it.time in (end - range.ms)..end }
+                    val stats = pingRange(recent)
                     TileRow {
                         StatTile("Сейчас", ms(recent.lastOrNull()?.pingMs), cell())
                         StatTile("Средняя", ms(stats?.avg), cell())
@@ -303,52 +311,22 @@ internal fun StatSheet(
                         StatTile("Наибольшая", ms(stats?.max), cell())
                     }
                 }
-                PingChart(
-                    pager = pager,
-                    ranges = ranges,
-                    end = end,
-                    samples = all,
-                    accent = accent,
-                    dots = dots,
-                    onLonger = onLonger,
-                    onShorter = onShorter,
-                    modifier = Modifier.layoutId(SheetStretch),
-                )
-            }
-            else -> {
-                val secondary = scheme.secondary
-                val recent5 = all.indices.filter {
-                    it > 0 && all[it].time in (end - ChartRange.M5.ms)..end
-                }
-                val currentDown = recent5.lastOrNull()?.let { speed(all, it, Sample::downMb) }
-                val currentUp = recent5.lastOrNull()?.let { speed(all, it, Sample::upMb) }
-                TileGroup {
+                else -> {
+                    val last = all.indices.lastOrNull { it > 0 && all[it].time in (end - ChartRange.M5.ms)..end }
                     TileRow {
-                        TrafficAmount(true, all.last().downMb, currentDown, accent, cell())
+                        TrafficAmount(true, all.last().downMb, last?.let { speed(all, it, Sample::downMb) }, accent, cell())
                         // The arrow in the colour of its line: the tiles are the legend of the chart.
-                        TrafficAmount(false, all.last().upMb, currentUp, secondary, cell())
+                        TrafficAmount(false, all.last().upMb, last?.let { speed(all, it, Sample::upMb) }, secondary, cell())
+                    }
+                    // All-time counts kept on this device: the server does not report traffic.
+                    TileRow {
+                        StatTile("Текущий профиль", lifetime?.let(::formatMb) ?: "—", cell())
+                        StatTile("Всего на устройстве", device?.let(::formatMb) ?: "—", cell())
                     }
                 }
-                SpeedChart(
-                    pager = pager,
-                    ranges = ranges,
-                    end = end,
-                    samples = all,
-                    accent = accent,
-                    secondary = secondary,
-                    dots = dots,
-                    onLonger = onLonger,
-                    onShorter = onShorter,
-                    modifier = Modifier.layoutId(SheetStretch),
-                )
-                // All-time counts kept on this device: the server does not report traffic.
-                TileRow {
-                    StatTile("Текущий профиль", lifetime?.let(::formatMb) ?: "—", cell())
-                    StatTile("Всего на устройстве", device?.let(::formatMb) ?: "—", cell())
-                }
             }
-        }
-    }
+        }),
+    )
 }
 
 @Composable private fun TrafficAmount(

@@ -283,13 +283,18 @@ abstract class UiAuditBase(
             step("sheet_whitelists_clear", 8) { shown(hasContentDescription("белые списки", substring = true, ignoreCase = true) and hasClickAction()).performClick() }
             back()
             // Profile sheets.
-            step("profile_sheet", 10) { shown(hasText("Дом", substring = true) and hasClickAction()).performClick() }
+            // Two profiles: the chip opens the list, the card is on «Профили».
+            step("profile_menu", 6) { shown(hasText("Дом", substring = true) and hasClickAction()).performClick() }
+            back()
+            step("profiles_for_sheet", 6, look = false) { compose.tab("Профили").performClick() }
+            step("profile_sheet", 10) { shown(hasText("Дом") and hasText("Активный") and hasClickAction()).performClick() }
             step("profile_edit") { press("Изменить профиль") }
             back(); 
-            step("profile_sheet_again", 4, look = false) { if (compose.onAllNodes(hasText("Перенести на другое устройство")).fetchSemanticsNodes().isEmpty()) shown(hasText("Дом", substring = true) and hasClickAction()).performClick() }
+            step("profile_sheet_again", 4, look = false) { if (compose.onAllNodes(hasText("Перенести на другое устройство")).fetchSemanticsNodes().isEmpty()) shown(hasText("Дом") and hasText("Активный") and hasClickAction()).performClick() }
             step("transfer", 8) { press("Перенести на другое устройство") }
             step("transfer_confirm") { press("Завершить перенос") }
             back(); back(); back()
+            step("home_again", 6, look = false) { compose.tab("Главная").performClick() }
             step("about") { shown(hasContentDescription("qWDTT Client")).performTouchInput { longClick(durationMillis = com.wdtt.client.ui.home.LOGO_HOLD_MS + 300) } }
             step("whats_new") { press("Что нового") }
             back(); settle(3)

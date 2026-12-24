@@ -61,10 +61,14 @@ class ReportRedactor(known: List<Secret> = emptyList()) {
         const val MIN_KNOWN = 2
         const val WORD_BELOW = 8
 
+        // Android compiles these with ICU, the tests with Java. Two differences that have bitten:
+        // «[:» begins a class name there (so «[-:]», never «[:-]»), and \w and \b take Cyrillic.
+        // tools/check_patterns.py tries every pattern of the app with ICU.
+
         /** Links of the app and of VK calls. */
-        val LINK = Regex("(?:qwdtt|wdtt|wireguard)://\\S+|(?:https?://)?(?:[\\w-]+\\.)*vk\\.(?:com|ru|me)/(?:call|join)\\S*", RegexOption.IGNORE_CASE)
-        val URL = Regex("\\b(https?|wss?|turns?|socks5)://([^/\\s\"'<>?#]+)([^\\s\"'<>)\\]]*)", RegexOption.IGNORE_CASE)
-        val MAIL = Regex("[\\w.+-]+@[\\w-]+\\.[\\w.-]+")
+        val LINK = Regex("(?:qwdtt|wdtt|wireguard)://\\S+|(?:https?://)?(?:[A-Za-z0-9_-]+\\.)*vk\\.(?:com|ru|me)/(?:call|join)\\S*", RegexOption.IGNORE_CASE)
+        val URL = Regex("(?<![A-Za-z0-9_])(https?|wss?|turns?|socks5)://([^/\\s\"'<>?#]+)([^\\s\"'<>)\\]]*)", RegexOption.IGNORE_CASE)
+        val MAIL = Regex("[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+")
 
         /** token=…, "password": "…", Authorization: Bearer … */
         val PAIR = Regex(
@@ -75,16 +79,16 @@ class ReportRedactor(known: List<Secret> = emptyList()) {
         /** Positional lines of the engine: the value has no name next to it. */
         val NAMED = Regex("(?i)((?:HASH_CHECK_START|HASH_CHECK|CAPTCHA_SOLVE)\\|[^|]*\\||Device ID:\\s*|Name:\\s*)(?!‹)[^|]+")
         val WG_KEY = Regex("(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{42,}={1,2}")
-        val MAC = Regex("(?<![\\w:])(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}(?![\\w:])")
+        val MAC = Regex("(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{2}[-:]){5}[0-9a-fA-F]{2}(?![A-Za-z0-9_:])")
         val IPV4 = Regex("(?<![\\d.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?![\\d]|\\.\\d)")
-        val IPV6 = Regex("(?<![\\w:.])[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?![\\w:])")
+        val IPV6 = Regex("(?<![A-Za-z0-9_:.])[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?![A-Za-z0-9_:])")
         val DOMAIN = Regex(
-            "(?<![\\w.@-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:ru|com|net|org|info|online|site|xyz|su|pro|me|io|space|top|store|club|app|dev|tech|cloud|" +
-                "host|fun|link|live|biz|eu|de|nl|fi|se|ch|at|cz|lv|lt|ee|uk|us|fr|pl|kz|by|ua|tr|ge|am|xn--p1ai|рф)(?![\\w-]|\\.\\w)",
+            "(?<![A-Za-z0-9_.@-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:ru|com|net|org|info|online|site|xyz|su|pro|me|io|space|top|store|club|app|dev|tech|cloud|" +
+                "host|fun|link|live|biz|eu|de|nl|fi|se|ch|at|cz|lv|lt|ee|uk|us|fr|pl|kz|by|ua|tr|ge|am|xn--p1ai|рф)(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])",
             RegexOption.IGNORE_CASE,
         )
-        val PHONE = Regex("(?<![\\w+])(?:\\+7|8)[ (-]*9\\d{2}[ )-]*\\d{3}[ -]?\\d{2}[ -]?\\d{2}(?!\\w)")
-        val LONG = Regex("(?<![\\w+-])[A-Za-z0-9+_-]{20,}={0,2}(?![\\w+-])")
+        val PHONE = Regex("(?<![A-Za-z0-9_+])(?:\\+7|8)[ (-]*9\\d{2}[ )-]*\\d{3}[ -]?\\d{2}[ -]?\\d{2}(?![A-Za-z0-9_])")
+        val LONG = Regex("(?<![A-Za-z0-9_+-])[A-Za-z0-9+_-]{20,}={0,2}(?![A-Za-z0-9_+-])")
 
         /** Public resolvers: the same for everyone. */
         val PLAIN = setOf(

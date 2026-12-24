@@ -5,7 +5,9 @@ import android.content.Context
 import android.provider.Settings
 import com.wdtt.client.PeerAddress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -65,12 +67,31 @@ object ProfileStatusClient {
     /** Result of asking the server about a profile before it is added or connected. */
     sealed interface Check {
         data class Ok(val info: SubscriptionInfo, val thisDeviceBound: Boolean) : Check
-        /** The server answered but did not accept the profile: wrong password or expired. */
+        /**
+         * The server answered but knows no such profile: wrong password, expired — or the main
+         * password of the server, which connects but is not in the list this API looks through.
+         */
         data object Rejected : Check
         data object Unreachable : Check
     }
 
-    suspend fun check(context: Context, peer: String, password: String): Check = withContext(Dispatchers.IO) {
+    /** How long the card of a new profile waits for the server. */
+    private const val CHECK_MS = 5_000L
+
+    /**
+     * [ask] within [limitMs]. The API listens on TCP, the tunnel does not need it: with that port
+     * closed every address of the name used to wait out its own time limit.
+     */
+    suspend fun check(context: Context, peer: String, password: String, limitMs: Long = CHECK_MS): Check {
+        // Apart from the caller: a request cannot be interrupted, only no longer waited for.
+        val answer = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).async { ask(context, peer, password) }
+        return withTimeoutOrNull(limitMs) { answer.await() } ?: run {
+            log("нет ответа за ${limitMs / 1000} с")
+            Check.Unreachable
+        }
+    }
+
+    private suspend fun ask(context: Context, peer: String, password: String): Check = withContext(Dispatchers.IO) {
         if (peer.isBlank() || password.isBlank()) return@withContext Check.Rejected
         val (endpoint, nonce) = open(peer) ?: return@withContext Check.Unreachable
         var conn: HttpURLConnection? = null

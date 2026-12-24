@@ -108,6 +108,35 @@ object TunnelActions {
         TunnelControl.stop(context.applicationContext)
     }
 
+    private var switching: kotlinx.coroutines.Job? = null
+
+    /**
+     * Another profile becomes the active one. A connection that is on goes over to it: stopped,
+     * the profile applied, connected again. Only applied, the old server would go on working
+     * under the name of the new profile. Without a connection nothing is started.
+     */
+    fun useProfile(context: Context, activity: MainActivity?, profileId: String, onProblem: (Problem) -> Unit) {
+        val appContext = context.applicationContext
+        val before = switching
+        switching = TunnelManager.scope.launch {
+            // One after another: the last profile tapped is the one that stays.
+            before?.join()
+            if (SettingsStore(appContext).currentProfileId.first() == profileId) return@launch
+            val on = isOn() || preparing?.isActive == true
+            if (on) {
+                withContext(Dispatchers.Main) { disconnect(appContext) }
+                kotlinx.coroutines.withTimeoutOrNull(STOP_WAIT_MS) { while (isOn()) kotlinx.coroutines.delay(50) }
+            }
+            ProfilesStore(appContext).applyProfile(appContext, profileId)
+            if (on && activity != null) withContext(Dispatchers.Main) { connect(activity, onProblem) }
+        }
+    }
+
+    private const val STOP_WAIT_MS = 5_000L
+
+    private fun isOn() = TunnelManager.running.value || TunnelManager.isConnecting.value ||
+        TunnelManager.isReconnecting.value || TunnelManager.trustedPause.value != null
+
     /**
      * Copies the profile into the engine settings with the chosen power and RAW mode. With
      * a call link (no account): anonymous joining, the old stream counts on one link.
@@ -122,7 +151,7 @@ object TunnelActions {
 
     /**
      * VK Teams: no account and no call link; the engine creates a call for each group of 8
-     * streams, as many calls as the power level (1, 2, 3). Over the profile's settings.
+     * streams, as many calls as the power level (1, 2, 5). Over the profile's settings.
      */
     private suspend fun prepareTeams(context: Context): Problem? {
         val level = LiteSettings(context).powerLevel.first()
@@ -135,7 +164,7 @@ object TunnelActions {
 
     /**
      * The VK account: the account's calls for the power level (Стабильный 1, Сбалансированный
-     * 2, Максимальный 3; created or replaced as needed), 8 streams each, joined through the
+     * 2, Максимальный 5; created or replaced as needed), 8 streams each, joined through the
      * account. Over the profile's settings (server, password) applied just before. Also the
      * way on when VK Teams gives no access (TunnelManager.fallBackToAccount).
      */

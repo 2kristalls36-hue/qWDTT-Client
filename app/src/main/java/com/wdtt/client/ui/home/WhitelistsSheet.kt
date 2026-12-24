@@ -123,40 +123,34 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
     androidx.compose.runtime.LaunchedEffect(owner) {
         owner.lifecycle.everyWhileVisible({ 60_000L }) { now = homeTimeMillis() }
     }
-    val scheme = MaterialTheme.colorScheme
-    HomeSheet(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(tone.copy(alpha = 0.16f))
-                    .border(1.dp, tone.copy(alpha = 0.45f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Still, as the icons of the other sheets (owner's decision).
-                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
-                    drawTower(TowerColors(tone, tone, tone), null)
-                }
-            }
-            Text(
-                WhitelistsText.title(notice.badge),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        val checked = if (notice.at > 0L) WhitelistsText.checked(notice.at, now) else null
-        val checkedLabel = if (notice.overWifi) WhitelistsText.CHECKED_OVER_WIFI else WhitelistsText.CHECKED
-        val operator = details.operator ?: WhitelistsText.OPERATOR_UNKNOWN
-        when (notice.badge) {
-            // One form for both answers (the owner's choice): the colour and the title tell them apart.
-            Whitelists.Badge.Detected, Whitelists.Badge.Clear -> {
-                val chart = SignalHistory.supported
-                CompactOperatorTile(
-                    operator, tone,
-                    (if (chart) Modifier else Modifier.layoutId(SheetStretch)).fillMaxWidth()
-                        .heightIn(min = 64.dp, max = 72.dp),
+    val checked = if (notice.at > 0L) WhitelistsText.checked(notice.at, now) else null
+    val checkedLabel = if (notice.overWifi) WhitelistsText.CHECKED_OVER_WIFI else WhitelistsText.CHECKED
+    // One form for both answers (the owner's choice): the colour and the title tell them apart.
+    val answered = notice.badge == Whitelists.Badge.Detected || notice.badge == Whitelists.Badge.Clear
+    val chart = SignalHistory.supported
+    val operator: @Composable (Modifier) -> Unit = {
+        CompactOperatorTile(details.operator ?: WhitelistsText.OPERATOR_UNKNOWN, tone, it.fillMaxWidth())
+    }
+    HomeCard(
+        WhitelistsText.title(notice.badge), tone, onDismiss,
+        icon = {
+            // Still, as the icons of the other sheets (owner's decision).
+            androidx.compose.foundation.Canvas(Modifier.size(24.dp)) { drawTower(TowerColors(tone, tone, tone), null) }
+        },
+        main = { modifier ->
+            when {
+                answered && chart -> SignalChart(modifier)
+                answered -> operator(modifier)
+                else -> HeroTile(
+                    if (notice.badge == Whitelists.Badge.Unavailable) "Мобильная сеть недоступна."
+                        else "Не удалось проверить мобильную сеть.",
+                    tone, modifier, large = false,
                 )
+            }
+        },
+        tiles = when {
+            answered -> ({
+                if (chart) operator(Modifier)
                 TileRow {
                     // The network is always the mobile one; with whitelists on, how long they have lasted says more.
                     if (notice.badge == Whitelists.Badge.Detected && details.since > 0L) {
@@ -166,18 +160,12 @@ internal fun WhitelistsSheet(notice: Whitelists.Notice, tone: Color, onDismiss: 
                     }
                     if (checked != null) StatTile(checkedLabel, checked, cell())
                 }
-                if (chart) SignalChart(Modifier.layoutId(SheetStretch))
-            }
-            else -> {
-                HeroTile(
-                    if (notice.badge == Whitelists.Badge.Unavailable) "Мобильная сеть недоступна."
-                        else "Не удалось проверить мобильную сеть.",
-                    tone, Modifier.layoutId(SheetStretch).fillMaxWidth(), large = false,
-                )
-                if (checked != null) StatTile(checkedLabel, checked, Modifier.fillMaxWidth())
-            }
-        }
-    }
+            })
+            checked != null -> ({ StatTile(checkedLabel, checked, Modifier.fillMaxWidth()) })
+            else -> null
+        },
+        mainFirst = !(answered && chart),
+    )
 }
 
 @Composable

@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.wdtt.client.lite.PowerLevel
+import com.wdtt.client.lite.SubscriptionTone
 
 /** Neon colors of the maximum level, flowing in this order. */
 internal object Neon {
@@ -113,6 +114,40 @@ internal object PingColors {
         ms < 100 -> Good
         ms < 200 -> Mid
         else -> Bad
+    }
+}
+
+/**
+ * The dot of the profile chip: how much of the subscription is left. The colour goes over from
+ * green to red without steps, so each day moves it a little.
+ */
+internal object TermColors {
+    private val stops = listOf(
+        1f to Color(0xFFEF4444),
+        3f to Color(0xFFF97316),
+        7f to Color(0xFFF59E0B),
+        14f to Color(0xFF84CC16),
+        30f to Color(0xFF22C55E),
+    )
+
+    /** No end date: blue, a colour the scale of days never has (the owner's choice). */
+    val Endless = Color(0xFF3B82F6)
+
+    /** null — nothing is known about the subscription. */
+    fun of(tone: SubscriptionTone, daysLeft: Long?): Color? = when {
+        tone == SubscriptionTone.Unknown -> null
+        tone == SubscriptionTone.Expired || tone == SubscriptionTone.Critical -> stops.first().second
+        daysLeft == null -> Endless
+        else -> at(daysLeft.toFloat())
+    }
+
+    private fun at(days: Float): Color {
+        val next = stops.indexOfFirst { days <= it.first }
+        if (next == 0) return stops.first().second
+        if (next < 0) return stops.last().second
+        val (from, a) = stops[next - 1]
+        val (to, b) = stops[next]
+        return androidx.compose.ui.graphics.lerp(a, b, (days - from) / (to - from))
     }
 }
 

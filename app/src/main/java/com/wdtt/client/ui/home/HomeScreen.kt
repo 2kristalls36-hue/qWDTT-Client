@@ -190,12 +190,11 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     // Not connected and in view: the server's ping measured directly. Whitelists of the
     // mobile network are looked for both before connecting and while connected.
     val screenShown = com.wdtt.client.ui.motion.LocalScreenShown.current
-    val probing = screenShown && state == TunnelUiState.Off
-    val directPing = com.wdtt.client.lite.rememberServerPing(profile?.peer?.let { com.wdtt.client.PeerAddress.host(it) }, probing)
     // Paused on a trusted Wi‑Fi network too: the mobile network is what the device falls back to.
     val noticeState = com.wdtt.client.lite.rememberWhitelists(screenShown && state != TunnelUiState.Connecting)
 
     var sheetOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
 
     // A failed start ends quietly in the engine; show its reason once.
@@ -286,19 +285,33 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     .pointerInput(Unit) { logoHold(haptics) { aboutOpen = true } }
                     .wrapContentHeight(),
             )
-            ProfileChip(
-                name = profile?.name ?: "Нет профиля",
-                value = if (profile == null) null else subView.short,
-                tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
-                ping = when (state) {
-                    TunnelUiState.On -> ping
-                    // Not connected: the server measured directly.
-                    TunnelUiState.Off -> (directPing as? com.wdtt.client.lite.ServerPing.Result.Ms)?.ms ?: 0L
-                    else -> 0L
-                },
-                onClick = { if (profile == null) onOpenProfiles() else sheetOpen = true },
-                modifier = Modifier.weight(1f, fill = false),
-            )
+            Box(Modifier.weight(1f, fill = false)) {
+                ProfileChip(
+                    name = profile?.name ?: "Нет профиля",
+                    value = if (profile == null) null else subView.short,
+                    tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
+                    daysLeft = if (profile == null) null else subView.daysLeft,
+                    action = if (profiles.size > 1) "Выбрать профиль" else "Открыть сведения о профиле",
+                    // Nothing to choose from: straight to the card.
+                    onClick = {
+                        when {
+                            profile == null -> onOpenProfiles()
+                            profiles.size > 1 -> menuOpen = true
+                            else -> sheetOpen = true
+                        }
+                    },
+                )
+                ProfileMenu(
+                    open = menuOpen, profiles = profiles, activeId = profileId,
+                    onDismiss = { menuOpen = false },
+                    onUse = { id ->
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                        TunnelActions.useProfile(context, context as? MainActivity, id) { problem ->
+                            Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
+                        }
+                    },
+                )
+            }
         }
 
         ConnectButton(
@@ -460,8 +473,10 @@ internal fun ProfileChip(
     name: String,
     value: String?,
     tone: SubscriptionTone,
-    ping: Long,
+    /** Colours the dot; null — no end date. */
+    daysLeft: Long?,
     modifier: Modifier = Modifier,
+    action: String = "Открыть сведения о профиле",
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -476,14 +491,14 @@ internal fun ProfileChip(
         toneColor?.copy(alpha = 0.3f)?.compositeOver(scheme.surface) ?: scheme.surfaceVariant,
         tween(300), label = "chip",
     )
-    val dot by animateColorAsState(PingColors.of(ping) ?: scheme.outline.copy(alpha = 0.5f), tween(300), label = "dot")
+    val dot by animateColorAsState(TermColors.of(tone, daysLeft) ?: scheme.outline.copy(alpha = 0.5f), tween(600), label = "dot")
     Row(
         modifier
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
             .clickable(
                 interactionSource = interactions, indication = PressMotion.indication,
-                role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick,
+                role = Role.Button, onClickLabel = action, onClick = onClick,
             )
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .wrapContentHeight()

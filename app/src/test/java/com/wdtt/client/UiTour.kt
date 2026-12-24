@@ -132,6 +132,13 @@ class UiTour {
         // Profile sheet from the chip, top and bottom.
         compose.onAllNodesWithText("Дом")[0].performClick()
         settle(10)
+        shot(dir, "02_profile_menu")
+        pressBack(); settle(8)
+        // The card of the profile is on «Профили».
+        compose.tab("Профили").performClick()
+        settle(8)
+        compose.onNode(androidx.compose.ui.test.hasText("Дом") and androidx.compose.ui.test.hasText("Активный")).performClick()
+        settle(10)
         shot(dir, "02_profile_sheet")
         // Swipes, not performScrollTo: that waits for idle, which never comes while connected.
         swipeSheetUp("ПОДПИСКА")
@@ -151,8 +158,9 @@ class UiTour {
             settle(6)
         }
         pressBack(); settle(8) // transfer → profile sheet
-        pressBack(); settle(8) // profile sheet → home
-
+        pressBack(); settle(8) // profile sheet → profiles
+        compose.tab("Главная").performClick()
+        settle(8)
 
         // A long press on the logo: about the app.
         compose.onAllNodesWithContentDescription("qWDTT Client")[0].performTouchInput { longClick(durationMillis = com.wdtt.client.ui.home.LOGO_HOLD_MS + 300) }

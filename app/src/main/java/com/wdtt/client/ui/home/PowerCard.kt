@@ -287,7 +287,7 @@ private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom
             },
     ) {
         if (locked || open > 0f) {
-            Text(LOCK_HINT, Modifier.fillMaxWidth().graphicsLayer { alpha = open }, style = hint, color = MaterialTheme.colorScheme.onSurface)
+            Text(LOCK_HINT, Modifier.fillMaxWidth().graphicsLayer { alpha = open }, style = hint, color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag(POWER_DETAILS_TAG)) {
@@ -300,7 +300,7 @@ private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom
             Detail(BATTERY_LABEL, m, faint) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BatteryUse(level)
-                    LevelValue(level, { it.battery }, maxLines = 1)
+                    LevelValue(level, { it.battery }, maxLines = 1, hug = true)
                 }
             }
         }
@@ -332,31 +332,40 @@ private const val BATTERY_LABEL = "Расход батареи"
 internal const val POWER_CARD_TAG = "power_card"
 internal const val POWER_DETAILS_TAG = "power_details"
 
-/** One column: a quiet caption over its value; one element for TalkBack. */
+/** One column: a quiet caption over its value, both in the middle of it (the owner's remark: from
+ * the left edge everything looked stuck to it); one element for TalkBack. */
 @Composable
 private fun Detail(label: String, modifier: Modifier, faint: ColorProducer, value: @Composable () -> Unit) {
-    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BasicText(label, style = MaterialTheme.typography.bodySmall, color = faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         value()
     }
 }
 
-/** The words of the level, one dissolving into the next, in the room the longest of the three needs. */
+/**
+ * The words of the level, one dissolving into the next, in the room the longest of the three
+ * needs. [hug] — only as wide as its own word, for a word with an icon beside it.
+ */
 @Composable
-private fun LevelValue(level: PowerLevel, of: (PowerLevel) -> String, maxLines: Int) {
+private fun LevelValue(level: PowerLevel, of: (PowerLevel) -> String, maxLines: Int, hug: Boolean = false) {
     val style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
     @Composable
     fun words(l: PowerLevel) = com.wdtt.client.ui.components.control.FitText(
         of(l), style = style, maxLines = maxLines, minScale = 0.7f,
-        color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+        color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
-    Box {
+    val room = if (!hug) Modifier else Modifier.layout { measurable, constraints ->
+        val p = measurable.measure(constraints)
+        layout(0, p.height) {}
+    }
+    Box(contentAlignment = Alignment.Center) {
         PowerLevel.entries.forEach { l ->
-            Box(Modifier.clearAndSetSemantics {}.drawWithContent {}) { words(l) }
+            Box(room.clearAndSetSemantics {}.drawWithContent {}) { words(l) }
         }
         AnimatedContent(
             targetState = level,
-            transitionSpec = { fadeIn(tween(420, delayMillis = 180)) togetherWith fadeOut(tween(260)) },
+            transitionSpec = { fadeIn(tween(420, delayMillis = 180)) togetherWith fadeOut(tween(260)) using androidx.compose.animation.SizeTransform(clip = false) { _, _ -> tween(380) } },
+            contentAlignment = Alignment.Center,
             label = "detail",
         ) { l -> words(l) }
     }

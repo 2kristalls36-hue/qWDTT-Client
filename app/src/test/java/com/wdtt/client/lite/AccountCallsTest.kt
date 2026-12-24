@@ -27,8 +27,10 @@ class AccountCallsTest {
     }
 
     @Test fun levelsAreCallsOfEight() {
-        assertEquals(listOf(1, 2, 3), PowerLevel.entries.map { it.calls })
-        assertEquals(listOf(8, 16, 24), PowerLevel.entries.map { it.accountWorkers })
+        assertEquals(listOf(1, 2, 5), PowerLevel.entries.map { it.calls })
+        // The engine and the account's list hold as many.
+        assertTrue(PowerLevel.entries.all { it.calls <= com.wdtt.client.SettingsStore.VK_TEAMS_MAX_CALLS && it.calls <= com.wdtt.client.SettingsStore.MAX_VK_HASHES })
+        assertEquals(listOf(8, 16, 40), PowerLevel.entries.map { it.accountWorkers })
     }
 
     @Test fun planKeepsLiveDropsEndedCreatesTheRest() {
@@ -53,6 +55,16 @@ class AccountCallsTest {
         AccountCalls.create = { _, _ -> error("not expected") }
         assertEquals(listOf("old1"), AccountCalls.ensure(context, 1).getOrThrow())
         assertEquals(3, lite.accountCalls().size)
+    } }
+
+    /** The highest level gets all of its calls, and all of them are kept for the next time. */
+    @Test fun theMaximumHasAllOfItsCalls() { runBlocking {
+        AccountCalls.isEnded = { _, _ -> false }
+        AccountCalls.create = { _, n -> Result.success((1..n).map { "new$it" }) }
+        lite.saveAccountCalls(listOf("a", "b", "c"))
+        val calls = AccountCalls.ensure(context, PowerLevel.Maximum.calls).getOrThrow()
+        assertEquals(listOf("a", "b", "c", "new1", "new2"), calls)
+        assertEquals(calls, lite.accountCalls())
     } }
 
     /** 1.5.1 closed with «Failed to connect to oauth.vk.com»: an error is a result here. */

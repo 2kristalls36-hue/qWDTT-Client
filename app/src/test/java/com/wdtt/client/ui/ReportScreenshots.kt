@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performScrollTo
+import com.wdtt.client.report.RecordingAgreement
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasClickAction
@@ -88,24 +93,44 @@ class ReportScreenshots {
         compose.waitForIdle()
         shot("journal")
         compose.onNodeWithText(ReportText.TAB_RECORDS).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.AGREE)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        shot("consent")
+        shot("records_empty")
+        compose.onNodeWithText(ReportText.START).performClick()
+        settle()
+        // The agreement first; without the tick it cannot be accepted.
         assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
+        compose.onNodeWithText(ReportText.AGREE).assertIsNotEnabled().performClick()
+        settle()
+        assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
+        compose.onNodeWithText(RecordingAgreement.READ).performClick()
+        settle()
         compose.onNodeWithText(ReportText.AGREE).performClick()
         compose.waitUntil(5000) { ReportRecorder.state.value is ReportRecorder.State.On }
     }
 
-    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
-    fun consentOnANarrowPhone() {
-        journal("light")
-        compose.onNodeWithText(ReportText.TAB_RECORDS).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.AGREE)).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
-        shot("consent_narrow")
-        // The rules scroll, the button stays on the screen.
-        compose.onNodeWithText(ReportText.AGREE).assertIsDisplayed()
+    private fun agreement(theme: String, name: String, accepted: Boolean = false) {
+        compose.setContent {
+            ArdttTheme(theme) { com.wdtt.client.ui.home.RecordingAgreementSheet(accepted, onAccept = {}, onRevoke = {}, onDismiss = {}) }
+        }
+        settle()
+        shot(name)
+        compose.onNodeWithText(if (accepted) ReportText.REVOKE else ReportText.AGREE).assertIsDisplayed()
     }
+
+    @Test fun agreementDark() {
+        agreement("dark", "agreement")
+        compose.onNodeWithText(RecordingAgreement.READ).performClick()
+        compose.onNodeWithText(RecordingAgreement.sections.last().title).performScrollTo()
+        settle()
+        shot("agreement_end")
+        compose.onNodeWithText(ReportText.AGREE).assertIsEnabled()
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    fun agreementOnANarrowPhone() = agreement("light", "agreement_narrow")
+
+    @Test fun agreementAccepted() = agreement("light", "agreement_accepted", accepted = true)
 
     /** A window over a window opens in several rounds. */
     private fun settle() = repeat(6) {
@@ -148,6 +173,15 @@ class ReportScreenshots {
         assertEquals(2, ReportRecorder.saved.value.size)
         compose.onNodeWithContentDescription("${ReportText.SEND} ${ReportText.day(ReportRecorder.saved.value.first().since)}").performClick()
         assertEquals(ReportSource.Recording(ReportRecorder.saved.value.first()), com.wdtt.client.ui.home.ReportWindows.open.value)
+    }
+
+    /** What cannot be prepared is not sent, and the app stays open. */
+    @Test fun aReportThatFailsDoesNotCloseTheApp() {
+        compose.setContent {
+            ArdttTheme("light") { ReportSheet(ReportSource.Journal, onDismiss = {}, load = { throw ExceptionInInitializerError(IllegalStateException("x")) }) }
+        }
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.NOT_READY)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(ReportText.SEND).assertIsNotEnabled()
     }
 
     /** Sent from the list: the number is shown and the recording leaves the list. */
@@ -274,6 +308,8 @@ class ReportScreenshots {
         fun place(vararg cut: android.graphics.Rect) = com.wdtt.client.ui.home.IslandPlace.of(1080, 100f, 6f, cut.toList())
         val middle = android.graphics.Rect(500, 30, 580, 110)
         assertEquals(com.wdtt.client.ui.home.IslandPlace(540f, 116f, middle), place(middle))
+        // A strip from the edge, not the lens (OnePlus): the words go under it, without a black strip.
+        assertEquals(com.wdtt.client.ui.home.IslandPlace(540f, 116f, null), place(android.graphics.Rect(500, 0, 580, 110)))
         // In a corner: the island keeps to the middle, below the bar.
         assertEquals(com.wdtt.client.ui.home.IslandPlace(540f, 106f, null), place(android.graphics.Rect(40, 30, 120, 110)))
         assertEquals(com.wdtt.client.ui.home.IslandPlace(540f, 106f, null), place())

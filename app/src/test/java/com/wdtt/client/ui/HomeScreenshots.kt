@@ -46,7 +46,7 @@ class HomeScreenshots {
         compose.setContent {
             ArdttTheme(themeMode = "dark") {
                 Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                    ProfileChip("Дом", "30 дней", SubscriptionTone.Normal, 25L) { opened = true }
+                    ProfileChip("Дом", "30 дней", SubscriptionTone.Normal, 30L) { opened = true }
                     StatusWords(
                         if (connected.value) "Подключено" else "Подключение", if (connected.value) null else "4 из 6", Color.White,
                     ) { androidx.compose.foundation.layout.Box(it.background(Color.Green)) }

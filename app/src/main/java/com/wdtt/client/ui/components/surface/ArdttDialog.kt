@@ -87,6 +87,7 @@ fun ArdttDialog(
         confirmValueChange = confirmValueChange,
     )
     val dawn = rememberDawn(sheetState)
+    val ceiling = sheetCeiling()
     ModalBottomSheet(
         modifier = dawn?.over() ?: Modifier,
         onDismissRequest = {
@@ -107,7 +108,8 @@ fun ArdttDialog(
     ) { com.wdtt.client.ui.theme.LevelTheme {
         com.wdtt.client.ui.home.RecordingEdge()
         Column(
-            modifier = modifier
+            modifier = ceiling
+                .then(modifier)
                 .fillMaxWidth()
                 .padding(bottom = ArdttLayout.DialogPadding),
         ) {

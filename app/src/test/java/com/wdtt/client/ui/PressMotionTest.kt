@@ -40,7 +40,7 @@ class PressMotionTest {
         compose.setContent {
             ArdttTheme(themeMode = "light") {
                 Column {
-                    ProfileChip("Home", null, SubscriptionTone.Normal, 0L) { opened += "Home" }
+                    ProfileChip("Home", null, SubscriptionTone.Normal, null) { opened += "Home" }
                     StatsRow(visible, 1L, Traffic(1.0, 1.0, false, false), Color.Blue, 48L) {
                         opened += when (it) { StatKind.Time -> "Время"; StatKind.Traffic -> "Трафик"; StatKind.Ping -> "Пинг" }
                     }

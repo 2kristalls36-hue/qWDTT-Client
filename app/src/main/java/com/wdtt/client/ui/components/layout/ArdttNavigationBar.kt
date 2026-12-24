@@ -456,8 +456,8 @@ fun ArdttNavigationBar(
     // Where the finger took the droplet. A drag moves it by the finger's travel from there,
     // so taking it off-centre does not make it (and the screens with it) jump to the finger.
     val grab = remember { NavGrab() }
-    // Liquid glass: the droplet swells as soon as the bar is touched (touching another tab
-    // brings it there) and shrinks when the finger is lifted. One vibration for each.
+    // Liquid glass: touching another tab brings the droplet there; held or pulled, it swells
+    // (see dropletLift) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
     val grabWatch = Modifier.pointerInput(count) {
         val pad = NavBarDefaults.TrackPadding.toPx()
@@ -561,12 +561,7 @@ fun ArdttNavigationBar(
         }
     }
     val shownIndex = if (dragging && hover >= 0) hover else -1
-    // While touched the glass droplet swells.
-    val lens by animateFloatAsState(
-        if (touching) 1f else 0f,
-        spring(dampingRatio = 0.6f, stiffness = 420f),
-        label = "tabLens",
-    )
+    val lens by dropletLift(touching, dragging)
     // Where the droplet is, in tab slots: its centre and its half width. The tabs take
     // their colour only inside it, so the colour moves exactly with the droplet.
     val densityNow = androidx.compose.ui.platform.LocalDensity.current
@@ -1445,3 +1440,26 @@ private fun NavBarTab(
  */
 @Composable
 internal fun rememberTabLabelGroup(): FitGroup = remember { FitGroup(showWhileFitting = true) }
+
+/**
+ * How far the glass droplet has swollen, 0–1. It swells when it is held longer than a tap or
+ * pulled, not on the touch itself: on a quick tap it only travels to the tab, where it used to
+ * swell and shrink at once. The same limit as for the second vibration.
+ */
+@Composable
+internal fun dropletLift(touching: Boolean, dragging: Boolean): androidx.compose.runtime.State<Float> {
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(touching) {
+        held = false
+        if (touching) {
+            kotlinx.coroutines.delay(com.wdtt.client.ui.motion.DROPLET_TAP_MS)
+            held = true
+        }
+    }
+    return animateFloatAsState(
+        // Let go, a drag still lasts while the droplet lands.
+        if (touching && (held || dragging)) 1f else 0f,
+        spring(dampingRatio = 0.6f, stiffness = 420f),
+        label = "tabLens",
+    )
+}

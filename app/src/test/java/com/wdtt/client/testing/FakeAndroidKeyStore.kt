@@ -67,7 +67,10 @@ object FakeAndroidKeyStore {
         override fun engineInit(keysize: Int, random: SecureRandom?) = Unit
         override fun engineGenerateKey(): SecretKey {
             val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            return SecretKeySpec(bytes, "AES").also { keys[alias] = it }
+            // The first one stays: work left over from the test before (its own application, its
+            // own lock) could replace the key a password had just been encrypted with.
+            val made = SecretKeySpec(bytes, "AES")
+            return keys.putIfAbsent(alias, made) ?: made
         }
     }
 }

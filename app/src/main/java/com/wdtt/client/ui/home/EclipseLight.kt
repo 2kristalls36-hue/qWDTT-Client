@@ -46,14 +46,15 @@ internal class EclipseLight {
      * [t] — time in seconds; [off], [run], [on] — shares of the states (0..1); [start] — which
      * way from the middle the source is (there the way round begins too), [depth] — how far
      * from it, 0..1 of the radius; [travel] — how much of the way round is done, [next] —
-     * where the current stage ends (both 0..1);
+     * where the current stage ends (both 0..1); [tail] — how much of the way, from its start,
+     * has gone dark again behind the light (0..1, once the circle is full);
      * [neon] — the colours round the disc and [flat] — the even one, mixed by [k].
      */
     fun update(
         t: Float, off: Float, run: Float, on: Float, travel: Float, next: Float,
         flat: Color, neon: List<Color>, k: Float,
         failedFrom: Float = -1f, failedTo: Float = -1f, failed: Color = flat,
-        start: Float = START, depth: Float = LightWander.EDGE,
+        start: Float = START, depth: Float = LightWander.EDGE, tail: Float = 0f,
     ) {
         val source = (off + run).coerceIn(0f, 1f)
         reach = 1f + (SOURCE - 1f) * source * (1f - on.coerceIn(0f, 1f))
@@ -77,7 +78,12 @@ internal class EclipseLight {
             fun lit(soft: Float, rise: Float): Float {
                 val done = smooth(((travel + soft - way) / soft).coerceIn(0f, 1f))
                 val before = ((way - (1f - rise)) / rise).coerceIn(0f, 1f)
-                return maxOf(done, smooth(before))
+                if (tail <= 0f) return maxOf(done, smooth(before))
+                // Going dark from the start on. A little light stays at the start itself, the very
+                // light the next round sets out with: so the rounds join without a jump.
+                val left = 1f - smooth(((tail * (1f + soft) - way) / soft).coerceIn(0f, 1f))
+                val over = smooth(((soft - way) / soft).coerceIn(0f, 1f))
+                return maxOf(done * left, over, smooth(before))
             }
             // The stage under way breathes ahead of the point.
             val ahead = if (way > travel && way < next) {
@@ -85,7 +91,7 @@ internal class EclipseLight {
             } else 0f
             val rays = 0.62f + 0.20f * sin(a * 2f + t * 0.5f) + 0.13f * sin(a * 3f - t * 0.7f + 1f) + 0.05f * sin(a * 5f + t * 0.4f + 2f)
             // The front of the light on its way round: a little fuller, that is what one follows.
-            val gap = turns(a - start - travel * TAU + TAU / 2f) - 0.5f
+            val gap = turns(a - start - (if (tail > 0f) tail else travel) * TAU + TAU / 2f) - 0.5f
             val front = exp(-(gap / 0.085f) * (gap / 0.085f))
             var close = off * (0.07f + 0.86f * moon) + run * (0.08f + 0.85f * maxOf(lit(0.08f, 0.10f), ahead, 0.95f * front)) + on * (0.82f + 0.18f * rays)
             var wide = off * 0.76f * moon + run * (0.36f * lit(0.14f, 0.20f) + 0.26f * front) + on * (0.35f + 0.65f * rays)

@@ -67,4 +67,38 @@ class ThroughFilm {
             if (i % every == 0 || i == 639) compose.onRoot().captureRoboImage(java.io.File(dir, "%04d.png".format(i)))
         }
     }
+
+    /** A stage that takes too long: the light goes on round, fills and goes dark, until connected. */
+    @Test fun rounds() {
+        val every = if (System.getenv("ROUNDS_FILM") != null) 1 else 60
+        val state = androidx.compose.runtime.mutableStateOf(TunnelUiState.Off)
+        val at = androidx.compose.runtime.mutableStateOf<StageView?>(null)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Row {
+                for (theme in listOf("dark", "light")) ArdttTheme(theme) {
+                    Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
+                        val level = if (theme == "dark") PowerLevel.Maximum else PowerLevel.Balanced
+                        ArdttBackdrop(level = level, animate = false)
+                        ConnectButton(
+                            state = state.value, blend = { level.ordinal / 2f }, stages = at.value, onClick = {}, modifier = Modifier,
+                            wander = androidx.compose.runtime.remember { LightWander(kotlin.random.Random(11)) },
+                        )
+                    }
+                }
+            }
+        }
+        val dir = java.io.File("build/outputs/roborazzi/rounds").apply { deleteRecursively(); mkdirs() }
+        for (i in 0 until 400) {
+            when (i) {
+                15 -> { state.value = TunnelUiState.Connecting; at.value = StageView(0, 6, "Подключение", false) }
+                35 -> at.value = StageView(1, 6, "Подключение", false)
+                55 -> at.value = StageView(2, 6, "Подключение", false)
+                365 -> { state.value = TunnelUiState.On; at.value = null }
+            }
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(40)
+            if (i % every == 0) compose.onRoot().captureRoboImage(java.io.File(dir, "%04d.png".format(i)))
+        }
+    }
 }

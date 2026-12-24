@@ -185,8 +185,9 @@ class HomeSheetsScreenshots {
             }
         }
         compose.mainClock.advanceTimeBy(2000)
-        repeat(2) {
-            compose.onNode(androidx.compose.ui.test.hasText(if (kind == StatKind.Ping) "Задержка за" else "Скорость за", substring = true))
+        // The next period stands beside the one shown, so each is named in full.
+        for (period in listOf("5 минут", "30 минут")) {
+            compose.onNode(androidx.compose.ui.test.hasText((if (kind == StatKind.Ping) "Задержка за " else "Скорость за ") + period))
                 .performTouchInput { swipeRight() }
             compose.mainClock.advanceTimeBy(600)
         }

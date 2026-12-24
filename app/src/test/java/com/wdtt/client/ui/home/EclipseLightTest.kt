@@ -87,4 +87,24 @@ class EclipseLightTest {
         assertEquals(1, light(on = 1f).hue.toSet().size)
         assertTrue(light(on = 1f, k = 1f).hue.toSet().size > 30)
     }
+
+    /** The circle goes dark behind the light: from full to what a new round starts with, no cut edge on the way. */
+    @Test fun theFullCircleGoesDarkFromItsStart() {
+        fun at(tail: Float) = EclipseLight().apply { update(0f, 0f, 1f, 0f, 1f, 1f, green, neon, 0f, tail = tail) }
+        for (step in 0..40) {
+            val l = at(step / 40f)
+            assertTrue("near at $step: ${steepest(l.near)}", steepest(l.near) < 0.40f)
+            assertTrue("far at $step: ${steepest(l.far)}", steepest(l.far) < 0.12f)
+            assertEquals(l.near[0], l.near[n], 0.02f)
+        }
+        val half = at(0.5f)
+        for (way in listOf(0.2f, 0.35f)) assertTrue("dark at $way: ${half.nearAt(way)}", half.nearAt(way) < 0.25f)
+        for (way in listOf(0.7f, 0.9f)) assertTrue("lit at $way: ${half.nearAt(way)}", half.nearAt(way) > 0.85f)
+        // The rounds join: full before the tail sets out, and gone it is as at the start.
+        val full = light(run = 1f, travel = 1f); val begin = light(run = 1f, travel = 0f)
+        for (i in 0..n) {
+            assertEquals("full $i", full.near[i], at(0.0001f).near[i], 0.05f)
+            assertEquals("begin $i", begin.near[i], at(1f).near[i], 0.05f)
+        }
+    }
 }

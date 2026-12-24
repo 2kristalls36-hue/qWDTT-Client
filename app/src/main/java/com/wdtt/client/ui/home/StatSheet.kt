@@ -2,18 +2,16 @@ package com.wdtt.client.ui.home
 
 import com.wdtt.client.ui.motion.everyWhileVisible
 import android.os.SystemClock
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +37,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wdtt.client.Sample
 import com.wdtt.client.Snapshot
 import com.wdtt.client.pingRange
@@ -61,8 +67,11 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 internal enum class StatKind(val title: String) {
     Time("Время подключения"),
@@ -234,44 +243,17 @@ internal fun StatSheet(
         else -> 0L
     }
     val ranges = availableRanges(sessionMs)
-    var chosen by rememberSaveable(kind) { mutableStateOf(ChartRange.M5) }
-    val range = ranges.getOrElse(chosen.ordinal) { ranges.last() }
-    LaunchedEffect(ranges.size) {
-        if (chosen.ordinal > ranges.lastIndex) chosen = ranges.last()
-    }
+    // The periods lie side by side, the longer to the left, and follow the finger.
+    val pager = key(kind) { rememberPagerState { ranges.size } }
+    val range = ranges.getOrElse(pager.currentPage) { ranges.last() }
     val haptics = LocalAppHaptics.current
-    val select: (ChartRange) -> Unit = { next ->
-        if (next != range) {
-            chosen = next
-            haptics.perform(Haptic.Tick)
-        }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage }.drop(1).collect { haptics.perform(Haptic.Tick) }
     }
-    val currentRanges by rememberUpdatedState(ranges)
-    val currentRange by rememberUpdatedState(range)
-    val currentSelect by rememberUpdatedState(select)
-    val chartSwipe = Modifier.pointerInput(Unit) {
-        val threshold = 40.dp.toPx()
-        var total = 0f
-        var handled = false
-        detectHorizontalDragGestures(
-            onDragStart = { total = 0f; handled = false },
-            onDragEnd = { total = 0f; handled = false },
-            onDragCancel = { total = 0f; handled = false },
-        ) { change, dragAmount ->
-            change.consume()
-            if (handled) return@detectHorizontalDragGestures
-            total += dragAmount
-            if (total > threshold || total < -threshold) {
-                handled = true
-                val list = currentRanges
-                val index = list.indexOf(currentRange)
-                val nextIndex = if (total > 0) index + 1 else index - 1
-                list.getOrNull(nextIndex)?.let(currentSelect)
-            }
-        }
-    }
-    val onLonger: (() -> Unit)? = ranges.getOrNull(range.ordinal + 1)?.let { next -> { select(next) } }
-    val onShorter: (() -> Unit)? = ranges.getOrNull(range.ordinal - 1)?.let { next -> { select(next) } }
+    val scope = rememberCoroutineScope()
+    val select: (Int) -> Unit = { page -> scope.launch { pager.animateScrollToPage(page) } }
+    val onLonger: (() -> Unit)? = if (range.ordinal < ranges.lastIndex) ({ select(range.ordinal + 1) }) else null
+    val onShorter: (() -> Unit)? = if (range.ordinal > 0) ({ select(range.ordinal - 1) }) else null
     val dots = if (ranges.size > 1) ChartDots(ranges.size, ranges.indexOf(range), accent) else null
     HomeSheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -316,14 +298,15 @@ internal fun StatSheet(
                     }
                 }
                 PingChart(
-                    range = range,
+                    pager = pager,
+                    ranges = ranges,
                     end = end,
                     samples = all,
                     accent = accent,
                     dots = dots,
                     onLonger = onLonger,
                     onShorter = onShorter,
-                    modifier = Modifier.layoutId(SheetStretch).then(chartSwipe),
+                    modifier = Modifier.layoutId(SheetStretch),
                 )
             }
             else -> {
@@ -341,7 +324,8 @@ internal fun StatSheet(
                     }
                 }
                 SpeedChart(
-                    range = range,
+                    pager = pager,
+                    ranges = ranges,
                     end = end,
                     samples = all,
                     accent = accent,
@@ -349,7 +333,7 @@ internal fun StatSheet(
                     dots = dots,
                     onLonger = onLonger,
                     onShorter = onShorter,
-                    modifier = Modifier.layoutId(SheetStretch).then(chartSwipe),
+                    modifier = Modifier.layoutId(SheetStretch),
                 )
                 // All-time counts kept on this device: the server does not report traffic.
                 TileRow {
@@ -715,15 +699,51 @@ private fun speedSeries(
     bucketSpeeds(samples, end, range.ms, counter)
 }
 
+/**
+ * The periods of a chart, one page each: the finger pulls the next one in, let go it settles on
+ * the nearer (the way the owner asked for; before, a swipe only switched them).
+ */
+@Composable private fun ChartPages(
+    pager: PagerState, ranges: List<ChartRange>, modifier: Modifier, page: @Composable (ChartRange) -> Unit,
+) {
+    val edge = ChartCardPaddingHorizontal
+    androidx.compose.ui.layout.Layout(
+        content = {
+            HorizontalPager(
+                pager, contentPadding = PaddingValues(horizontal = edge), pageSpacing = edge * 2,
+                // To the right — further back in time, as before.
+                reverseLayout = true, verticalAlignment = Alignment.Top,
+                userScrollEnabled = ranges.size > 1, key = { it },
+            ) { ranges.getOrNull(it)?.let { r -> page(r) } }
+        },
+        modifier = modifier.fillMaxWidth(),
+        measurePolicy = PagesPolicy,
+    )
+}
+
+/** Lets the pages run to the edges of the card, and answers for the pager, which cannot tell its least height. */
+private object PagesPolicy : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val edge = ChartCardPaddingHorizontal.roundToPx()
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else least()
+        val p = measurables.single().measure(Constraints.fixed(constraints.maxWidth + edge * 2, height))
+        return layout(constraints.maxWidth, height) { p.place(-edge, 0) }
+    }
+    /** The caption, a low plot and the times under it. */
+    private fun Density.least() = (58.dp.toPx() + 36.sp.toPx()).roundToInt()
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = least()
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = least()
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 0
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 0
+}
+
 @Composable private fun SpeedChart(
-    range: ChartRange, end: Long, samples: List<Sample>,
+    pager: PagerState, ranges: List<ChartRange>, end: Long, samples: List<Sample>,
     accent: Color, secondary: Color, dots: ChartDots?,
     onLonger: (() -> Unit)?, onShorter: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val reduced = reducedMotion()
     val haptics = LocalAppHaptics.current
-    var selectedTime by remember(range) { mutableStateOf<Long?>(null) }
     val density = LocalDensity.current
     val deselectRadius = with(density) { 24.dp.toPx() }
     val legend = remember(accent, secondary) {
@@ -734,12 +754,8 @@ private fun speedSeries(
         modifier = modifier,
         dots = dots,
     ) {
-        Crossfade(
-            targetState = range,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            animationSpec = if (reduced) snap() else tween(200),
-            label = "speedRange",
-        ) { r ->
+        ChartPages(pager, ranges, Modifier.weight(1f)) { r ->
+            var selectedTime by remember(r) { mutableStateOf<Long?>(null) }
             val down = speedSeries(samples, end, r, Sample::downMb)
             val up = speedSeries(samples, end, r, Sample::upMb)
             val downMax = down.maxOfOrNull { it.value }
@@ -847,22 +863,16 @@ private fun speedSeries(
 }
 
 @Composable private fun PingChart(
-    range: ChartRange, end: Long, samples: List<Sample>,
+    pager: PagerState, ranges: List<ChartRange>, end: Long, samples: List<Sample>,
     accent: Color, dots: ChartDots?,
     onLonger: (() -> Unit)?, onShorter: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val reduced = reducedMotion()
     val haptics = LocalAppHaptics.current
-    var selectedStart by remember(range) { mutableStateOf<Long?>(null) }
     val density = LocalDensity.current
     ChartCard(modifier = modifier, dots = dots) {
-        Crossfade(
-            targetState = range,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            animationSpec = if (reduced) snap() else tween(200),
-            label = "pingRange",
-        ) { r ->
+        ChartPages(pager, ranges, Modifier.weight(1f)) { r ->
+            var selectedStart by remember(r) { mutableStateOf<Long?>(null) }
             val stepMs = r.ms / 30L
             val firstSlot = end / stepMs - 29L
             val recent = samples.filter { it.time in (end - r.ms)..end }

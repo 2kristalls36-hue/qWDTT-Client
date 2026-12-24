@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -60,7 +61,7 @@ class ReportScreenshots {
         // The settings outlive a test.
         kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).saveReportConsent(false) }
     }
-    @After fun off() { ReportSender.available = false; com.wdtt.client.ui.home.ReportWindows.run { open.value = null; crash.value = false }; com.wdtt.client.ui.home.cutoutOverride = null; ReportRecorder.clear(context); CrashLog.clear(context); RawLog.clear() }
+    @After fun off() { ReportSender.available = false; com.wdtt.client.ui.home.ReportWindows.run { open.value = null; crash.value = false }; com.wdtt.client.ui.home.cutoutOverride = null; ReportRecorder.clear(context); CrashLog.clear(context); RawLog.clear(); kotlinx.coroutines.runBlocking { com.wdtt.client.report.SentReports.clear(context) } }
 
     private fun shot(name: String) = captureScreenRoboImage("build/outputs/roborazzi/report_$name.png")
 
@@ -103,6 +104,7 @@ class ReportScreenshots {
         compose.onNodeWithText(ReportText.AGREE).assertIsNotEnabled().performClick()
         settle()
         assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
+        toTheEnd()
         compose.onNodeWithText(RecordingAgreement.READ).performClick()
         settle()
         compose.onNodeWithText(ReportText.AGREE).performClick()
@@ -120,10 +122,19 @@ class ReportScreenshots {
 
     @Test fun agreementDark() {
         agreement("dark", "agreement")
-        compose.onNodeWithText(RecordingAgreement.READ).performClick()
-        compose.onNodeWithText(RecordingAgreement.sections.last().title).performScrollTo()
+        // Not read to the end: the tick does nothing.
+        compose.onNodeWithText(ReportText.SCROLL).assertIsDisplayed()
+        compose.onNodeWithText(RecordingAgreement.READ).assertIsNotEnabled().performClick()
         settle()
+        compose.onNodeWithText(ReportText.AGREE).assertIsNotEnabled()
+        toTheEnd()
+        compose.onNodeWithText(ReportText.SCROLL).assertDoesNotExist()
         shot("agreement_end")
+        // Back to the beginning: the tick stays allowed.
+        compose.onNodeWithText(RecordingAgreement.sections.first().title).performScrollTo()
+        settle()
+        compose.onNodeWithText(RecordingAgreement.READ).performClick()
+        settle()
         compose.onNodeWithText(ReportText.AGREE).assertIsEnabled()
     }
 
@@ -131,6 +142,13 @@ class ReportScreenshots {
     fun agreementOnANarrowPhone() = agreement("light", "agreement_narrow")
 
     @Test fun agreementAccepted() = agreement("light", "agreement_accepted", accepted = true)
+
+    /** The last lines, not only the last heading, have to be on screen. */
+    private fun toTheEnd() {
+        compose.onNode(androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(hasText(RecordingAgreement.sections.last().title)))
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        settle()
+    }
 
     /** A window over a window opens in several rounds. */
     private fun settle() = repeat(6) {
@@ -195,6 +213,34 @@ class ReportScreenshots {
         compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.sent(12))).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(2, ReportRecorder.saved.value.size)
         assertTrue(gone !in ReportRecorder.saved.value)
+        val line = com.wdtt.client.report.SentReports.list.value.single()
+        assertEquals(12, line.number)
+        assertEquals(gone.until - gone.since, line.length)
+    }
+
+    @Test fun historyDark() = history("dark", "history")
+
+    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    fun historyOnANarrowPhone() = history("light", "history_narrow")
+
+    private fun history(theme: String, name: String) {
+        val at = 1_798_130_880_000L
+        kotlinx.coroutines.runBlocking {
+            com.wdtt.client.report.SentReports.run {
+                add(context, com.wdtt.client.report.SentReports.Entry(2, at, com.wdtt.client.report.SentReports.Kind.Recording, 9_000, "Панель вкладок не отвечает после поворота экрана"))
+                add(context, com.wdtt.client.report.SentReports.Entry(3, at + 8_700_000, com.wdtt.client.report.SentReports.Kind.Journal, 0, ""))
+            }
+        }
+        journal(theme)
+        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Отчёт №3", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        shot(name)
+        compose.onNodeWithContentDescription(ReportText.HISTORY_TITLE).performScrollTo().performClick()
+        settle()
+        compose.onNodeWithText(ReportText.HISTORY_BODY).assertIsDisplayed()
+        compose.onNodeWithText(ReportText.HISTORY_CLEAR).performClick()
+        compose.waitUntil(5000) { com.wdtt.client.report.SentReports.list.value.isEmpty() }
     }
 
     @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")

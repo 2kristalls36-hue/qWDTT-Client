@@ -166,6 +166,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             LaunchedEffect(profiles) { order.stored(profiles) }
             LazyColumn(
                 state = listState,
+                // The whole screen, however few the rows: a lifted one is cut off at the edge of the list.
+                modifier = Modifier.fillMaxSize(),
                 // The last profile can pass under the add button.
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = ArdttBottomChrome.scrollContentPadding(extra = 12.dp)),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

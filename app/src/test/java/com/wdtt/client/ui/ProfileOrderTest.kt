@@ -68,6 +68,8 @@ class ProfileOrderTest {
                     maxDevices = 3, boundDevices = 1, checkedAt = System.currentTimeMillis(),
                 ))
             }
+            // The store outlives a test, and with it the order the last one left.
+            ProfilesStore(ctx).reorderProfiles(listOf("p0", "p1", "p2", "p3"))
             SettingsStore(ctx).apply { saveThemeMode("light"); saveCurrentProfile("p0", "Дом") }
         }
         compose.mainClock.autoAdvance = false
@@ -110,6 +112,37 @@ class ProfileOrderTest {
             // A hold is not a tap: its card did not open.
             compose.onNodeWithText("Перенести на другое устройство").assertDoesNotExist()
         }
+    }
+
+    /** Two rows leave most of the screen empty: the lifted one was cut off at the end of the short list (report 4). */
+    @Test fun aLiftedRowIsWholeInTheMiddleOfTheScreen() {
+        runBlocking { ProfilesStore(ctx).apply { deleteProfile("p2"); deleteProfile("p3") } }
+        com.wdtt.client.report.ReportRecorder.clear(ctx)
+        com.wdtt.client.report.ReportRecorder.start(ctx)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            compose.tab("Профили").performClick()
+            settle()
+            fun row() = compose.onNode(hasText("Дом") and hasText("Активный"))
+            val whole = row().fetchSemanticsNode().boundsInRoot
+            row().performTouchInput { down(center) }
+            settle(6)
+            repeat(10) { row().performTouchInput { moveBy(Offset(0f, whole.height * 0.35f)) }; compose.mainClock.advanceTimeByFrame() }
+            settle(4)
+            captureScreenRoboImage("build/outputs/roborazzi/profile_lifted_middle.png")
+            val now = row().fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("$whole → $now", now.height >= whole.height && now.top > whole.bottom + whole.height)
+            // Far past the edge of the screen: half of it stays in sight above the bar.
+            repeat(12) { row().performTouchInput { moveBy(Offset(0f, whole.height * 0.8f)) }; compose.mainClock.advanceTimeByFrame() }
+            settle(4)
+            captureScreenRoboImage("build/outputs/roborazzi/profile_lifted_bottom.png")
+            row().performTouchInput { up() }
+            settle()
+            assertEquals(listOf("Работа", "Дом"), order())
+        }
+        val told = com.wdtt.client.report.ReportRecorder.run { read(ctx, stop(ctx)!!) }.joinToString("\n")
+        com.wdtt.client.report.ReportRecorder.clear(ctx)
+        org.junit.Assert.assertTrue(told, Regex("Перетаскивание: .+ → \\(.+\\), \\d+ мс").containsMatchIn(told) && "место 1 → 2" in told)
     }
 
     @Test fun aHoldWithoutMovingChangesNothing() {

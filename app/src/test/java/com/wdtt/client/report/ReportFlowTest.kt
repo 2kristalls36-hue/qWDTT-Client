@@ -106,6 +106,31 @@ class ReportFlowTest {
         assertTrue("строка перед сбоем" in text && "=== Настройки" in text)
     }
 
+    @Test fun theHistoryOutlivesTheAppAndABrokenLine() = runBlocking {
+        SentReports.clear(context)
+        val first = SentReports.Entry(2, 1000, SentReports.Kind.Recording, 9000, "две\nстроки «и кавычки»")
+        SentReports.add(context, first)
+        SentReports.add(context, SentReports.Entry(3, 2000, SentReports.Kind.Journal, 0, ""))
+        val file = java.io.File(context.filesDir, "reports_sent.txt")
+        file.writeText(file.readText() + "\nне разобрать")
+        SentReports.load(context)
+        assertEquals(listOf(3, 2), SentReports.list.value.map { it.number })
+        assertEquals(first, SentReports.list.value.last())
+        repeat(SentReports.MAX + 5) { SentReports.add(context, first.copy(number = 10 + it)) }
+        assertEquals(SentReports.MAX, SentReports.list.value.size)
+        SentReports.clear(context)
+        SentReports.load(context)
+        assertEquals(0, SentReports.list.value.size)
+    }
+
+    @Test fun theSignalIsToldInSecondsBeforeTheReport() = runBlocking {
+        com.wdtt.client.ui.home.SignalHistory.clear()
+        com.wdtt.client.ui.home.SignalHistory.add(android.os.SystemClock.elapsedRealtime(), 3, -88)
+        val text = ReportBuilder.build(context, com.wdtt.client.ui.home.ReportSource.Journal).text("")
+        com.wdtt.client.ui.home.SignalHistory.clear()
+        assertTrue(text, Regex("−[0-5] с: -88 дБм").containsMatchIn(text))
+    }
+
     private fun answering(code: Int, answer: String, block: suspend (String, () -> Int) -> Unit) {
         var asked = 0
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

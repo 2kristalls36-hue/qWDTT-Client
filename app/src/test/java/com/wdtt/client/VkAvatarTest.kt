@@ -75,6 +75,14 @@ class VkAvatarTest {
         assertNull(VkAvatar.load(context))
     }
 
+    @Test fun theSamePhotoFromAnotherServerIsNotAnotherPhoto() {
+        val one = "https://sun1-1.userapi.com/s/v1/ig2/abc.jpg?quality=95&crop=1,2,3,3&as=32x32&cs=200x200"
+        assertTrue(VkAvatar.samePhoto(one, "https://sun9-77.userapi.com/s/v1/ig2/abc.jpg?quality=95&crop=1,2,3,3&cs=200x200&sign=9"))
+        assertTrue(!VkAvatar.samePhoto(one, one.replace("abc", "abd")))
+        assertTrue(!VkAvatar.samePhoto(one, one.replace("crop=1", "crop=5")))
+        assertTrue(!VkAvatar.samePhoto(one, ""))
+    }
+
     @Test fun noPhotoAndSignOutLeaveNothing() = runBlocking<Unit> {
         serve(picture(Color.RED))
         VkAvatar.sync(context, A, "")

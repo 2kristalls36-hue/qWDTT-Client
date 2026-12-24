@@ -50,6 +50,12 @@ internal class ProfileOrder(
     private val settle = Animatable(0f)
     /** Where the top of the lifted row is: with the finger, not with the list. */
     private var top by mutableFloatStateOf(0f)
+    /** The same without the limits: the finger may go further than the row. */
+    private var finger = 0f
+    private var from = -1
+    /** Covered by the header and by the bar. */
+    private var edgeTop = 0f
+    private var edgeBottom = 0f
 
     fun arranged(profiles: List<ConnectionProfile>): List<ConnectionProfile> {
         val shown = order?.let { o -> profiles.sortedBy { p -> o.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } } } ?: profiles
@@ -77,13 +83,19 @@ internal class ProfileOrder(
         val row = info(id) ?: return
         settling = null
         top = row.offset.toFloat()
+        finger = top
+        from = ids.indexOf(id)
         held = id
         haptics.perform(Haptic.Grab)
     }
 
     fun drag(dy: Float) {
-        if (held == null) return
-        top += dy
+        val size = held?.let { info(it) }?.size ?: return
+        finger += dy
+        // At least half of the row stays in sight, whatever the finger does.
+        val view = list.layoutInfo
+        val first = view.viewportStartOffset + edgeTop - size / 2f
+        top = finger.coerceIn(first, (view.viewportEndOffset - edgeBottom - size / 2f).coerceAtLeast(first))
         makeRoom()
     }
 
@@ -123,6 +135,7 @@ internal class ProfileOrder(
         val id = held ?: return
         val from = shift(id)
         haptics.perform(Haptic.Drop)
+        com.wdtt.client.report.ReportRecorder.event("Порядок профилей: место ${this.from + 1} → ${ids.indexOf(id) + 1}")
         settling = id
         held = null
         scope.launch {
@@ -135,6 +148,8 @@ internal class ProfileOrder(
 
     /** At the edge of the list a held row pulls it along. [edgeTop], [edgeBottom] — covered by the header and the bar. */
     suspend fun scrollAtEdges(edgeTop: Float, edgeBottom: Float, step: Float) {
+        this.edgeTop = edgeTop
+        this.edgeBottom = edgeBottom
         while (held != null) {
             withFrameNanos { }
             val size = held?.let { info(it) }?.size ?: continue

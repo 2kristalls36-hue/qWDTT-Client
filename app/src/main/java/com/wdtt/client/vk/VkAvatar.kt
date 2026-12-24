@@ -43,7 +43,7 @@ object VkAvatar {
                 if (file.delete() || saved.isNotBlank()) RawLog.add("[VK] фото профиля: нет у аккаунта")
                 ""
             }
-            wanted == saved && file.exists() -> saved
+            samePhoto(wanted, saved) && file.exists() -> wanted
             else -> {
                 val got = runCatching { downloader(wanted) }
                 // Signed out while it was downloading: nothing is written after [forget].
@@ -73,6 +73,18 @@ object VkAvatar {
                 }
             }
         }
+    }
+
+    /**
+     * VK gives the same photo from any of its servers and signs the address anew: only the path
+     * and the crop tell one photo from another (found in report 2: saved again on every opening).
+     */
+    internal fun samePhoto(a: String, b: String): Boolean {
+        fun key(url: String) = runCatching {
+            val u = java.net.URI(url)
+            u.path to u.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("crop=") }
+        }.getOrNull()
+        return a == b || (key(a) ?: return false) == key(b)
     }
 
     /** The saved photo, or null for none (or a file that is not a picture). */

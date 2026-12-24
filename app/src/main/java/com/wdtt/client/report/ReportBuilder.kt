@@ -57,7 +57,7 @@ object ReportBuilder {
             addAll(device(app, now))
             section("Настройки"); addAll(settings(app))
             if (crash != null) { section("Сбой"); addAll(crash.trim().lines()) }
-            signal(now).takeIf { it.isNotEmpty() }?.let { section("Сигнал мобильной сети"); addAll(it) }
+            signal(android.os.SystemClock.elapsedRealtime()).takeIf { it.isNotEmpty() }?.let { section("Сигнал мобильной сети"); addAll(it) }
             uptime(now).takeIf { it.isNotEmpty() }?.let { section("Подключение за 3 дня"); addAll(it) }
         }
         compose(head, if (recording != null) "Запись" else "Журнал", journal, redactor)
@@ -112,6 +112,7 @@ object ReportBuilder {
         )
     }
 
+    /** [now] is on the clock of the readings: since the start of the device, not the time of day. */
     private fun signal(now: Long): List<String> {
         val points = SignalHistory.snapshot()
         if (points.isEmpty()) return emptyList()

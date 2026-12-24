@@ -36,29 +36,37 @@ fun Modifier.recordTaps(window: Boolean = false): Modifier {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var last = down
+            // What is under the finger now: by the end it may have moved away with it.
+            val at = (place[0]?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero) + down.position
+            val label = labelAt(view, at)
+            var moved = 0L
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 last = change
+                if (moved == 0L && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = change.uptimeMillis
                 if (!change.pressed) break
             }
             if (last.pressed) return@awaitEachGesture
-            val at = (place[0]?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero) + down.position
+            val hold = viewConfiguration.longPressTimeoutMillis
+            val time = last.uptimeMillis - down.uptimeMillis
             val what = when {
-                (last.position - down.position).getDistance() > viewConfiguration.touchSlop -> "Жест"
-                last.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis -> "Удержание"
+                moved != 0L -> if (moved - down.uptimeMillis >= hold) "Перетаскивание" else "Жест"
+                time >= hold -> "Удержание"
                 else -> "Нажатие"
             }
-            val x = (100 * at.x / view.width.coerceAtLeast(1)).toInt()
-            val y = (100 * at.y / view.height.coerceAtLeast(1)).toInt()
-            val label = (view as? RootForTest)?.let { root ->
-                root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
-                    .filter { it.boundsInRoot.contains(at) && it.config.touchable() }
-                    .minByOrNull { it.boundsInRoot.run { width * height } }
-                    ?.config?.let { TapLabel.of(it, ReportRecorder.screen) }
-            }
-            ReportRecorder.event("$what${if (window) " в окне" else ""}: ${label ?: "—"} ($x %, $y %)")
+            fun spot(p: Offset) = "${(100 * p.x / view.width.coerceAtLeast(1)).toInt()} %, ${(100 * p.y / view.height.coerceAtLeast(1)).toInt()} %"
+            val way = if (moved != 0L) " → (${spot(at + last.position - down.position)})" else ""
+            val length = if (what == "Нажатие") "" else ", $time мс"
+            ReportRecorder.event("$what${if (window) " в окне" else ""}: ${label ?: "—"} (${spot(at)})$way$length")
         }
     }
+}
+
+private fun labelAt(view: android.view.View, at: Offset): String? = (view as? RootForTest)?.let { root ->
+    root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+        .filter { it.boundsInRoot.contains(at) && it.config.touchable() }
+        .minByOrNull { it.boundsInRoot.run { width * height } }
+        ?.config?.let { TapLabel.of(it, ReportRecorder.screen) }
 }
 
 private fun SemanticsConfiguration.touchable() =

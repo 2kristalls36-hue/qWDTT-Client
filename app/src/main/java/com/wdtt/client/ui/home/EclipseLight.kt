@@ -38,6 +38,9 @@ internal class EclipseLight {
     val hue = IntArray(STEPS + 1)
     val near = FloatArray(STEPS + 1)
     val far = FloatArray(STEPS + 1)
+    /** How far the light reaches past the disc: the source further ([SOURCE]), the corona breathing. */
+    var reach = 1f
+        private set
 
     /**
      * [t] — time in seconds; [off], [run], [on] — shares of the states (0..1); [start] — which
@@ -52,6 +55,8 @@ internal class EclipseLight {
         failedFrom: Float = -1f, failedTo: Float = -1f, failed: Color = flat,
         start: Float = START, depth: Float = LightWander.EDGE,
     ) {
+        val source = (off + run).coerceIn(0f, 1f)
+        reach = 1f + (SOURCE - 1f) * source * (1f - on.coerceIn(0f, 1f)) + BREATH * on.coerceIn(0f, 1f) * sin(t * TAU / BREATH_SECONDS)
         val turn = -t * 0.3f
         val base = flat.toArgb()
         val round = IntArray(neon.size) { mix(base, neon[it].toArgb(), k) }
@@ -65,7 +70,7 @@ internal class EclipseLight {
                 mix(round[n], round[(n + 1) % round.size], smooth(x - n))
             }
             // How much of the source is seen here: by the distance to it, squared, in radii.
-            val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 1.75f)
+            val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 1.75f / (SOURCE * SOURCE))
             // The way from the start of the round to here: lit behind the point and fading out
             // ahead of it; before the start the light comes in softly, so it has no cut edge.
             val way = turns(a - start)
@@ -103,6 +108,14 @@ internal class EclipseLight {
         /** Where the crescent stands without animations: between one and two o'clock. */
         const val START = -0.95f
         const val TAU = (2 * PI).toFloat()
+        /** The size of the source of light, across and past the disc (the owner's choice: +20 %). */
+        const val SOURCE = 1.2f
+        /**
+         * Connected, the soft outline of the button breathes: its blur grows and shrinks by this
+         * share. Meant to be noticed only when one looks for it (the owner's choice).
+         */
+        const val BREATH = 0.12f
+        const val BREATH_SECONDS = 5.2f
 
         /** An angle as a share of the full turn, 0..1. */
         fun turns(a: Float): Float = (a / TAU % 1f + 1f) % 1f
@@ -131,14 +144,16 @@ internal class LightRing(private val inner: Dp, private val outer: Dp, private v
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
     private var fade: Shader? = null
     private var fadeFor = Float.NaN
+    private var fadeReach = Float.NaN
     private var radius = 0f
 
-    fun DrawScope.light(hue: IntArray, at: FloatArray, alpha: Float, peak: Dp = EclipseDisc, tint: Float = 0f) {
+    fun DrawScope.light(hue: IntArray, at: FloatArray, alpha: Float, peak: Dp = EclipseDisc, tint: Float = 0f, reach: Float = 1f) {
         if (alpha <= 0.004f) return
         val p = peak.toPx()
-        if (p != fadeFor || fade == null) {
+        if (p != fadeFor || reach != fadeReach || fade == null) {
             fadeFor = p
-            radius = p + outer.toPx()
+            fadeReach = reach
+            radius = p + outer.toPx() * reach
             val from = (p - inner.toPx()).coerceAtLeast(0f)
             val positions = FloatArray(RISE + FALL + 1)
             val masks = IntArray(RISE + FALL + 1)
@@ -186,9 +201,9 @@ internal class EclipsePainter {
 
     /** Behind the disc. [burst] 0..1 — a wave of light running out, of the strength [burstAlpha]. */
     fun DrawScope.behind(dark: Boolean, burst: Float, burstAlpha: Float) {
-        with(corona) { light(light.hue, light.far, 0.72f) }
-        with(glow) { light(light.hue, light.near, if (dark) 1f else 0.85f) }
-        with(edge) { light(light.hue, light.near, if (dark) 1f else 0.85f, tint = if (dark) 0.45f else 0f) }
+        with(corona) { light(light.hue, light.far, 0.72f, reach = light.reach) }
+        with(glow) { light(light.hue, light.near, if (dark) 1f else 0.85f, reach = light.reach) }
+        with(edge) { light(light.hue, light.near, if (dark) 1f else 0.85f, tint = if (dark) 0.45f else 0f, reach = light.reach) }
         if (burst < 1f) with(wave) { light(light.hue, full, burstAlpha * (1f - burst), peak = EclipseDisc + 60.dp * burst) }
     }
 

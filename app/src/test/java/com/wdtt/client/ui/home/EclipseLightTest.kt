@@ -62,7 +62,7 @@ class EclipseLightTest {
         assertTrue("${edge.nearAt(0f)}", edge.nearAt(0f) > 0.85f)
         assertTrue("${edge.nearAt(0.5f)}", edge.nearAt(0.5f) < 0.1f)
         val middle = source(EclipseLight.START, 0f)
-        assertTrue("${middle.near.min()} ${middle.near.max()}", middle.near.min() > 0.1f && middle.near.max() < 0.25f)
+        assertTrue("${middle.near.min()} ${middle.near.max()}", middle.near.min() > 0.1f && middle.near.max() < 0.35f)
         assertEquals(middle.near.min(), middle.near.max(), 0.001f)
         // The nearer to the edge, the brighter.
         for (d in 1..8) assertTrue(source(0f, d / 10f).near.max() > source(0f, (d - 1) / 10f).near.max())

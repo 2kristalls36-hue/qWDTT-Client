@@ -37,6 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -193,7 +194,7 @@ internal fun ConnectButton(
     }
     // The glyph takes the colour for a filled core only once the core is filled well enough:
     // paused (a pale core) it keeps the colour of the level, so it reads.
-    fun glyph(): Color {
+    fun fullGlyph(): Color {
         val k = k()
         val onF = onF()
         // The disc of the eclipse stays dark in the dark theme: a light glyph on it.
@@ -208,6 +209,15 @@ internal fun ConnectButton(
         } else {
             lerp(lerp(accent(), night.ink, k), lerp(onAccent(), Color.White, k), filled)
         }
+    }
+    // The icon and the word are cut through the disc: this is the hole, almost unlit; the source
+    // behind fills it ([ThroughLight], never less than [ThroughLight.FLOOR]), connected it is
+    // full of light.
+    fun glyph(): Color {
+        if (!eclipse) return fullGlyph()
+        val full = fullGlyph()
+        val hole = lerp(lerp(surface, night.panel, k()), full, if (night.dark) 0.2f else 0.28f)
+        return lerp(hole, full, EclipseLight.smooth((onF() / 0.3f).coerceIn(0f, 1f)))
     }
     fun coreFlow() = lightNeon() * onF()
     // Balanced level: a restrained motion of its own, strongest exactly in the middle.
@@ -321,6 +331,7 @@ internal fun ConnectButton(
     val offF = animateFloatAsState(if (state == TunnelUiState.Off && !failed) 1f else 0f, tween(shareTime), label = "crescent")
     val runF = animateFloatAsState(if (state == TunnelUiState.Connecting || (failed && !on)) 1f else 0f, tween(shareTime), label = "round")
     val eclipsePainter = remember { EclipsePainter() }
+    val through = remember { ThroughLight() }
     /** The light of this frame, for the layer that draws it. */
     fun shine() = eclipsePainter.light.update(
         t = phase,
@@ -595,65 +606,89 @@ internal fun ConnectButton(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val duration = if (com.wdtt.client.ui.components.control.instantValues()) 0 else 250
-                androidx.compose.animation.AnimatedContent(
-                    targetState = paused,
-                    transitionSpec = {
-                        (androidx.compose.animation.fadeIn(tween(duration)) +
-                            androidx.compose.animation.scaleIn(tween(duration), initialScale = 0.9f))
-                            .togetherWith(androidx.compose.animation.fadeOut(tween(duration)))
-                    },
-                    label = "trustedPause",
-                ) { showPause ->
-                    val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
-                        if (showPause) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
-                    )
-                    Box(
-                        Modifier
-                            .size(46.dp)
-                            // Read in the layer, not in composition: the breath does not make the
-                            // button compose again every frame.
-                            .graphicsLayer {
-                                alpha = when {
-                                    state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
-                                    // Paused: a slow breath, the session is waiting.
-                                    paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
-                                    else -> 1f
-                                }
-                            }
-                            .drawBehind { with(icon) { draw(size, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(glyph())) } },
-                    )
-                }
-                // The label changes with a short fade and rise instead of a jump.
-                androidx.compose.animation.AnimatedContent(
-                    targetState = label,
-                    transitionSpec = {
-                        (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 })
-                            .togetherWith(androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 3 })
-                    },
-                    label = "connectLabel",
-                ) { text ->
-                    // One line inside the core: a large system font used to break the word in two.
-                    com.wdtt.client.ui.components.control.FitText(
-                        text,
-                        Modifier.widthIn(max = 128.dp),
-                        minScale = 0.45f,
-                        style = com.wdtt.client.ui.theme.ArdttButtonLabelStyle,
-                        paint = { layout ->
-                            val k = k()
-                            drawText(
-                                layout,
-                                color = glyph(),
-                                shadow = when {
-                                    k <= 0.5f || !on -> null
-                                    night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
-                                    // White on the brand gradient: a soft dark shade keeps it legible.
-                                    else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
-                                },
+            Box(
+                if (!eclipse) Modifier else Modifier
+                    .size(156.dp)
+                    .drawWithContent {
+                        shine()
+                        // A layer of the canvas, not of the view tree: the icon has one of its own.
+                        val canvas = drawContext.canvas
+                        canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint())
+                        drawContent()
+                        with(through) {
+                            fill(
+                                eclipsePainter.light, night.dark,
+                                off = offF.value * (1f - onF()), run = runF.value * (1f - onF()),
+                                angle = if (reduced) EclipseLight.START else wander.angle,
+                                depth = if (reduced) LightWander.EDGE else wander.depth,
                             )
+                        }
+                        canvas.restore()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val duration = if (com.wdtt.client.ui.components.control.instantValues()) 0 else 250
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = paused,
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(tween(duration)) +
+                                androidx.compose.animation.scaleIn(tween(duration), initialScale = 0.9f))
+                                .togetherWith(androidx.compose.animation.fadeOut(tween(duration)))
                         },
-                    )
+                        label = "trustedPause",
+                    ) { showPause ->
+                        val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                            if (showPause) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
+                        )
+                        Box(
+                            Modifier
+                                .size(46.dp)
+                                // Read in the layer, not in composition: the breath does not make the
+                                // button compose again every frame.
+                                .graphicsLayer {
+                                    alpha = when {
+                                        // Cut through, it breathes less: the light in it stays at three quarters.
+                                    eclipse && state == TunnelUiState.Connecting -> ThroughLight.FLOOR + (1f - ThroughLight.FLOOR) * ((sin(phase * 9f) + 1f) / 2f)
+                                    state == TunnelUiState.Connecting || stopping -> 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f)
+                                        // Paused: a slow breath, the session is waiting.
+                                        paused -> 0.6f + 0.4f * ((sin(phase * 8.5f) + 1f) / 2f)
+                                        else -> 1f
+                                    }
+                                }
+                                .drawBehind { with(icon) { draw(size, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(glyph())) } },
+                        )
+                    }
+                    // The label changes with a short fade and rise instead of a jump.
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = label,
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 })
+                                .togetherWith(androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 3 })
+                        },
+                        label = "connectLabel",
+                    ) { text ->
+                        // One line inside the core: a large system font used to break the word in two.
+                        com.wdtt.client.ui.components.control.FitText(
+                            text,
+                            Modifier.widthIn(max = 128.dp),
+                            minScale = 0.45f,
+                            style = com.wdtt.client.ui.theme.ArdttButtonLabelStyle,
+                            paint = { layout ->
+                                val k = k()
+                                drawText(
+                                    layout,
+                                    color = glyph(),
+                                    shadow = when {
+                                        k <= 0.5f || !on -> null
+                                        night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
+                                        // White on the brand gradient: a soft dark shade keeps it legible.
+                                        else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

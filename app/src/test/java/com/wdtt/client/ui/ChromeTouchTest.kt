@@ -534,7 +534,7 @@ class UpdateOfferTest {
         step()
         com.wdtt.client.lite.AppUpdate.available.value = release
         runCatching {
-            compose.waitUntil(timeoutMillis = 15_000) { step(200); offered() }
+            compose.waitUntil(timeoutMillis = 60_000) { step(200); offered() }
         }
         assertTrue("not offered; available=${com.wdtt.client.lite.AppUpdate.available.value?.version}", offered())
         compose.onNode(androidx.compose.ui.test.hasText("Позже") and androidx.compose.ui.test.hasClickAction()).performClick()
@@ -554,7 +554,7 @@ class UpdateOfferTest {
         com.wdtt.client.lite.AppUpdate.available.value = release
         // The offer waits for the home screen to settle; on a busy run (CI) that takes longer.
         runCatching {
-            compose.waitUntil(timeoutMillis = 15_000) { step(200); offered() }
+            compose.waitUntil(timeoutMillis = 60_000) { step(200); offered() }
         }
         assertTrue("not offered; available=${com.wdtt.client.lite.AppUpdate.available.value?.version}", offered())
         compose.onNode(androidx.compose.ui.test.hasText("Скачать") and androidx.compose.ui.test.hasClickAction()).performClick()

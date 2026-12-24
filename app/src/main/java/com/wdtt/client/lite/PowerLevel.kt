@@ -8,24 +8,35 @@ package com.wdtt.client.lite
  * number of the account's calls, [calls], 8 streams each: 8, 16, 24. [workers] is the
  * old count for the mode with a call link and no account (9, 18, 27 on one link).
  */
-enum class PowerLevel(val title: String, val description: String, internal val workers: Int) {
+enum class PowerLevel(
+    val title: String,
+    /** Both facts in words: the card of the simple mode. */
+    val description: String,
+    internal val workers: Int,
+    /** What the level suits and what it takes from the battery: the two columns of the card. */
+    val suits: String,
+    val battery: String,
+) {
     Stable(
         "Стабильный",
-        "Устойчивое соединение с низкой нагрузкой на батарею и сервер.\n" +
-            "Подходит для комфортного просмотра видео в качестве\u00A01080p.",
+        "Для сообщений, звонков и\u00A0видео.\n" +
+            "Низкий расход батареи.",
         9,
+        suits = "Сообщения, звонки и\u00A0видео", battery = "Низкий",
     ),
     Balanced(
         "Сбалансированный",
-        "Оптимальное соотношение скорости и нагрузки при среднем расходе батареи.\n" +
-            "Подходит для комфортного просмотра видео в качестве\u00A01440p.",
+        "Для видео высокой чёткости и\u00A0повседневных задач.\n" +
+            "Средний расход батареи.",
         18,
+        suits = "Видео высокой чёткости", battery = "Средний",
     ),
     Maximum(
         "Максимальный",
-        "Наибольшая скорость при повышенной нагрузке на батарею и сервер.\n" +
-            "Подходит для комфортного просмотра видео в качестве\u00A04K.",
+        "Для видео\u00A04K и\u00A0загрузки больших файлов.\n" +
+            "Повышенный расход батареи.",
         27,
+        suits = "Видео\u00A04K, большие файлы", battery = "Повышенный",
     );
 
     /** The account's calls this level runs on. */

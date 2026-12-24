@@ -230,6 +230,8 @@ class BottomAccessoryLineTest {
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-xxhdpi")
 class WhitelistNoticeTest {
+    private fun powerCard() = compose.onNode(androidx.compose.ui.test.hasTestTag(com.wdtt.client.ui.home.POWER_CARD_TAG)).fetchSemanticsNode().boundsInRoot
+
     @get:Rule val compose = androidx.compose.ui.test.junit4.createAndroidComposeRule<com.wdtt.client.MainActivity>()
 
     @org.junit.Before
@@ -317,7 +319,7 @@ class WhitelistNoticeTest {
         assertEquals(0, compose.onAllNodes(mark).fetchSemanticsNodes().size)
         val status = at("Подключено")
         val traffic = at("Трафик")
-        val card = at("РЕЖИМ")
+        val card = powerCard()
         val network = org.robolectric.shadows.ShadowNetwork.newInstance(103)
         com.wdtt.client.lite.Whitelists.pretend(network, detected = true, at = System.currentTimeMillis() - 5 * 60_000L, overWifi = true)
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = false)
@@ -328,7 +330,7 @@ class WhitelistNoticeTest {
         assertTrue("badge $shown, status $status", shown.bottom < status.top)
         assertTrue("$status moved", kotlin.math.abs(at("Подключено").left - status.left) < 1.5f && kotlin.math.abs(at("Подключено").top - status.top) < 1.5f)
         assertTrue("$traffic moved", kotlin.math.abs(at("Трафик").top - traffic.top) < 1.5f && kotlin.math.abs(at("Трафик").left - traffic.left) < 1.5f)
-        assertTrue("$card moved", kotlin.math.abs(at("РЕЖИМ").top - card.top) < 1.5f)
+        assertTrue("$card moved", kotlin.math.abs(powerCard().top - card.top) < 1.5f)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/home_whitelists_connected.png")
         // No card until tapped.
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText(com.wdtt.client.ui.home.WhitelistsText.CHECKED)).fetchSemanticsNodes().size)
@@ -388,7 +390,7 @@ class WhitelistNoticeTest {
         }
         compose.mainClock.advanceTimeBy(400)
         val button = at("Подключиться")
-        val card = at("РЕЖИМ")
+        val card = powerCard()
         val network = org.robolectric.shadows.ShadowNetwork.newInstance(101)
         com.wdtt.client.lite.Whitelists.pretend(network, detected = true)
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(network, cellular = true)
@@ -407,7 +409,7 @@ class WhitelistNoticeTest {
         fun same(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
             assertTrue("$a moved to $b", kotlin.math.abs(a.top - b.top) < 1.5f && kotlin.math.abs(a.left - b.left) < 1.5f)
         same(button, at("Подключиться"))
-        same(card, at("РЕЖИМ"))
+        same(card, powerCard())
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$shot.png")
         // On Wi‑Fi the mobile network keeps its whitelists (checked a moment ago): still said.
         com.wdtt.client.lite.DefaultNetwork.override = com.wdtt.client.lite.DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(102), cellular = false)

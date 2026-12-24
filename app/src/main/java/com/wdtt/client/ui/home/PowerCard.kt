@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -153,6 +156,7 @@ internal fun PowerCard(
     Box(
         modifier
             .fillMaxWidth()
+            .testTag(POWER_CARD_TAG)
             .onGloballyPositioned { cardRoot = it.positionInRoot() }
             .snowCap(com.wdtt.client.ui.components.layout.fitRadius(24.dp), seed = 3)
             .then(
@@ -180,21 +184,27 @@ internal fun PowerCard(
             else Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
-            BasicText(
+            // The simple mode keeps the caption; elsewhere the name of the level says it.
+            if (simple) BasicText(
                 "РЕЖИМ",
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
                 color = textFaint,
             )
-            AnimatedContent(
-                targetState = level,
-                transitionSpec = {
-                    (fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 3 }) togetherWith
-                        (fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 3 })
-                },
-                label = "title",
-            ) { l ->
-                if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.neon, night, festive)
-                else SheenTitle(l.title, titleBlend, sheen)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = level,
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 3 }) togetherWith
+                                (fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 3 })
+                        },
+                        label = "title",
+                    ) { l ->
+                        if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.neon, night, festive)
+                        else SheenTitle(l.title, titleBlend, sheen)
+                    }
+                }
+                if (!simple) LockMark(locked)
             }
             PowerSlider(
                 puck = puck,
@@ -206,9 +216,13 @@ internal fun PowerCard(
                 panel = if (simple) night.panel else plain,
                 onLevelChange = onLevelChange,
             )
+            if (!simple) {
+                PowerDetails(level, locked, room, textFaint)
+                return@Column
+            }
             val hintStyle = MaterialTheme.typography.bodySmall
             val textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp)
-            Column(Modifier.cardRoom(room, hintStyle, textStyle, gap)) {
+            Column(Modifier.testTag(POWER_DETAILS_TAG)) {
                 AnimatedVisibility(
                     visible = locked,
                     enter = fadeIn() + expandVertically(),
@@ -233,25 +247,157 @@ internal fun PowerCard(
 }
 
 /**
- * How much higher the card may still become: with the hint of the locked slider and the longest
- * description. Written while the card is measured, read by the layout of the main screen right
- * after it.
+ * How much higher the card may still become: with the hint of the locked slider. Written while
+ * the card is measured, read by the layout of the main screen right after it.
  */
 internal class PowerCardRoom { var spare = 0 }
 
+/**
+ * Under the slider: a thin line, or the hint while the slider is [locked], and two columns —
+ * what the level suits and what it takes from the battery. The columns are always as high as
+ * the longest level needs, so changing the level does not move the screen.
+ */
 @Composable
-private fun Modifier.cardRoom(
-    room: PowerCardRoom?, hint: androidx.compose.ui.text.TextStyle, text: androidx.compose.ui.text.TextStyle, gap: androidx.compose.ui.unit.Dp,
-): Modifier {
-    if (room == null) return this
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer(8)
-    return layout { measurable, constraints ->
-        val p = measurable.measure(constraints)
-        val line = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)
-        fun height(s: String, style: androidx.compose.ui.text.TextStyle) = measurer.measure(s, style, constraints = line).size.height
-        val highest = height(LOCK_HINT, hint) + gap.roundToPx() + PowerLevel.entries.maxOf { height(it.description, text) }
-        room.spare = (highest - p.height).coerceAtLeast(0)
-        layout(p.width, p.height) { p.place(0, 0) }
+private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom?, faint: ColorProducer) {
+    val line = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val hint = MaterialTheme.typography.bodySmall
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(2)
+    val open by animateFloatAsState(if (locked) 1f else 0f, tween(300), label = "lockHint")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            // Outside the layout below: a gradient in an area without height is drawn black.
+            .drawWithContent {
+                if (open < 1f) {
+                    val clear = line.copy(alpha = 0f)
+                    val shown = line.copy(alpha = line.alpha * (1f - open))
+                    drawRect(
+                        Brush.horizontalGradient(0f to clear, 0.2f to shown, 0.8f to shown, 1f to clear, startX = 0f, endX = size.width),
+                        Offset.Zero, Size(size.width, 1.dp.toPx()),
+                    )
+                }
+                drawContent()
+            }
+            .layout { measurable, constraints ->
+                val full = measurer.measure(LOCK_HINT, hint, constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).size.height
+                val p = measurable.measure(constraints)
+                val height = maxOf(1.dp.roundToPx(), (full * open).roundToInt())
+                room?.spare = (full - height).coerceAtLeast(0)
+                layout(p.width, height) { p.place(0, 0) }
+            },
+    ) {
+        if (locked || open > 0f) {
+            Text(LOCK_HINT, Modifier.fillMaxWidth().graphicsLayer { alpha = open }, style = hint, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag(POWER_DETAILS_TAG)) {
+        // A very large font: one under the other, at the full width.
+        val stacked = maxWidth < (DetailColumn * LocalDensity.current.fontScale) * 2 + DetailGap * 2
+        val suits: @Composable (Modifier) -> Unit = { m ->
+            Detail(SUITS_LABEL, m, faint) { LevelValue(level, { it.suits }, maxLines = 2) }
+        }
+        val battery: @Composable (Modifier) -> Unit = { m ->
+            Detail(BATTERY_LABEL, m, faint) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BatteryUse(level)
+                    LevelValue(level, { it.battery }, maxLines = 1)
+                }
+            }
+        }
+        com.wdtt.client.ui.components.control.FitTogether {
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { suits(Modifier.fillMaxWidth()); battery(Modifier.fillMaxWidth()) }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(0f to line.copy(alpha = 0f), 0.25f to line, 0.75f to line, 1f to line.copy(alpha = 0f), startY = 0f, endY = size.height),
+                            topLeft = Offset((size.width - 1.dp.toPx()) / 2f, 0f), size = Size(1.dp.toPx(), size.height),
+                        )
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(DetailGap * 2),
+                ) { suits(Modifier.weight(1f)); battery(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** From a column to the line between the two, and the narrowest column at the usual font size. */
+private val DetailGap = 14.dp
+private val DetailColumn = 104.dp
+
+private const val SUITS_LABEL = "Подходит для"
+private const val BATTERY_LABEL = "Расход батареи"
+internal const val POWER_CARD_TAG = "power_card"
+internal const val POWER_DETAILS_TAG = "power_details"
+
+/** One column: a quiet caption over its value; one element for TalkBack. */
+@Composable
+private fun Detail(label: String, modifier: Modifier, faint: ColorProducer, value: @Composable () -> Unit) {
+    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicText(label, style = MaterialTheme.typography.bodySmall, color = faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        value()
+    }
+}
+
+/** The words of the level, one dissolving into the next, in the room the longest of the three needs. */
+@Composable
+private fun LevelValue(level: PowerLevel, of: (PowerLevel) -> String, maxLines: Int) {
+    val style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+    @Composable
+    fun words(l: PowerLevel) = com.wdtt.client.ui.components.control.FitText(
+        of(l), style = style, maxLines = maxLines, minScale = 0.7f,
+        color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+    )
+    Box {
+        PowerLevel.entries.forEach { l ->
+            Box(Modifier.clearAndSetSemantics {}.drawWithContent {}) { words(l) }
+        }
+        AnimatedContent(
+            targetState = level,
+            transitionSpec = { fadeIn(tween(420, delayMillis = 180)) togetherWith fadeOut(tween(260)) },
+            label = "detail",
+        ) { l -> words(l) }
+    }
+}
+
+/** A battery with one, two or three bars: how much the level takes. */
+@Composable
+private fun BatteryUse(level: PowerLevel) {
+    val outline = MaterialTheme.colorScheme.outline
+    val fill by animateColorAsState(com.wdtt.client.ui.theme.mainColor(), tween(300), label = "battery")
+    val bars by animateFloatAsState(level.ordinal + 1f, tween(300), label = "batteryBars")
+    Canvas(Modifier.size(25.dp, 14.dp)) {
+        val u = size.width / 25f
+        drawRoundRect(
+            outline, Offset(0.7f * u, 0.7f * u), Size(20.6f * u, 12.6f * u), CornerRadius(3.6f * u), style = Stroke(1.4f * u),
+        )
+        drawRoundRect(outline, Offset(22.6f * u, 4.4f * u), Size(1.9f * u, 5.2f * u), CornerRadius(0.95f * u))
+        for (i in 0..2) {
+            val at = Offset((3.1f + i * 5.5f) * u, 3.1f * u)
+            val bar = Size(4.6f * u, 7.8f * u)
+            drawRoundRect(outline.copy(alpha = 0.3f), at, bar, CornerRadius(1.4f * u))
+            drawRoundRect(fill, at, bar, CornerRadius(1.4f * u), alpha = (bars - i).coerceIn(0f, 1f))
+        }
+    }
+}
+
+/** A small padlock beside the title while the slider is locked; its place is always kept. */
+@Composable
+private fun LockMark(locked: Boolean) {
+    val color = MaterialTheme.colorScheme.outline
+    val shown by animateFloatAsState(if (locked) 1f else 0f, tween(250), label = "lock")
+    Canvas(Modifier.padding(start = 8.dp).size(13.dp, 15.dp)) {
+        val u = size.width / 13f
+        drawRoundRect(color, Offset(u, 6f * u), Size(11f * u, 8.4f * u), CornerRadius(2.2f * u), alpha = shown)
+        val bow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(3.5f * u, 6.5f * u)
+            lineTo(3.5f * u, 4f * u)
+            arcTo(androidx.compose.ui.geometry.Rect(3.5f * u, u, 9.5f * u, 7f * u), 180f, 180f, false)
+            lineTo(9.5f * u, 6.5f * u)
+        }
+        drawPath(bow, color, alpha = shown, style = Stroke(1.6f * u))
     }
 }
 

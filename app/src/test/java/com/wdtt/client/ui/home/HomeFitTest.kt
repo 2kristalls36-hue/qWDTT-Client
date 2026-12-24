@@ -66,8 +66,8 @@ class HomeFitTest {
         val disc = requireNotNull(find(hasContentDescription(label))) { "no button «$label»" }
         val chip = requireNotNull(find(hasText("Нет профиля")))
         val line = requireNotNull(find(hasText(status))) { "no «$status»" }
-        val card = requireNotNull(find(hasText("РЕЖИМ")))
-        val end = requireNotNull(find(hasText(level.description)))
+        val card = requireNotNull(find(androidx.compose.ui.test.hasTestTag(POWER_CARD_TAG)))
+        val end = requireNotNull(find(androidx.compose.ui.test.hasTestTag(POWER_DETAILS_TAG)))
         val bar = requireNotNull(find(hasText("Главная")))
         val tiles = if (tilesShown) requireNotNull(find(hasText("Время"))) else null
         val badge = find(hasContentDescription("белые списки", substring = true, ignoreCase = true))?.let {

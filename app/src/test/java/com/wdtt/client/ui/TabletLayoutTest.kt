@@ -59,7 +59,7 @@ class TabletLayoutTest {
         val width = rootWidth()
         // The button left of the power card, at about the same height.
         val button = compose.onAllNodesWithText("Подключиться")[0].fetchSemanticsNode().boundsInRoot
-        val card = compose.onAllNodesWithText("РЕЖИМ", ignoreCase = true)[0].fetchSemanticsNode().boundsInRoot
+        val card = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(com.wdtt.client.ui.home.POWER_CARD_TAG))[0].fetchSemanticsNode().boundsInRoot
         assertTrue("button $button, card $card", button.right < card.left)
         // The tab bar in the middle, no wider than the column.
         val home = compose.tab("Главная").fetchSemanticsNode().boundsInRoot
@@ -77,7 +77,7 @@ class TabletLayoutTest {
     fun uprightInTheMiddle() {
         launch()
         val button = compose.onAllNodesWithText("Подключиться")[0].fetchSemanticsNode().boundsInRoot
-        val card = compose.onAllNodesWithText("РЕЖИМ", ignoreCase = true)[0].fetchSemanticsNode().boundsInRoot
+        val card = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(com.wdtt.client.ui.home.POWER_CARD_TAG))[0].fetchSemanticsNode().boundsInRoot
         // One above the other, the button no longer at the top of the window.
         assertTrue(button.bottom < card.top)
         assertTrue("button $button", button.top > 200 * density)

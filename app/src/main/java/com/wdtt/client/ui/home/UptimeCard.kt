@@ -37,6 +37,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.lite.PowerLevel
 import com.wdtt.client.lite.Uptime
@@ -71,6 +72,7 @@ private const val ASIDE = 0.5f
 internal fun UptimeCard(days: List<UptimeDay>, now: Long, pager: PagerState, zone: ZoneId, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val tight = LocalTightSheet.current
     val current = pager.currentPage.coerceIn(days.indices)
     val colors = Uptime.entries.map { uptimeColor(it) }
     val used = remember(days) { shownStates.filter { s -> s != Uptime.Paused || days.any { it.ms(s) > 0 } } }
@@ -95,20 +97,25 @@ internal fun UptimeCard(days: List<UptimeDay>, now: Long, pager: PagerState, zon
                 DayColumns(days, current, colors, Modifier.weight(1f)) { page, animate ->
                     if (page != pager.targetPage) scope.launch { if (animate) pager.animateScrollToPage(page) else pager.scrollToPage(page) }
                 }
-                Legend(used.map { stateText(it) to colors[it.ordinal] }, Modifier.padding(top = 6.dp, bottom = 10.dp))
+                Legend(used.map { stateText(it) to colors[it.ordinal] }, if (tight) Modifier.padding(top = 4.dp, bottom = 8.dp) else Modifier.padding(top = 6.dp, bottom = 10.dp))
             }
         },
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceVariant),
-        measurePolicy = HalvesPolicy,
+        measurePolicy = if (tight) HalvesPolicy.Tight else HalvesPolicy.Usual,
     )
 }
 
 /** The ribbon gets [RIBBON] of the spare height, the columns the rest; the pager has no intrinsic sizes of its own. */
-private object HalvesPolicy : MeasurePolicy {
-    private const val RIBBON = 0.3f
+private class HalvesPolicy(private val ribbon: Dp, private val columns: Dp) : MeasurePolicy {
+    companion object {
+        private const val RIBBON = 0.3f
+        val Usual = HalvesPolicy(54.dp, 74.dp)
+        /** On a low sheet: the ribbon and the columns give up height, their words do not. */
+        val Tight = HalvesPolicy(42.dp, 56.dp)
+    }
     private fun Density.letters(sp: Float) = sp * density * fontScale
     private fun Density.need(): Pair<Int, Int> =
-        (54.dp.toPx() + letters(36f)).roundToInt() to (74.dp.toPx() + letters(54f)).roundToInt()
+        (ribbon.toPx() + letters(36f)).roundToInt() to (columns.toPx() + letters(54f)).roundToInt()
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val (a, b) = need()

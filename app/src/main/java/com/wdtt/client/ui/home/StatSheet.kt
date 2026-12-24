@@ -431,7 +431,7 @@ private fun ChartCard(
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
         .padding(horizontal = ChartCardPaddingHorizontal, vertical = 4.dp)) {
         content()
-        if (!hasLegend) Box(Modifier.height(4.dp))
+        if (!hasLegend && !LocalTightSheet.current) Box(Modifier.height(4.dp))
         if (dots != null && dots.count > 1) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),

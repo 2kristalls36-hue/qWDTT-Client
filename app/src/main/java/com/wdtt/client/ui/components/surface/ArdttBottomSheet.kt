@@ -73,6 +73,7 @@ fun ArdttBottomSheet(
     maxHeightFraction: Float? = null,
     /** A smaller handle and bottom margin, for a sheet short of height. */
     compact: Boolean = false,
+    bottomPadding: Dp = if (compact) ArdttSheetDefaults.CompactBottomPadding else ArdttSheetDefaults.BottomPadding,
     verticalArrangement: Arrangement.Vertical =
         Arrangement.spacedBy(ArdttSheetDefaults.ItemSpacing),
     content: @Composable ColumnScope.() -> Unit,
@@ -104,7 +105,7 @@ fun ArdttBottomSheet(
                 )
                 .navigationBarsPadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(bottom = if (compact) ArdttSheetDefaults.CompactBottomPadding else ArdttSheetDefaults.BottomPadding),
+                .padding(bottom = bottomPadding),
             verticalArrangement = verticalArrangement,
             content = content,
         )

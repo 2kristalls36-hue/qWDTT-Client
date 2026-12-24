@@ -58,7 +58,7 @@ class HomeFitTest {
 
     /** Sizes and gaps of one state, in dp. */
     private data class Fit(
-        val disc: Float, val header: Float, val badge: Float?, val status: Float, val tiles: Float, val card: Float, val bar: Float,
+        val disc: Float, val header: Float, val badge: Float?, val status: Float, val tiles: Float, val card: Float, val bar: Float, val cardHeight: Float,
     )
 
     private fun fit(label: String, status: String, level: PowerLevel, tilesShown: Boolean): Fit {
@@ -67,7 +67,8 @@ class HomeFitTest {
         val chip = requireNotNull(find(hasText("Нет профиля")))
         val line = requireNotNull(find(hasText(status))) { "no «$status»" }
         val card = requireNotNull(find(androidx.compose.ui.test.hasTestTag(POWER_CARD_TAG)))
-        val end = requireNotNull(find(androidx.compose.ui.test.hasTestTag(POWER_DETAILS_TAG)))
+        // Below the edge on the smallest screens: there it comes with a scroll.
+        val end = find(androidx.compose.ui.test.hasTestTag(POWER_DETAILS_TAG)) ?: card
         val bar = requireNotNull(find(hasText("Главная")))
         val tiles = if (tilesShown) requireNotNull(find(hasText("Время"))) else null
         val badge = find(hasContentDescription("белые списки", substring = true, ignoreCase = true))?.let {
@@ -81,6 +82,9 @@ class HomeFitTest {
             tiles = if (tiles == null) 0f else (tiles.top - line.bottom) / d,
             card = if (tiles == null) (card.top - line.bottom) / d else (card.top - tiles.bottom) / d,
             bar = (bar.top - end.bottom) / d,
+            // The whole card, the part under the edge of the screen too.
+            cardHeight = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(POWER_CARD_TAG), useUnmergedTree = true)
+                .fetchSemanticsNodes().first().size.height / d,
         )
     }
 
@@ -116,10 +120,13 @@ class HomeFitTest {
         return found
     }
 
-    private fun check(name: String, found: Map<String, Fit>, least: Float, fits: Boolean = true, across: Boolean = false) {
+    private fun check(name: String, found: Map<String, Fit>, least: Float, fits: Boolean = true, across: Boolean = false, simple: Boolean = false) {
         val sizes = found.values.map { it.disc }
         assertTrue("$name: the disc is ${sizes.min()} dp, $least expected", sizes.min() >= least - 0.5f)
         assertEquals("$name: one size in every state", sizes.min(), sizes.max(), 0.6f)
+        // Locked or not, the card has one height (the simple mode keeps its own card).
+        val heights = found.values.map { it.cardHeight }
+        if (!simple) assertEquals("$name: the card has one height", heights.min(), heights.max(), 2f)
         found.forEach { (state, f) ->
             assertTrue("$name $state: under the header $f", f.header >= 12f)
             assertTrue("$name $state: the badge $f", f.badge == null || f.badge >= 6f)
@@ -137,6 +144,12 @@ class HomeFitTest {
     @Test fun phoneTall() = check("411x867", look("411x867", "w411dp-h867dp-night-xhdpi", level = PowerLevel.Maximum), 195f)
     @Test fun phoneNarrow() = check("320x640", look("320x640", "w320dp-h640dp-xhdpi"), 120f, fits = false)
     @Test fun largeFont() = check("393x804 ×1.3", look("393x804_f130", "w393dp-h804dp-night-xhdpi", font = 1.3f), 120f)
+    // A small phone with the largest «Display size» and a large font.
+    @Test fun scale360f150() = check("360x640 ×1.5", look("360x640_f150", "w360dp-h640dp-xhdpi", font = 1.5f), 120f, fits = false)
+    @Test fun scale360f200() = check("360x752 ×2", look("360x752_f200", "w360dp-h752dp-xhdpi", font = 2f, level = PowerLevel.Maximum), 120f, fits = false)
+    @Test fun scale320f130() = check("320x568 ×1.3", look("320x568_f130", "w320dp-h568dp-xhdpi", font = 1.3f, level = PowerLevel.Maximum), 120f, fits = false)
+    @Test fun scale320f200() = check("320x568 ×2", look("320x568_f200", "w320dp-h568dp-xhdpi", font = 2f), 120f, fits = false)
+    @Test fun scale411f130() = check("411x867 ×1.3", look("411x867_f130", "w411dp-h867dp-xhdpi", font = 1.3f), 150f)
     @Test fun tablet() = check("800x1280", look("800x1280", "w800dp-h1280dp-xhdpi"), 230f)
     @Test fun tabletAcross() = check("1280x800", look("1280x800", "w1280dp-h800dp-land-xhdpi"), 200f, across = true)
     /** The right edge of the main screen, where the page of the profiles begins. */
@@ -180,5 +193,5 @@ class HomeFitTest {
     }
 
     /** The simple mode keeps its former sizes. */
-    @Test fun simple() = check("simple", look("411x867_simple", "w411dp-h867dp-xhdpi", simple = true), 156f)
+    @Test fun simple() = check("simple", look("411x867_simple", "w411dp-h867dp-xhdpi", simple = true), 156f, simple = true)
 }

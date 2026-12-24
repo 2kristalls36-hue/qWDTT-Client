@@ -260,10 +260,10 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 
     val wideWindow = com.wdtt.client.ui.components.layout.Adaptive.wide()
     val statsShown = state == TunnelUiState.On || state == TunnelUiState.Paused
-    val cardRoom = remember { PowerCardRoom() }
+    // «Режим» right above the tab bar, the button larger, in the middle of what is left.
+    val low = !wideWindow && !com.wdtt.client.ui.LocalSimpleMode.current
     HomeColumn(
         sizes = if (com.wdtt.client.ui.LocalSimpleMode.current) ButtonSizes.Simple else ButtonSizes.Eclipse,
-        cardRoom = cardRoom,
         wide = wideWindow,
         stats = statsShown,
         modifier = Modifier
@@ -272,7 +272,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(top = LocalIslandRoom.current)
             .padding(horizontal = 16.dp)
-            .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
+            .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + if (low) 6.dp else 16.dp),
     ) {
         // A wide window: as wide as what is under it (HomeColumn).
         Row(
@@ -396,7 +396,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                 // The sheets rise to just above this card's top (seen after the lift above).
                 .onGloballyPositioned { SheetAnchor.powerTopPx = it.boundsInWindow().top },
             pos = powerPos,
-            room = cardRoom,
         )
     }
 
@@ -812,10 +811,18 @@ private fun tileScale(row: androidx.compose.ui.unit.Dp, time: String, traffic: S
         with(density) {
             val room = ((row - TileGap * 2) / 3 - TilePadding * 2).toPx()
             val beside = listOf(0f, (ArrowSize * 2 - ArrowOverlap + ArrowGap).toPx(), (DotSize + DotGap).toPx())
-            shapes.mapIndexed { i, text ->
-                val width = measurer.measure(text, tileValueStyle().copy(fontFeatureSettings = "tnum"), softWrap = false, maxLines = 1).size.width
-                if (width <= 0) 1f else (room - beside[i]) * 0.98f / width
-            }.min().coerceIn(0.5f, 1f)
+            val style = tileValueStyle().copy(fontFeatureSettings = "tnum")
+            var scale = 1f
+            // Measured again at the size found: a large system font does not grow in proportion
+            // (Android 14), a smaller text shrinks less than asked.
+            repeat(3) {
+                val more = shapes.mapIndexed { i, text ->
+                    val width = measurer.measure(text, style.copy(fontSize = style.fontSize * scale), softWrap = false, maxLines = 1).size.width
+                    if (width <= 0) 1f else (room - beside[i]) * 0.98f / width
+                }.min()
+                if (more < 1f) scale = (scale * more).coerceAtLeast(0.4f)
+            }
+            scale
         }
     }
 }
@@ -1074,6 +1081,12 @@ private val GapTopMin = 10.dp
 private val GapNarrow = 14.dp
 private val GapNarrowMin = 8.dp
 
+/** On a phone: the part of the spare room the button takes past [ButtonSizes.max], and its limit (a disc of 230 dp). */
+private const val LowGrow = 0.5f
+private const val LowMax = 1.475f
+/** The part of the gaps' share that goes above the button; the statistics have their place under it. */
+private const val LowAbove = 0.6f
+
 /** A wide window this much wider than high: the button and the power card stand side by side. */
 private const val SideBySideRatio = 1.15f
 
@@ -1081,8 +1094,8 @@ private const val SideBySideRatio = 1.15f
  * The main screen top to bottom: the header, the connect button, the status line, the
  * statistics, the power card. On a short screen (or with a large font) the button is drawn
  * smaller, as much as it takes for the power card to fit above the tab bar (see [ButtonSizes];
- * the gaps narrow too; beyond that the screen scrolls). Room is counted for the card at its
- * highest ([PowerCardRoom]: locked, with the longest description), so the button keeps its size
+ * the gaps narrow too; beyond that the screen scrolls). The card has one height, locked or not
+ * and at any level (PowerDetails), so the button keeps its size
  * when the tunnel connects or the level changes. The status line takes the place of one
  * line: a longer one (a notice, a failed stage) runs over the place of the statistics while
  * they are hidden (not [stats]), so the card does not move and the button does not change its size. A child
@@ -1097,7 +1110,7 @@ private const val SideBySideRatio = 1.15f
  */
 @Composable
 private fun HomeColumn(
-    modifier: Modifier, sizes: ButtonSizes, cardRoom: PowerCardRoom,
+    modifier: Modifier, sizes: ButtonSizes,
     wide: Boolean = false, stats: Boolean = false, content: @Composable () -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1112,8 +1125,6 @@ private fun HomeColumn(
         val width = constraints.maxWidth
         val across = wide && room > 0 && width > room * SideBySideRatio
         val (button, status, tiles, card) = fixed.drop(1).map { it.measure(loose) }
-        // Read after the card is measured: how much it may still grow.
-        val cardHigh = card.height + if (sizes == ButtonSizes.Simple) 0 else cardRoom.spare
         val place = sizes.place.roundToPx()
         // A wide window: the header (logo, profile) as wide as what is under it, not the window.
         val sideGap = 56.dp.roundToPx()
@@ -1129,7 +1140,7 @@ private fun HomeColumn(
         // sizes.full) leaves no room for the whole card above the tab bar (its last line used
         // to lie under the bar while connected).
         val squeeze = if (room <= 0 || across) 0f else {
-            val full = header.height + statusPlace + tiles.height + cardHigh + place * sizes.full +
+            val full = header.height + statusPlace + tiles.height + card.height + place * sizes.full +
                 (GapWide * 2 + GapNarrow * 2).toPx()
             val spareGaps = (GapWide - GapTopMin + (GapNarrow - GapNarrowMin) * 2).toPx()
             ((full - room) / spareGaps).coerceIn(0f, 1f)
@@ -1139,10 +1150,17 @@ private fun HomeColumn(
         // The button with the status and the statistics under it, from the button's top.
         val underButton = small + statusPlace + small + tiles.height
         val top = header.height + (GapWide - (GapWide - GapTopMin) * squeeze).roundToPx()
+        // A phone, not the simple mode: what is left over goes to the button and the gaps round it.
+        val low = !wide && room > 0 && sizes == ButtonSizes.Eclipse
         val scale = when {
             room <= 0 -> 1f
             across -> ((room - top - underButton).toFloat() / place).coerceIn(sizes.min, maxScale)
-            else -> ((room - (top + underButton + gap + cardHigh)).toFloat() / place).coerceIn(sizes.min, maxScale)
+            else -> {
+                val whole = (room - (top + underButton + gap + card.height)).toFloat() / place
+                // Past the usual size it takes only a part of the room, the gaps the rest.
+                val grown = if (low && whole > maxScale) minOf(maxScale + (whole - maxScale) * LowGrow, LowMax) else whole
+                grown.coerceIn(sizes.min, if (low) LowMax else maxScale)
+            }
         }
         val buttonPlace = (place * scale).roundToInt()
         val group = buttonPlace + underButton
@@ -1150,6 +1168,8 @@ private fun HomeColumn(
         val height = maxOf(rest, constraints.minHeight)
         // What is left under the header on a wide window: what is under it goes to its middle.
         val spare = if (wide) (height - rest).coerceAtLeast(0) else 0
+        // The card ends right above the tab bar.
+        val lowSpare = if (low) (height - (top + group + gap + card.height)).coerceAtLeast(0) else 0
         layout(width, height) {
             fun androidx.compose.ui.layout.Placeable.centre() = (width - this.width) / 2
             header.place(header.centre(), 0)
@@ -1157,7 +1177,7 @@ private fun HomeColumn(
             val startX = (width - (leftWidth + sideGap + card.width)) / 2
             val leftMid = if (across) startX + leftWidth / 2 else width / 2
             fun androidx.compose.ui.layout.Placeable.at() = (leftMid - this.width / 2).coerceAtLeast(0)
-            var y = top + if (across) (maxOf(group, card.height) - group) / 2 + spare / 2 else spare / 2
+            var y = top + if (across) (maxOf(group, card.height) - group) / 2 + spare / 2 else spare / 2 + (lowSpare * LowAbove).roundToInt()
             // Scaled about its centre, its top where the place for it begins.
             button.placeWithLayer(button.at(), y - (button.height - buttonPlace) / 2) {
                 scaleX = scale
@@ -1177,7 +1197,7 @@ private fun HomeColumn(
             if (across) {
                 card.place(startX + leftWidth + sideGap, top + (maxOf(group, card.height) - card.height) / 2 + spare / 2)
             } else {
-                card.place(card.centre(), y)
+                card.place(card.centre(), y + lowSpare - (lowSpare * LowAbove).roundToInt())
             }
         }
     }

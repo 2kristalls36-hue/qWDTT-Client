@@ -124,7 +124,20 @@ internal fun PowerCard(
     // blue → green on the first half, green → neon night panel on the second.
     // Hoisted so the connect button can blend with it.
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D> = remember { Animatable(level.ordinal / 2f) },
-    room: PowerCardRoom? = null,
+) {
+    // A larger font would push the card under the tab bar on small screens (the owner's decision).
+    com.wdtt.client.ui.components.control.CappedFont(if (com.wdtt.client.ui.LocalSimpleMode.current) Float.MAX_VALUE else CARD_FONT_MAX) {
+        PowerCardBody(level, locked, onLevelChange, modifier, pos)
+    }
+}
+
+/** How much the system font may grow inside the card. */
+private const val CARD_FONT_MAX = 1.3f
+
+@Composable
+private fun PowerCardBody(
+    level: PowerLevel, locked: Boolean, onLevelChange: (PowerLevel) -> Unit, modifier: Modifier,
+    pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
 ) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
@@ -217,7 +230,7 @@ internal fun PowerCard(
                 onLevelChange = onLevelChange,
             )
             if (!simple) {
-                PowerDetails(level, locked, room, textFaint)
+                PowerDetails(level, locked, textFaint)
                 return@Column
             }
             val hintStyle = MaterialTheme.typography.bodySmall
@@ -247,48 +260,37 @@ internal fun PowerCard(
 }
 
 /**
- * How much higher the card may still become: with the hint of the locked slider. Written while
- * the card is measured, read by the layout of the main screen right after it.
- */
-internal class PowerCardRoom { var spare = 0 }
-
-/**
  * Under the slider: a thin line, or the hint while the slider is [locked], and two columns —
  * what the level suits and what it takes from the battery. The columns are always as high as
- * the longest level needs, so changing the level does not move the screen.
+ * the longest level needs, and the line stands in the place the hint takes, so neither the
+ * level nor the lock changes the size of the card (the owner's decision).
  */
 @Composable
-private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom?, faint: ColorProducer) {
+private fun PowerDetails(level: PowerLevel, locked: Boolean, faint: ColorProducer) {
     val line = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
     val hint = MaterialTheme.typography.bodySmall
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer(2)
     val open by animateFloatAsState(if (locked) 1f else 0f, tween(300), label = "lockHint")
     Box(
         Modifier
             .fillMaxWidth()
-            // Outside the layout below: a gradient in an area without height is drawn black.
             .drawWithContent {
                 if (open < 1f) {
                     val clear = line.copy(alpha = 0f)
                     val shown = line.copy(alpha = line.alpha * (1f - open))
                     drawRect(
                         Brush.horizontalGradient(0f to clear, 0.2f to shown, 0.8f to shown, 1f to clear, startX = 0f, endX = size.width),
-                        Offset.Zero, Size(size.width, 1.dp.toPx()),
+                        Offset(0f, (size.height - 1.dp.toPx()) / 2f), Size(size.width, 1.dp.toPx()),
                     )
                 }
                 drawContent()
             }
-            .layout { measurable, constraints ->
-                val full = measurer.measure(LOCK_HINT, hint, constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).size.height
-                val p = measurable.measure(constraints)
-                val height = maxOf(1.dp.roundToPx(), (full * open).roundToInt())
-                room?.spare = (full - height).coerceAtLeast(0)
-                layout(p.width, height) { p.place(0, 0) }
-            },
     ) {
-        if (locked || open > 0f) {
-            Text(LOCK_HINT, Modifier.fillMaxWidth().graphicsLayer { alpha = open }, style = hint, color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
+        // Always there for its height; read out only while it is shown.
+        Text(
+            LOCK_HINT,
+            Modifier.fillMaxWidth().graphicsLayer { alpha = open }.then(if (locked) Modifier else Modifier.clearAndSetSemantics {}),
+            style = hint, color = MaterialTheme.colorScheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag(POWER_DETAILS_TAG)) {
         // A very large font: one under the other, at the full width.

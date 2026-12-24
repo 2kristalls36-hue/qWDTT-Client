@@ -110,15 +110,32 @@ private const val SheetFontMax = 1.4f
 private val SheetPerFont = 345.dp
 private const val LowSheetFontMax = 1.15f
 
+/**
+ * Lower than this a sheet of the normal mode is tight: a smaller sign in the title, smaller gaps,
+ * the amount of a tile on the line of its name. Otherwise the highest card (the traffic) did not fit
+ * under the stats tiles and stood above the others, over their figures.
+ */
+private val TightSheet = 390.dp
+internal val LocalTightSheet = compositionLocalOf { false }
+
 /** The sheet of a tile of the main screen: all of them rise to one height. The child marked [SheetStretch] takes the spare one. */
 @Composable
 internal fun HomeSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val height = homeSheetHeight()
     val compact = height < CompactSheet * LocalDensity.current.fontScale.coerceIn(1f, SheetFontMax)
-    val around = if (compact) ArdttSheetDefaults.CompactHandle + ArdttSheetDefaults.CompactBottomPadding
-        else ArdttSheetDefaults.Handle + ArdttSheetDefaults.BottomPadding
-    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), compact = compact) {
-        CappedFont((height / SheetPerFont).coerceIn(LowSheetFontMax, SheetFontMax)) { StretchColumn((height - around).coerceAtLeast(0.dp), content = content) }
+    val tight = height < TightSheet && !com.wdtt.client.ui.LocalSimpleMode.current
+    val bottom = when {
+        tight -> 10.dp
+        compact -> ArdttSheetDefaults.CompactBottomPadding
+        else -> ArdttSheetDefaults.BottomPadding
+    }
+    val around = (if (compact) ArdttSheetDefaults.CompactHandle else ArdttSheetDefaults.Handle) + bottom
+    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), compact = compact, bottomPadding = bottom) {
+        CompositionLocalProvider(LocalTightSheet provides tight) {
+            CappedFont((height / SheetPerFont).coerceIn(LowSheetFontMax, SheetFontMax)) {
+                StretchColumn((height - around).coerceAtLeast(0.dp), spacing = if (tight) 6.dp else 10.dp, content = content)
+            }
+        }
     }
 }
 
@@ -140,7 +157,7 @@ internal fun HomeCard(
 ) = HomeSheet(onDismiss) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(tone.copy(alpha = .16f)).border(1.dp, tone.copy(alpha = .45f), CircleShape),
+            Modifier.size(if (LocalTightSheet.current) 32.dp else 40.dp).clip(CircleShape).background(tone.copy(alpha = .16f)).border(1.dp, tone.copy(alpha = .45f), CircleShape),
             contentAlignment = Alignment.Center,
         ) { icon() }
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -245,16 +262,17 @@ internal fun TileRow(modifier: Modifier = Modifier, content: @Composable RowScop
  */
 @Composable
 internal fun TileGroup(modifier: Modifier = Modifier, firstShare: Float = 1f, content: @Composable () -> Unit) {
-    val policy = remember(firstShare) { TileGroupPolicy(firstShare) }
+    val gap = if (LocalTightSheet.current) 6.dp else 8.dp
+    val policy = remember(firstShare, gap) { TileGroupPolicy(firstShare, gap) }
     Layout(content, modifier.fillMaxWidth(), policy)
 }
 
-private class TileGroupPolicy(private val firstShare: Float) : MeasurePolicy {
+private class TileGroupPolicy(private val firstShare: Float, private val between: Dp) : MeasurePolicy {
     private fun share(i: Int) = if (i == 0) firstShare else 1f
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val width = constraints.maxWidth
-        val gap = 8.dp.roundToPx()
+        val gap = between.roundToPx()
         val need = measurables.map { it.minIntrinsicHeight(width) }
         val heights = rowShares(need, List(need.size, ::share), constraints.minHeight - gap * (need.size - 1).coerceAtLeast(0))
         val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(width, heights[i])) }
@@ -266,7 +284,7 @@ private class TileGroupPolicy(private val firstShare: Float) : MeasurePolicy {
     }
 
     override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
-        measurables.sumOf { it.minIntrinsicHeight(width) } + 8.dp.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+        measurables.sumOf { it.minIntrinsicHeight(width) } + between.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
 
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
         minIntrinsicHeight(measurables, width)
@@ -314,48 +332,58 @@ internal fun StatTile(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val tight = LocalTightSheet.current
     val valueStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
         .let { if (rolling) it.copy(fontFeatureSettings = "tnum") else it }
     Column(
         modifier
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (tight) 52.dp else 64.dp)
             .semantics(mergeDescendants = true) {
                 if (sub != null) contentDescription = "$label, $value, $sub"
             }
             .clip(TileShape)
             .background(scheme.surfaceVariant)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (tight) 7.dp else 10.dp),
     ) {
-        com.wdtt.client.ui.components.control.FitText(
-            label,
-            Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 2,
-            oneLineScale = 0.85f,
-            textAlign = TextAlign.Start,
-        )
+        val name: @Composable (Modifier) -> Unit = {
+            com.wdtt.client.ui.components.control.FitText(
+                label,
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                oneLineScale = 0.85f,
+                textAlign = TextAlign.Start,
+            )
+        }
+        val amount: @Composable () -> Unit = {
+            leading?.let {
+                it()
+                Box(Modifier.size(4.dp))
+            }
+            Text(
+                sub.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+        }
+        if (sub != null && tight) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                name(Modifier.weight(1f).padding(end = 4.dp))
+                amount()
+            }
+        } else name(Modifier.fillMaxWidth())
         Spacer(Modifier.weight(1f))
         // With a sub line the glyph sits beside it, so the value gets the whole width.
-        if (sub != null) {
+        if (sub != null && !tight) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
-            ) {
-                leading?.let {
-                    it()
-                    Box(Modifier.size(4.dp))
-                }
-                Text(
-                    sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                )
-            }
+            ) { amount() }
         }
         Row(
             Modifier.fillMaxWidth(),

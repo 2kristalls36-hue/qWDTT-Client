@@ -76,7 +76,7 @@ internal object AboutLinks {
 
 /**
  * «О приложении», opened by a long press on the logo of the main screen: a card in the
- * middle of the screen with the logo in white on the neon of the app icon, the version,
+ * middle of the screen with the banner of the brand, the version,
  * what the app is for and links to its source code, to qWDTT it is built on and to its
  * licence. It comes in with a short rise and goes with a tap beside it or «Назад».
  */
@@ -117,26 +117,7 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                 .verticalScroll(rememberScrollState())
                 .semantics { paneTitle = "О приложении" },
         ) {
-            // The app icon opened out: the white logo on the still neon of its ground.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(148.dp)
-                    .flowingNeon()
-                    .testTag(ABOUT_NEON_TAG),
-                contentAlignment = Alignment.Center,
-            ) {
-                BrandWordmark(
-                    Modifier
-                        .size(width = (64f * Brand.LOGO_WIDTH / Brand.LOGO_HEIGHT).dp, height = 64.dp)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Brand.White, blendMode = BlendMode.SrcIn)
-                        }
-                        .semantics { contentDescription = "qWDTT Client" },
-                )
-            }
+            AboutHeader()
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -187,6 +168,49 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
         }
     }
 }
+
+/**
+ * The head of the card: the banner of the brand, the white logo and the motto over living
+ * neon lines. In the simple mode it stays as it was, the logo on the neon of the icon.
+ */
+@Composable
+internal fun AboutHeader() {
+    val simple = com.wdtt.client.ui.LocalSimpleMode.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(if (simple) Modifier.height(148.dp).flowingNeon() else Modifier.neonLines())
+            .testTag(ABOUT_NEON_TAG),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            if (simple) Modifier.align(Alignment.Center) else Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 76.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BrandWordmark(
+                Modifier
+                    .size(width = (64f * Brand.LOGO_WIDTH / Brand.LOGO_HEIGHT).dp, height = 64.dp)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(Brand.White, blendMode = BlendMode.SrcIn)
+                    }
+                    .semantics { contentDescription = "qWDTT Client" },
+            )
+            if (!simple) {
+                Text(
+                    ABOUT_MOTTO,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Brand.White,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+internal const val ABOUT_MOTTO = "Подключение в одно касание"
 
 /** One link: its sign in a round plate, what it is, where it leads, the «opens outside» mark. */
 @Composable
@@ -268,4 +292,26 @@ internal fun Modifier.flowingNeon(): Modifier {
         remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     }
     return drawBehind { drawFlowingNeon(phase.value) }
+}
+
+/** The living lines of the banner ([com.wdtt.client.ui.theme.NeonLines]); still with animations off or in battery saver. */
+@Composable
+internal fun Modifier.neonLines(): Modifier {
+    val moving = !reducedMotion() && !com.wdtt.client.ui.motion.powerSaveOn()
+    val lines = remember { com.wdtt.client.ui.theme.NeonLines() }
+    val phase = if (moving) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "lines").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(
+                    com.wdtt.client.ui.theme.NEON_LINES_MS, easing = androidx.compose.animation.core.LinearEasing,
+                ),
+            ),
+            label = "fly",
+        )
+    } else {
+        null
+    }
+    return drawBehind { with(lines) { draw(phase?.value ?: 0f, if (phase == null) 0f else 1f) } }
 }

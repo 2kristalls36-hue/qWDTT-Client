@@ -683,7 +683,11 @@ private fun BrandTitle(blend: () -> Float, modifier: Modifier = Modifier) {
             height = 50.dp,
         )
         com.wdtt.client.ui.theme.BrandWordmark(logo.then(fill), withClient = !festive.active)
-        if (festive.active) com.wdtt.client.ui.theme.BrandCandyClient(festive.year, logo)
+        if (festive.active) {
+            // The simple mode keeps the logo it had.
+            if (com.wdtt.client.ui.LocalSimpleMode.current) com.wdtt.client.ui.theme.BrandCandyClient(festive.year, logo)
+            else com.wdtt.client.ui.theme.BrandCandyCane(festive.year, logo)
+        }
     }
 }
 

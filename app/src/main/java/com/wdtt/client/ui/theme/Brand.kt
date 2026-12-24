@@ -85,7 +85,7 @@ internal fun brandYearPath(year: Int, top: Float): androidx.compose.ui.graphics.
 }
 
 /**
- * New Year form of the logo, laid over [BrandWordmark] drawn without «Client» (same box).
+ * New Year form of the logo in the simple mode (elsewhere [BrandCandyCane]), laid over [BrandWordmark] drawn without «Client» (same box).
  * «Client» is a candy cane bent into the word: a round white tube along the centre lines
  * of its strokes, with a dark edge, a shadow on its lower side and wide red bands that
  * wind round it at a slant, following every turn of the letters. The year stands under

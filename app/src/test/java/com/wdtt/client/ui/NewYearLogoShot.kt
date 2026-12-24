@@ -7,13 +7,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.wdtt.client.ui.festive.GarlandColors
 import com.wdtt.client.ui.theme.ArdttTheme
 import com.wdtt.client.ui.theme.Brand
-import com.wdtt.client.ui.theme.BrandCandyClient
+import com.wdtt.client.ui.theme.BrandCandyCane
 import com.wdtt.client.ui.theme.BrandWordmark
 import org.junit.Rule
 import org.junit.Test
@@ -36,8 +42,14 @@ class NewYearLogoShot {
                     for (h in listOf(150f, 50f)) {
                         val box = Modifier.size((h * Brand.LOGO_WIDTH / Brand.LOGO_HEIGHT).dp, h.dp)
                         Box(Modifier.padding(bottom = (h * 0.45f).dp)) {
-                            BrandWordmark(box, withClient = false)
-                            BrandCandyClient(year, box)
+                            BrandWordmark(
+                                box.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                                    drawContent()
+                                    drawRect(if (theme == "dark") GarlandColors[1] else Color(0xFFE0A100), blendMode = BlendMode.SrcIn)
+                                },
+                                withClient = false,
+                            )
+                            BrandCandyCane(year, box)
                         }
                     }
                 }

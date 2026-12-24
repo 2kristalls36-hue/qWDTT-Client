@@ -38,7 +38,7 @@ internal class EclipseLight {
     val hue = IntArray(STEPS + 1)
     val near = FloatArray(STEPS + 1)
     val far = FloatArray(STEPS + 1)
-    /** How far the light reaches past the disc: the source further ([SOURCE]), the corona breathing. */
+    /** How far the light reaches past the disc: the source further ([SOURCE]) than the corona. */
     var reach = 1f
         private set
 
@@ -56,7 +56,7 @@ internal class EclipseLight {
         start: Float = START, depth: Float = LightWander.EDGE,
     ) {
         val source = (off + run).coerceIn(0f, 1f)
-        reach = 1f + (SOURCE - 1f) * source * (1f - on.coerceIn(0f, 1f)) + BREATH * on.coerceIn(0f, 1f) * sin(t * TAU / BREATH_SECONDS)
+        reach = 1f + (SOURCE - 1f) * source * (1f - on.coerceIn(0f, 1f))
         val turn = -t * 0.3f
         val base = flat.toArgb()
         val round = IntArray(neon.size) { mix(base, neon[it].toArgb(), k) }
@@ -110,12 +110,6 @@ internal class EclipseLight {
         const val TAU = (2 * PI).toFloat()
         /** The size of the source of light, across and past the disc (the owner's choice: +20 %). */
         const val SOURCE = 1.2f
-        /**
-         * Connected, the soft outline of the button breathes: its blur grows and shrinks by this
-         * share. Meant to be noticed only when one looks for it (the owner's choice).
-         */
-        const val BREATH = 0.12f
-        const val BREATH_SECONDS = 5.2f
 
         /** An angle as a share of the full turn, 0..1. */
         fun turns(a: Float): Float = (a / TAU % 1f + 1f) % 1f

@@ -105,6 +105,7 @@ fun ArdttDialog(
             shouldDismissOnBackPress = dismissOnBackPress,
         ),
     ) { com.wdtt.client.ui.theme.LevelTheme {
+        com.wdtt.client.ui.home.RecordingEdge()
         Column(
             modifier = modifier
                 .fillMaxWidth()

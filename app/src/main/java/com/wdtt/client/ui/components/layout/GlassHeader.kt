@@ -106,6 +106,7 @@ fun GlassHeaderPage(
                 .fillMaxWidth()
                 .onSizeChanged { headerPx = it.height }
                 .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = com.wdtt.client.ui.home.LocalIslandRoom.current)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .padding(
                     start = ArdttHeaderDefaults.HorizontalPadding,

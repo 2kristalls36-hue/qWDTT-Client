@@ -21,6 +21,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.report.recordTaps
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Dp
@@ -82,8 +83,11 @@ fun ArdttBottomSheet(
             if (dawn != null) dawn.Handle(handle) else handle()
         },
     ) { LevelTheme {
+        com.wdtt.client.ui.home.RecordingEdge()
         Column(
-            modifier = modifier
+            modifier = Modifier
+                .recordTaps(window = true)
+                .then(modifier)
                 .fillMaxWidth()
                 .then(
                     if (maxHeightFraction != null) {

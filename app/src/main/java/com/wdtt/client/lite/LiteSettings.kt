@@ -38,6 +38,7 @@ class LiteSettings(context: Context) {
         private val POWER = intPreferencesKey("power_level")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
+        private val REPORT_CONSENT = booleanPreferencesKey("report_consent")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
@@ -259,6 +260,10 @@ class LiteSettings(context: Context) {
      */
     val tunnelNotification: Flow<Boolean> = store.data.map { it[TUNNEL_NOTIFICATION] ?: true }
     suspend fun saveTunnelNotification(shown: Boolean) = store.edit { it[TUNNEL_NOTIFICATION] = shown }
+
+    /** The user has seen what a report for the developer holds (before the first recording). */
+    val reportConsent: Flow<Boolean> = store.data.map { it[REPORT_CONSENT] ?: false }
+    suspend fun saveReportConsent(given: Boolean = true) = store.edit { it[REPORT_CONSENT] = given }
 
     /** Pause on trusted Wi‑Fi networks, and the networks (names). */
     val trustedWifi: Flow<Boolean> = store.data.map { it[TRUSTED_WIFI] ?: false }

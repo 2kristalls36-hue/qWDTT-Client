@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.lite.LogErrors
@@ -50,6 +51,7 @@ import com.wdtt.client.ui.theme.ArdttColors
 fun LogsSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val version by RawLog.version.collectAsStateWithLifecycle()
     val all = remember(version) { RawLog.snapshot() }
     // Errors first: that is what the journal is opened for.
@@ -71,7 +73,25 @@ fun LogsSheet(onDismiss: () -> Unit) {
 
     val journal = if (com.wdtt.client.ui.LocalSimpleMode.current || com.wdtt.client.ui.theme.isDarkSurface()) JournalColors.Night else JournalColors.Day
     ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
-        Text("Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        val reports = com.wdtt.client.report.ReportSender.available
+        Text(if (reports) ReportText.ENTRY else "Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        // Opens on the recording while one goes on.
+        var records by rememberSaveable { mutableStateOf(reports && com.wdtt.client.report.ReportRecorder.state.value != com.wdtt.client.report.ReportRecorder.State.Idle) }
+        if (reports) {
+            val saved by com.wdtt.client.report.ReportRecorder.saved.collectAsStateWithLifecycle()
+            com.wdtt.client.ui.components.control.SettingsChoices(
+                choices = listOf(
+                    com.wdtt.client.ui.components.control.ArdttChoice(false, ReportText.TAB_JOURNAL),
+                    com.wdtt.client.ui.components.control.ArdttChoice(true, ReportText.TAB_RECORDS, count = saved.size),
+                ),
+                selected = records,
+                onSelect = { records = it },
+            )
+        }
+        if (records) {
+            RecordsPane(onLeave = onDismiss)
+            return@ArdttBottomSheet
+        }
         com.wdtt.client.ui.components.control.SettingsChoices(
             choices = listOf(
                 com.wdtt.client.ui.components.control.ArdttChoice(true, "Ошибки", count = errorCount),
@@ -115,15 +135,27 @@ fun LogsSheet(onDismiss: () -> Unit) {
                 itemsIndexed(rows) { _, row -> JournalRowText(row, journal) }
             }
         } }
+        if (reports) {
+            ArdttButton(
+                text = ReportText.JOURNAL,
+                enabled = all.isNotEmpty(),
+                onClick = { onDismiss(); ReportWindows.open.value = ReportSource.Journal },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         ArdttButton(
             text = "Поделиться",
-            variant = ArdttButtonVariant.Primary,
+            variant = if (reports) ArdttButtonVariant.Tonal else ArdttButtonVariant.Primary,
             enabled = all.isNotEmpty(),
             onClick = {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                runCatching { com.wdtt.client.lite.JournalShare.share(context, all) }
-                    .onFailure { Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show() }
+                scope.launch {
+                    // The file goes to other people: without the server, the password and the names.
+                    runCatching { com.wdtt.client.lite.JournalShare.share(context, com.wdtt.client.report.ReportBuilder.cleanJournal(context, all)) }
+                        .onFailure { Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show() }
+                }
             },
+            modifier = if (reports) Modifier.fillMaxWidth() else Modifier,
         )
         com.wdtt.client.ui.components.control.FitTogether {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

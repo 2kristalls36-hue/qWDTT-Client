@@ -34,7 +34,9 @@ class CrashActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            this.text = "Текст ошибки можно скопировать и отправить разработчику."
+            // The report itself is offered by the app at its next launch: here only the text is shown.
+            this.text = "Текст ошибки можно скопировать и отправить разработчику." +
+                if (com.wdtt.client.report.ReportSender.available) "\nПри следующем запуске приложение предложит отправить отчёт." else ""
             setTextColor(Color.parseColor("#B9C9DB"))
             textSize = 14f
             setPadding(0, pad / 2, 0, pad)
@@ -59,7 +61,7 @@ class CrashActivity : Activity() {
         root.addView(Button(this).apply {
             this.text = "Закрыть"
             setOnClickListener {
-                CrashLog.clear(this@CrashActivity)
+                if (!com.wdtt.client.report.ReportSender.available) CrashLog.clear(this@CrashActivity)
                 finishAndRemoveTask()
             }
         })

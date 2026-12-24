@@ -382,7 +382,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 ArdttButton(
-                    text = "Журнал подключения",
+                    text = if (com.wdtt.client.report.ReportSender.available) ReportText.ENTRY else "Журнал подключения",
                     variant = ArdttButtonVariant.Tonal,
                     onClick = { logsOpen = true },
                     modifier = Modifier.fillMaxWidth(),

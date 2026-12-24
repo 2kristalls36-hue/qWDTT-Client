@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import com.wdtt.client.SettingsStore
+import com.wdtt.client.report.recordTaps
 import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
@@ -200,6 +201,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     travelling.value = tunnelPaused == null && (tunnelOn || tunnelConnecting || tunnelReconnecting)
     val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling, still = powerSave)
     // Switches and the settings lens take the colour of the power level; it flows on a change.
+    val recording by com.wdtt.client.report.ReportRecorder.state.collectAsState()
     val levelAccent = com.wdtt.client.ui.home.switchAccent(power, festive.active)
     // Headings, buttons, links and the light of the normal mode.
     val darkNow = com.wdtt.client.ui.theme.isDarkSurface()
@@ -212,12 +214,15 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
         LocalSimpleMode provides !glassOn,
+        com.wdtt.client.ui.home.LocalIslandRoom provides com.wdtt.client.ui.home.islandRoom(
+            com.wdtt.client.report.ReportSender.available && recording is com.wdtt.client.report.ReportRecorder.State.On,
+        ),
         com.wdtt.client.ui.theme.LocalLevelLook provides levelLook,
         com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides backdrop,
         com.wdtt.client.ui.motion.LocalAppHaptics provides appHaptics,
         androidx.compose.ui.platform.LocalHapticFeedback provides androidx.compose.runtime.remember(appHaptics) { com.wdtt.client.ui.motion.SettingAwareHapticFeedback(appHaptics) },
     ) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().recordTaps()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
         ArdttBackdrop(
@@ -283,6 +288,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                            .padding(top = com.wdtt.client.ui.home.LocalIslandRoom.current)
                             .height(18.dp),
                     )
                 }
@@ -334,6 +340,8 @@ fun AppRoot(settingsStore: SettingsStore) {
             )
         }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
+        // The recording for the developer: its island, the report, the offer after a crash.
+        com.wdtt.client.ui.home.ReportLayer(items.first { it.route == route }.label)
     }
     }
 }

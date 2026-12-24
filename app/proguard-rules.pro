@@ -16,3 +16,7 @@
 -keep class androidx.work.impl.WorkDatabase { *; }
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# Reports of crashes: the lines of the code stay in the trace, its names are read with
+# mapping.txt, which the release workflow puts next to the APK.
+-keepattributes SourceFile,LineNumberTable

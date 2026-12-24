@@ -18,7 +18,11 @@ object RawLog {
     /** Changes on every append, so the screen can refresh. */
     val version = MutableStateFlow(0L)
 
+    /** While a recording for the developer goes on, every line also goes there (ReportRecorder). */
+    @Volatile var tap: ((String) -> Unit)? = null
+
     fun add(line: String) = synchronized(lines) {
+        tap?.invoke(line)
         if (lines.size >= CAPACITY) lines.removeFirst()
         lines.addLast(line)
         if (BuildConfig.LOGCAT_MIRROR) android.util.Log.i("qWDTT", line)

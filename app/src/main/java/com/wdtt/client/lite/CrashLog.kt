@@ -12,6 +12,9 @@ import java.util.Locale
 /** Saves the last crash to a file, so the next launch can show it and the user can copy it. */
 object CrashLog {
     private const val FILE = "last_crash.txt"
+    /** The end of the journal at the crash: it is kept in memory only and would be lost with the process. */
+    private const val JOURNAL = "last_crash_journal.txt"
+    private const val JOURNAL_LINES = 800
 
     fun install(context: Context) {
         if (isCrashProcess(context)) return
@@ -26,6 +29,7 @@ object CrashLog {
                     appendLine("Поток: ${thread.name}")
                 }
                 File(app.filesDir, FILE).writeText(header + "\n" + trace)
+                runCatching { File(app.filesDir, JOURNAL).writeText(RawLog.snapshot().takeLast(JOURNAL_LINES).joinToString("\n")) }
                 // Show the report right away, in its own process that survives this one.
                 app.startActivity(
                     android.content.Intent(app, CrashActivity::class.java)
@@ -62,7 +66,15 @@ object CrashLog {
     fun read(context: Context): String? =
         File(context.filesDir, FILE).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
 
+    /** When it happened; 0 without one. */
+    fun at(context: Context): Long = File(context.filesDir, FILE).lastModified()
+
+    /** The lines of the journal before the crash. */
+    fun journal(context: Context): List<String> =
+        File(context.filesDir, JOURNAL).takeIf { it.exists() }?.readLines().orEmpty()
+
     fun clear(context: Context) {
         File(context.filesDir, FILE).delete()
+        File(context.filesDir, JOURNAL).delete()
     }
 }

@@ -93,6 +93,7 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
             .onFailure { Toast.makeText(context, "Не удалось открыть ссылку.", Toast.LENGTH_SHORT).show() }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepEdgeBright()
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val rise by animateFloatAsState(

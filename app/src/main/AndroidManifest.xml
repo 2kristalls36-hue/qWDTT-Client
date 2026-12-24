@@ -157,6 +157,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".report.RecordingStopReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".TunnelWidgetProvider"
             android:label="qWDTT Client"
             android:exported="true">

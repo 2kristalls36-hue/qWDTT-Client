@@ -267,6 +267,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(top = LocalIslandRoom.current)
             .padding(horizontal = 16.dp)
             .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
     ) {
@@ -411,7 +412,11 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 
 
     // The app crashed last time: show what happened so it can be sent to the developer.
-    var crash by remember { mutableStateOf(com.wdtt.client.lite.CrashLog.read(context)) }
+    // A build that sends reports offers the whole report instead (ReportLayer).
+    var crash by remember {
+        mutableStateOf(if (com.wdtt.client.report.ReportSender.available) null else com.wdtt.client.lite.CrashLog.read(context))
+    }
+    val crashOffered by ReportWindows.crash.collectAsStateWithLifecycle()
     crash?.let { text ->
         com.wdtt.client.ui.components.surface.ArdttDialog(
             title = "Приложение было закрыто из-за ошибки",
@@ -435,7 +440,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         }
     }
 
-    if (whatsNewOpen && crash == null) {
+    if (whatsNewOpen && crash == null && !crashOffered) {
         WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, onDismiss = { whatsNewOpen = false })
     }
 

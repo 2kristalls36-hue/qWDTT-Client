@@ -76,6 +76,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REPORTS_TOKEN: ${{ secrets.REPORTS_TOKEN }}
           # Only yes or no, never a value.
           SIMILAR_SECRETS: ${{ contains(toJSON(secrets), 'KEYSTORE') || contains(toJSON(secrets), 'KEY_ALIAS') }}
           ANY_SECRETS: ${{ contains(toJSON(secrets), '",') }}
@@ -96,7 +97,9 @@ jobs:
             "KEYSTORE_FILE=$keystore" \
             "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" \
             "KEY_ALIAS=$KEY_ALIAS" \
-            "KEY_PASSWORD=$KEY_PASSWORD" > local.properties
+            "KEY_PASSWORD=$KEY_PASSWORD" \
+            "REPORTS_TOKEN=$REPORTS_TOKEN" > local.properties
+          if [ -z "$REPORTS_TOKEN" ]; then echo "::notice::REPORTS_TOKEN is not set: this build does not send reports."; fi
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -157,6 +160,8 @@ jobs:
           cd dist
           sha256sum ./*.apk | sed 's# \./# #' > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          # Names of the code: without this file the trace of a crash in a report cannot be read.
+          gzip -9 -c ../app/build/outputs/mapping/release/mapping.txt > "qwdtt-client-${version}-mapping.txt.gz"
 
       - name: Upload test build
         if: env.BETA == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.publish)

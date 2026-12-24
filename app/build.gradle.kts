@@ -46,6 +46,16 @@ android {
         val festivePreview = providers.gradleProperty("festivePreview").orNull.toBoolean()
         buildConfigField("boolean", "FESTIVE_PREVIEW", festivePreview.toString())
 
+        // The key that lets the app send reports to the private repository of the reports, from
+        // local.properties or the environment (the release workflow writes it from a secret).
+        // Without it the build has no reports: nothing of them is shown.
+        val localProperties = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        val reportsToken = (localProperties.getProperty("REPORTS_TOKEN") ?: System.getenv("REPORTS_TOKEN") ?: "").trim()
+        require(reportsToken.isEmpty() || reportsToken.matches(Regex("[A-Za-z0-9_]+"))) { "REPORTS_TOKEN is not a GitHub token" }
+        buildConfigField("String", "REPORTS_TOKEN", "\"$reportsToken\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

@@ -13,7 +13,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** After this long the lines come back to where they started, ms. */
-internal const val NEON_LINES_MS = 36_000
+internal const val NEON_LINES_MS = 108_000
 
 /**
  * The bundle of thin neon lines from the banner (docs/brand/readme-banner-dark.svg) on its

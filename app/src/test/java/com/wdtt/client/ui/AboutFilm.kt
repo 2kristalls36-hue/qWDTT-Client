@@ -75,7 +75,7 @@ class AboutFilm {
         }
         val file = File("build/outputs/roborazzi/about_edge.png")
         repeat(24) { n ->
-            compose.mainClock.advanceTimeBy(500)
+            compose.mainClock.advanceTimeBy(1_500)
             compose.onNodeWithTag("card").captureRoboImage(file.path)
             val shot = android.graphics.BitmapFactory.decodeFile(file.path)
             val from = shot.height * 166 / 240
@@ -96,7 +96,7 @@ class AboutFilm {
                 val u = i / 17f; val s = k / 20f
                 val y = lines.height(u, s, t, 1f)
                 if (y in 0f..1f) seen++
-                // One step here is 50 ms.
+                // One step here is 150 ms.
                 assertTrue("line $i jumps", abs(lines.height(u, s, t + 1f / 720f, 1f) - y) < 0.03f)
                 val part = when (k) { 1 -> 0; 10 -> 1; 19 -> 2; else -> continue }
                 low[part] = minOf(low[part], y); high[part] = maxOf(high[part], y)

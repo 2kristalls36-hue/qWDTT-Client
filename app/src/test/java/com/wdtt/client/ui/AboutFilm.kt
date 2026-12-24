@@ -27,7 +27,7 @@ import kotlin.math.abs
 
 /**
  * The head of «О приложении»: a film of it for review (build/outputs/about, 30 frames a
- * second, 12 seconds at the real speed) and the bounds of its living lines.
+ * second, 16 seconds at the real speed) and the flight of its lines.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,7 +39,7 @@ class AboutFilm {
         val dir = File("build/outputs/about").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { Box(Modifier.width(363.dp)) { AboutHeader() } } }
-        for (i in 0 until 300) {
+        for (i in 0 until 480) {
             compose.mainClock.advanceTimeBy(if (i % 3 == 0) 32 else 34, ignoreFrameDuration = true)
             compose.onNodeWithTag(ABOUT_NEON_TAG).captureRoboImage(File(dir, "f_%04d.png".format(i)).path)
         }
@@ -64,17 +64,26 @@ class AboutFilm {
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = card("small", "dark")
 
-    @Test fun theLinesStayInTheHeadAndMoveWithoutJumps() {
+    @Test fun theLinesFlyOverTheWholeHeadWithoutJumps() {
         val lines = NeonLines()
-        for (n in 0 until 720) for (i in 0..17) for (k in 0..20) {
-            val u = i / 17f; val s = k / 20f; val t = n / 720f
-            val y = lines.height(u, s, t, 1f)
-            // Only the free ends may pass over the edge; the middle stays under the words.
-            assertTrue("line $i at $s goes below the head: $y", y < 1.02f)
-            if (k in 4..13) assertTrue("line $i at $s is on the words: $y", y > 0.62f)
-            // One step here is 50 ms.
-            assertTrue("line $i jumps", abs(lines.height(u, s, t + 1f / 720f, 1f) - y) < 0.012f)
+        val low = FloatArray(3) { 1f }
+        val high = FloatArray(3)
+        for (n in 0 until 720) {
+            val t = n / 720f
+            var seen = 0
+            for (i in 0..17) for (k in 0..20) {
+                val u = i / 17f; val s = k / 20f
+                val y = lines.height(u, s, t, 1f)
+                if (y in 0f..1f) seen++
+                // One step here is 50 ms.
+                assertTrue("line $i jumps", abs(lines.height(u, s, t + 1f / 720f, 1f) - y) < 0.03f)
+                val part = when (k) { 1 -> 0; 10 -> 1; 19 -> 2; else -> continue }
+                low[part] = minOf(low[part], y); high[part] = maxOf(high[part], y)
+            }
+            assertTrue("at $t the head is almost empty: $seen", seen > 18 * 21 / 2)
         }
+        // Left, middle and right: nowhere are the lines pinned.
+        for (p in 0..2) assertTrue("part $p: ${low[p]}..${high[p]}", low[p] < 0.2f && high[p] > 0.8f)
         // The end of the loop is its beginning.
         assertEquals(lines.height(0.4f, 0.6f, 0f, 1f), lines.height(0.4f, 0.6f, 1f, 1f), 1e-4f)
     }

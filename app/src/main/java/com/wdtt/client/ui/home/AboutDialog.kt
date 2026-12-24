@@ -170,7 +170,7 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
 }
 
 /**
- * The head of the card: the banner of the brand, the white logo and the motto over living
+ * The head of the card: the banner of the brand, the white logo over living
  * neon lines. In the simple mode it stays as it was, the logo on the neon of the icon.
  */
 @Composable
@@ -179,38 +179,24 @@ internal fun AboutHeader() {
     Box(
         Modifier
             .fillMaxWidth()
-            .then(if (simple) Modifier.height(148.dp).flowingNeon() else Modifier.neonLines())
+            .height(if (simple) 148.dp else 164.dp)
+            .then(if (simple) Modifier.flowingNeon() else Modifier.neonLines())
             .testTag(ABOUT_NEON_TAG),
-        contentAlignment = Alignment.TopCenter,
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            if (simple) Modifier.align(Alignment.Center) else Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 76.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BrandWordmark(
-                Modifier
-                    .size(width = (64f * Brand.LOGO_WIDTH / Brand.LOGO_HEIGHT).dp, height = 64.dp)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(Brand.White, blendMode = BlendMode.SrcIn)
-                    }
-                    .semantics { contentDescription = "qWDTT Client" },
-            )
-            if (!simple) {
-                Text(
-                    ABOUT_MOTTO,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Brand.White,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+        val height = if (simple) 64f else 72f
+        BrandWordmark(
+            Modifier
+                .size(width = (height * Brand.LOGO_WIDTH / Brand.LOGO_HEIGHT).dp, height = height.dp)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(Brand.White, blendMode = BlendMode.SrcIn)
+                }
+                .semantics { contentDescription = "qWDTT Client" },
+        )
     }
 }
-
-internal const val ABOUT_MOTTO = "Подключение в одно касание"
 
 /** One link: its sign in a round plate, what it is, where it leads, the «opens outside» mark. */
 @Composable

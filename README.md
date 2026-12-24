@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/readme-banner-dark.svg">
-  <img src="docs/brand/readme-banner.svg" alt="qWDTT Client — подключение в одно касание">
+  <img src="docs/brand/readme-banner.svg" alt="qWDTT Client">
 </picture>
 
 **qWDTT Client** — приложение для подключения к серверу [qWDTT](https://github.com/SpaceNeuroX/proxy-turn-vk-android) на Android 8.0 и новее.

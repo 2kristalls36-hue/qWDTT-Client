@@ -17,25 +17,29 @@ internal const val NEON_LINES_MS = 36_000
 
 /**
  * The bundle of thin neon lines from the banner (docs/brand/readme-banner-dark.svg) on its
- * night ground, alive: waves run along it, the bundle opens and gathers, each line a little
- * behind its neighbour, and the colours drift along the lines. Standing still they are the
- * lines of the banner.
+ * night ground, alive: the bundle flies over the whole picture, behind the logo too, opens and
+ * gathers, and the colours drift along the lines. Standing still they are the lines of the banner.
  */
 internal class NeonLines {
     private val path = Path()
 
-    /** The height (0..1 of the area) of line [u] (0 the upper, 1 the lower) where [s] (0..1) of it has passed. */
+    /**
+     * The height (0..1 of the area) of line [u] (0 the dimmest, 1 the brightest) where [s] (0..1)
+     * of it has passed. Nothing is pinned: the bundle climbs and dives, leans to either side,
+     * waves run along it both ways, and it turns over like a ribbon. The turns are whole numbers
+     * with no common measure, so a flight repeats only after the whole loop.
+     */
     fun height(u: Float, s: Float, t: Float, sway: Float): Float {
-        val y = banner(u, s)
-        if (sway == 0f) return y
+        val still = banner(u, s)
+        if (sway == 0f) return still
         val x = along(s)
-        val low = banner(1f, s)
-        val open = 1f + sway * 0.38f * wave(0.8f * x - 2f * t)
-        val lag = 0.16f * u
-        val run = 0.050f * wave(1.05f * x - 4f * t + lag) + 0.030f * wave(1.9f * x - 7f * t + 0.3f + 1.6f * lag)
-        // The ends swing wider than the middle, which stays under the words.
-        val reach = 0.75f + 3.2f * (x - 0.5f) * (x - 0.5f)
-        return low + (y - low) * open + sway * reach * run
+        val v = u - 0.5f
+        val lag = 0.10f * v
+        val flight = 0.52f + 0.19f * wave(3f * t + 0.05f) + 0.09f * wave(5f * t + 0.3f)
+        val lean = (x - 0.5f) * (0.42f * wave(2f * t + 0.15f) + 0.30f * wave(5f * t + 0.6f))
+        val run = 0.12f * wave(0.75f * x - 4f * t + 0.1f + lag) + 0.055f * wave(1.5f * x + 7f * t + 0.4f + 2f * lag)
+        val fan = v * (0.08f + 0.34f * wave(0.55f * x - 3f * t + 0.2f) + 0.18f * wave(1.2f * x + 4f * t))
+        return still + sway * (flight + lean + run + fan - still)
     }
 
     fun DrawScope.draw(t: Float, sway: Float) {

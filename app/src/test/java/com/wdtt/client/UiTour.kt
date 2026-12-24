@@ -45,6 +45,8 @@ class UiTour {
 
     private fun seed(level: PowerLevel, daysLeft: Long, glass: Boolean = false, clear: Float = 0.5f) = runBlocking {
         FakeAndroidKeyStore.install()
+        // A build with the key of the reports names the journal differently: the same screens with and without it.
+        com.wdtt.client.report.ReportSender.available = false
         val store = ProfilesStore(ctx)
         // The DataStore instance lives for the whole test process: start from an empty list.
         store.profiles.first().forEach { store.deleteProfile(it.id) }

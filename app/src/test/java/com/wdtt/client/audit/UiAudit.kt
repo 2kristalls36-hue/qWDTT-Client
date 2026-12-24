@@ -176,6 +176,8 @@ abstract class UiAuditBase(
 
     private fun seed() = runBlocking {
         FakeAndroidKeyStore.install()
+        // A build with the key of the reports names the journal differently: the same screens with and without it.
+        com.wdtt.client.report.ReportSender.available = false
         val store = ProfilesStore(ctx)
         store.profiles.first().forEach { store.deleteProfile(it.id) }
         val home = store.createProfile("Дом", "203.0.113.10:56002", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg", 18, 9000, "secret")

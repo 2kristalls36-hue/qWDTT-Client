@@ -218,14 +218,18 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
 
     // Vibration on results: connected, or an attempt that ended without connecting.
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    // The button moves with it, except in the simple mode and without animations.
+    val beat = androidx.compose.runtime.rememberCoroutineScope().let { s -> remember { ButtonBeat(s) } }
+    val beatMoves = !com.wdtt.client.ui.LocalSimpleMode.current && rememberMotionScale() >= 1f && !com.wdtt.client.ui.motion.powerSaveOn()
     var prevState by remember { mutableStateOf(state) }
     LaunchedEffect(state) {
         // A failed attempt is felt from the button, with its shake (ConnectButton).
-        when {
-            state == TunnelUiState.On && prevState != TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Connected)
-            state == TunnelUiState.Off && prevState == TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Disconnected)
-        }
+        val was = prevState
         prevState = state
+        when {
+            state == TunnelUiState.On && was != TunnelUiState.On -> beat.play(haptics, com.wdtt.client.ui.motion.Haptic.Connected, beatMoves)
+            state == TunnelUiState.Off && was == TunnelUiState.On -> beat.play(haptics, com.wdtt.client.ui.motion.Haptic.Disconnected, beatMoves)
+        }
     }
     // While connecting with the screen in front of the user: a soft heartbeat, ten at most.
     val lifecycleNow = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -245,7 +249,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         if (!beating) return@LaunchedEffect
         repeat(10) {
             delay(1000)
-            haptics.perform(com.wdtt.client.ui.motion.Haptic.Pulse)
+            beat.play(haptics, com.wdtt.client.ui.motion.Haptic.Pulse, beatMoves)
         }
     }
 
@@ -318,6 +322,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             state = state,
             blend = { powerPos.value },
             stages = stageView,
+            beat = beat,
             onClick = {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
                 when (state) {

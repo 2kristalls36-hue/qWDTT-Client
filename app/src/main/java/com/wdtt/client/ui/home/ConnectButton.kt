@@ -84,7 +84,9 @@ fun ConnectButton(
     modifier: Modifier = Modifier,
     /** Real connection stages; null — the client does not report them, a timed arc is shown. */
     stages: com.wdtt.client.lite.StageView? = null,
-) = ConnectButton(state, blend, onClick, modifier, stages, remember { LightWander() })
+    /** The size that goes with the vibration; null — it does not. */
+    beat: ButtonBeat? = null,
+) = ConnectButton(state, blend, onClick, modifier, stages, remember { LightWander() }, beat)
 
 /** With the source of light given from outside: its way is by chance, the tests need the same one. */
 @Composable
@@ -95,6 +97,7 @@ internal fun ConnectButton(
     modifier: Modifier,
     stages: com.wdtt.client.lite.StageView?,
     wander: LightWander,
+    beat: ButtonBeat? = null,
 ) {
     // The power thumb position: blue → green on the first half,
     // green → neon on the second. Every layer mixes by it, so dragging the slider
@@ -394,7 +397,13 @@ internal fun ConnectButton(
                 ConnectWave.center = center
                 ConnectWave.disc = it.localToRoot(mid + Offset(it.size.width * (EclipseDisc / 236.dp), 0f)).x - center.x
             }
-            .graphicsLayer { translationX = shake.value * density },
+            .graphicsLayer {
+                translationX = shake.value * density
+                // The disc, its light and the word together.
+                val size = beat?.scale ?: 1f
+                scaleX = size
+                scaleY = size
+            },
         contentAlignment = Alignment.Center,
     ) {
         // The light behind the disc, far past the button's own box: it melts into the wallpaper.

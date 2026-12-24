@@ -297,7 +297,7 @@ private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom
             Detail(SUITS_LABEL, m, faint) { LevelValue(level, { it.suits }, maxLines = 2) }
         }
         val battery: @Composable (Modifier) -> Unit = { m ->
-            Detail(BATTERY_LABEL, m, faint) {
+            Detail(BATTERY_LABEL, m, faint, middle = !stacked) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BatteryUse(level)
                     LevelValue(level, { it.battery }, maxLines = 1, hug = true)
@@ -308,16 +308,27 @@ private fun PowerDetails(level: PowerLevel, locked: Boolean, room: PowerCardRoom
             if (stacked) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { suits(Modifier.fillMaxWidth()); battery(Modifier.fillMaxWidth()) }
             } else {
-                Row(
-                    Modifier.fillMaxWidth().drawWithContent {
+                androidx.compose.ui.layout.Layout(
+                    content = { suits(Modifier); battery(Modifier) },
+                    modifier = Modifier.fillMaxWidth().drawWithContent {
                         drawContent()
                         drawRect(
                             Brush.verticalGradient(0f to line.copy(alpha = 0f), 0.25f to line, 0.75f to line, 1f to line.copy(alpha = 0f), startY = 0f, endY = size.height),
                             topLeft = Offset((size.width - 1.dp.toPx()) / 2f, 0f), size = Size(1.dp.toPx(), size.height),
                         )
                     },
-                    horizontalArrangement = Arrangement.spacedBy(DetailGap * 2),
-                ) { suits(Modifier.weight(1f)); battery(Modifier.weight(1f)) }
+                ) { columns, constraints ->
+                    // The battery stands in the middle of the height the words on the left take
+                    // (the owner's remark): the left column gives the height, the right one fills it.
+                    val gap = (DetailGap * 2).roundToPx()
+                    val w = ((constraints.maxWidth - gap) / 2).coerceAtLeast(0)
+                    val left = columns[0].measure(androidx.compose.ui.unit.Constraints.fixedWidth(w))
+                    val right = columns[1].measure(androidx.compose.ui.unit.Constraints.fixed(w, left.height))
+                    layout(constraints.maxWidth, left.height) {
+                        left.placeRelative(0, 0)
+                        right.placeRelative(constraints.maxWidth - w, 0)
+                    }
+                }
             }
         }
     }
@@ -333,12 +344,13 @@ internal const val POWER_CARD_TAG = "power_card"
 internal const val POWER_DETAILS_TAG = "power_details"
 
 /** One column: a quiet caption over its value, both in the middle of it (the owner's remark: from
- * the left edge everything looked stuck to it); one element for TalkBack. */
+ * the left edge everything looked stuck to it); one element for TalkBack. [middle] — the value in
+ * the middle of the height left under the caption. */
 @Composable
-private fun Detail(label: String, modifier: Modifier, faint: ColorProducer, value: @Composable () -> Unit) {
+private fun Detail(label: String, modifier: Modifier, faint: ColorProducer, middle: Boolean = false, value: @Composable () -> Unit) {
     Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BasicText(label, style = MaterialTheme.typography.bodySmall, color = faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        value()
+        if (middle) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { value() } else value()
     }
 }
 

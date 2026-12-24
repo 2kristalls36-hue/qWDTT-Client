@@ -161,4 +161,12 @@ class HapticsTest {
             VibrationEffect.Composition.PRIMITIVE_QUICK_FALL, VibrationEffect.Composition.PRIMITIVE_THUD,
         )
     }
+
+    @Test fun theSlowRiseReallyRisesOnAMotorWithStrengthOnly() {
+        val steps = pulses(P_SLOW_RISE, 0.5f)
+        assertEquals(500L, steps.sumOf { it.first })
+        assertEquals(steps.map { it.second }.sorted(), steps.map { it.second })
+        assertEquals(pulse(P_SLOW_RISE, 0.5f).second, steps.last().second)
+        assertEquals(listOf(pulse(P_CLICK, 1f)), pulses(P_CLICK, 1f))
+    }
 }

@@ -267,10 +267,38 @@ private fun android.os.Vibrator.playPattern(beats: List<Beat>, scale: Float) {
     val amplitudes = mutableListOf<Int>()
     beats.forEach { b ->
         timings += b.delayMs.toLong(); amplitudes += 0
-        val (ms, amplitude) = pulse(b.primitive, b.scale * scale)
-        timings += ms; amplitudes += amplitude
+        pulses(b.primitive, b.scale * scale).forEach { (ms, amplitude) -> timings += ms; amplitudes += amplitude }
     }
     playTouch(android.os.VibrationEffect.createWaveform(timings.toLongArray(), amplitudes.toIntArray(), -1))
+}
+
+/** One step as the motor plays it: the slow rise in ten growing parts, the others in one. */
+internal fun pulses(primitive: Int, scale: Float): List<Pair<Long, Int>> {
+    if (primitive != P_SLOW_RISE) return listOf(pulse(primitive, scale))
+    val top = pulse(primitive, scale).second
+    return List(RISE_STEPS) { i -> SLOW_RISE_MS.toLong() / RISE_STEPS to (top * (i + 1) / RISE_STEPS).coerceAtLeast(1) }
+}
+
+private const val RISE_STEPS = 10
+private const val SLOW_RISE_MS = 500
+
+/** A step of a kind in time: when it begins and how long it goes on, ms from the start. */
+internal data class TimedBeat(val at: Int, val ms: Int, val scale: Float)
+
+/** When each step of [kind] is felt on [motor]; without a motor for them, as on a fine one. */
+internal fun beatTimes(kind: Haptic, motor: Motor): List<TimedBeat> {
+    var at = 0
+    return beats(kind).map { b ->
+        val ms = if (motor == Motor.Amplitude) pulses(b.primitive, b.scale).sumOf { it.first }.toInt() else when (b.primitive) {
+            P_SLOW_RISE -> SLOW_RISE_MS
+            P_RISE -> 150
+            P_FALL -> 100
+            P_THUD -> 300
+            else -> 12
+        }
+        at += b.delayMs
+        TimedBeat(at, ms, b.scale).also { at += ms }
+    }
 }
 
 /** One step as a pulse: its length in ms and its strength, 1..255. Past the full strength it gets longer instead. */

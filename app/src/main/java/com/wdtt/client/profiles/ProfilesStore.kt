@@ -263,9 +263,11 @@ class ProfilesStore(context: Context) {
     suspend fun createProfile(name: String, peer: String, vkHashes: String, workers: Int, listenPort: Int, password: String): ConnectionProfile =
         ConnectionProfile(UUID.randomUUID().toString(), name, peer, vkHashes, workers, listenPort, password).also { saveProfile(it) }
 
-    suspend fun getProfileOnce(id: String): ConnectionProfile? = withContext(Dispatchers.IO) {
+    suspend fun getProfileOnce(id: String): ConnectionProfile? {
+        // The storage reads on its own threads; only the keystore needs one here.
         val prefs = dataStore.data.first()
-        if (prefs[nameKey(id)] == null) null else read(prefs, id)
+        if (prefs[nameKey(id)] == null) return null
+        return withContext(Dispatchers.IO) { read(prefs, id) }
     }
 
     suspend fun incrementProfileTraffic(id: String, additionalTrafficMb: Double) = withContext(Dispatchers.IO) {

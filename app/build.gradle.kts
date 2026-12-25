@@ -135,6 +135,8 @@ android {
             // Each process is replaced now and then: the pictures' memory outside the heap only grows.
             // One process for the whole suite outgrew the CI runner, which was then shut down.
             it.setForkEvery(10)
+            // The runner's log is all there is of a failure there: the message and the whole trace.
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             it.systemProperty("roborazzi.test.record", "true")
             // AppUpdate.NO_AUTO_CHECK: no update check against GitHub from the app's own start.
             it.systemProperty("qwdtt.noAutoUpdateCheck", "true")

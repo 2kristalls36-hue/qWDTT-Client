@@ -59,6 +59,8 @@ class ProfileOrderTest {
         festiveDateOverride = LocalDate.of(2026, 9, 16)
         FakeAndroidKeyStore.install()
         runBlocking {
+            // Other classes of the same process leave their profiles behind.
+            ProfilesStore(ctx).run { profiles.first().forEach { deleteProfile(it.id) } }
             val lite = LiteSettings(ctx)
             lite.saveSimpleMode(false)
             listOf("Дом", "Работа", "Дача", "Гараж").forEachIndexed { i, name ->

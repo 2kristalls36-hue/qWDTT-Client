@@ -97,7 +97,7 @@ class EclipseButtonShots {
             compose.mainClock.advanceTimeBy(200)
             val file = java.io.File("build/outputs/roborazzi/eclipse_motion_%02d.png".format(i))
             compose.onRoot().captureRoboImage(file)
-            // Four stages of six done: the light has come that far and no further.
+            // Four stages of six done: the source is the brightest, and all round there is light by now.
             if (i == 10) {
                 val picture = android.graphics.BitmapFactory.decodeFile(file.path)
                 // [out] dp past the edge of the disc: there one layer draws, short of it another.
@@ -106,9 +106,10 @@ class EclipseButtonShots {
                     val r = (EclipseDisc.value + out) * 2f
                     return android.graphics.Color.valueOf(picture.getPixel((320 + r * kotlin.math.cos(a)).toInt(), (320 + r * kotlin.math.sin(a)).toInt())).green()
                 }
-                for (out in listOf(4f, -0.8f)) for (done in listOf(0.05f, 0.3f, 0.6f)) {
-                    org.junit.Assert.assertTrue("$out dp: done ${light(done, out)}, to do ${light(0.87f, out)}", light(done, out) > 2f * light(0.87f, out))
-                }
+                for (out in listOf(4f, -0.8f)) org.junit.Assert.assertTrue(
+                    "$out dp: source ${light(0f, out)}, opposite ${light(0.5f, out)}",
+                    light(0f, out) > 1.4f * light(0.5f, out) && light(0.5f, out) > 0.15f,
+                )
             }
         }
     }

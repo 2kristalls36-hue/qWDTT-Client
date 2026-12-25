@@ -3,6 +3,7 @@ package com.wdtt.client.ui.home
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -15,6 +16,9 @@ import kotlin.random.Random
  * the edge, strolls, drifts, stands, turns back, crosses over and hides, and does not always go
  * all the way: at times it turns round half way — in no order one could learn. Only what it would like to do is chosen by chance; its speed and its
  * depth follow on springs, so it gathers and brakes and never jerks.
+ *
+ * While connecting it goes round behind the disc, clockwise, without a stop («Орбита», the owner's
+ * choice): from where it was and at the speed it had, so the wait runs on into the work.
  */
 internal class LightWander(private val random: Random = chance) {
     /**
@@ -48,6 +52,8 @@ internal class LightWander(private val random: Random = chance) {
     private var left = SET_OUT
     /** The way under way ends half way: the next one leads away from where it was heading. */
     private var turnsBack = false
+    /** Going round, it comes a little nearer to the edge and back. */
+    private var swell = 0f
 
     var mood = Mood.Hide
         private set
@@ -69,8 +75,11 @@ internal class LightWander(private val random: Random = chance) {
         mood = Mood.Hide
     }
 
-    /** [dt] seconds on; not [awake] — it brakes near the edge and waits: the light has other work. */
-    fun step(dt: Float, awake: Boolean) {
+    /**
+     * [dt] seconds on; not [awake] — it brakes near the edge and waits: the light has other work;
+     * [orbit] — it goes round.
+     */
+    fun step(dt: Float, awake: Boolean, orbit: Boolean = false) {
         // Coming back after a long while it goes on from where it was.
         var rest = min(dt, 0.1f)
         if (awake) {
@@ -78,11 +87,12 @@ internal class LightWander(private val random: Random = chance) {
             if (left <= 0f) next()
         } else {
             mood = Mood.Rest
-            alongGoal = 0f
-            reachGoal = if (reach < 0f) -EDGE else EDGE
+            alongGoal = if (orbit) EclipseLight.TAU / ORBIT else 0f
+            swell = if (orbit) (swell + rest * 1.7f) % EclipseLight.TAU else 0f
+            reachGoal = (EDGE + 0.05f * sin(swell)) * (if (reach < 0f) -1f else 1f)
             left = 0.4f
         }
-        val grip = if (awake) mood.grip else 9f
+        val grip = if (awake) mood.grip else if (orbit) 3f else 9f
         val sway = if (awake) SWAY else 2f * SWAY
         while (rest > 0f) {
             val d = min(rest, 1f / 120f)
@@ -140,6 +150,8 @@ internal class LightWander(private val random: Random = chance) {
         private const val SET_OUT = 0.3f
         /** How briskly it moves to and from the middle: right across takes about three seconds. */
         private const val SWAY = 1.35f
+        /** Seconds for the way round while connecting. */
+        const val ORBIT = 3.2f
 
         /** Tests and pictures put their own here, so the light goes the same way every time. */
         var chance: Random = Random.Default

@@ -27,7 +27,7 @@ internal val EclipseDisc = 78.dp
  * The connect button «Затмение» (the owner's choice, 1.6.0): the round core stays, the ring
  * around it is now light from behind it that melts into the wallpaper. Not connected — a
  * source of light moves about behind the disc ([LightWander]) and shows past its edge as a
- * crescent; connecting — the light goes round the disc by the stages; connected
+ * crescent; connecting — the source goes round and the corona comes up stage by stage; connected
  * — the whole corona, alive but slow.
  *
  * What the light is like at every angle, worked out once a frame and used by every layer.
@@ -44,25 +44,23 @@ internal class EclipseLight {
 
     /**
      * [t] — time in seconds; [off], [run], [on] — shares of the states (0..1); [start] — which
-     * way from the middle the source is (there the way round begins too), [depth] — how far
-     * from it, 0..1 of the radius; [travel] — how much of the way round is done, [next] —
-     * where the current stage ends (both 0..1); [tail] — how much of the way, from its start,
-     * has gone dark again behind the light (0..1, once the circle is full);
-     * [neon] — the colours round the disc and [flat] — the even one, mixed by [k].
+     * way from the middle the source is, [depth] — how far from it, 0..1 of the radius; [done] —
+     * how much of the connecting is done (0..1): the corona comes up with it, at none the light is
+     * the same as not connected; [neon] — the colours round the disc and [flat] — the even one,
+     * mixed by [k]; [bad] — how far all of it has turned to the colour [failed].
      */
     fun update(
-        t: Float, off: Float, run: Float, on: Float, travel: Float, next: Float,
+        t: Float, off: Float, run: Float, on: Float, done: Float,
         flat: Color, neon: List<Color>, k: Float,
-        failedFrom: Float = -1f, failedTo: Float = -1f, failed: Color = flat,
-        start: Float = START, depth: Float = LightWander.EDGE, tail: Float = 0f,
+        start: Float = START, depth: Float = LightWander.EDGE,
+        bad: Float = 0f, failed: Color = flat,
     ) {
         val source = (off + run).coerceIn(0f, 1f)
         reach = 1f + (SOURCE - 1f) * source * (1f - on.coerceIn(0f, 1f))
         val turn = -t * 0.3f
         val base = flat.toArgb()
         val round = IntArray(neon.size) { mix(base, neon[it].toArgb(), k) }
-        val bad = failed.toArgb()
-        val pulse = 0.5f + 0.5f * sin(t * 6f)
+        val red = failed.toArgb()
         for (i in 0..STEPS) {
             val a = i * TAU / STEPS
             var c = if (k <= 0f) base else {
@@ -72,36 +70,12 @@ internal class EclipseLight {
             }
             // How much of the source is seen here: by the distance to it, squared, in radii.
             val moon = exp(-(1f + depth * depth - 2f * depth * cos(a - start)) * 1.75f / (SOURCE * SOURCE))
-            // The way from the start of the round to here: lit behind the point and fading out
-            // ahead of it; before the start the light comes in softly, so it has no cut edge.
-            val way = turns(a - start)
-            fun lit(soft: Float, rise: Float): Float {
-                val done = smooth(((travel + soft - way) / soft).coerceIn(0f, 1f))
-                val before = ((way - (1f - rise)) / rise).coerceIn(0f, 1f)
-                if (tail <= 0f) return maxOf(done, smooth(before))
-                // Going dark from the start on. A little light stays at the start itself, the very
-                // light the next round sets out with: so the rounds join without a jump.
-                val left = 1f - smooth(((tail * (1f + soft) - way) / soft).coerceIn(0f, 1f))
-                val over = smooth(((soft - way) / soft).coerceIn(0f, 1f))
-                return maxOf(done * left, over, smooth(before))
-            }
-            // The stage under way breathes ahead of the point.
-            val ahead = if (way > travel && way < next) {
-                0.10f + 0.26f * pulse * min(1f, min(way - travel, next - way) / 0.05f)
-            } else 0f
             val rays = 0.62f + 0.20f * sin(a * 2f + t * 0.5f) + 0.13f * sin(a * 3f - t * 0.7f + 1f) + 0.05f * sin(a * 5f + t * 0.4f + 2f)
-            // The front of the light on its way round: a little fuller, that is what one follows.
-            val gap = turns(a - start - (if (tail > 0f) tail else travel) * TAU + TAU / 2f) - 0.5f
-            val front = exp(-(gap / 0.085f) * (gap / 0.085f))
-            var close = off * (0.07f + 0.86f * moon) + run * (0.08f + 0.85f * maxOf(lit(0.08f, 0.10f), ahead, 0.95f * front)) + on * (0.82f + 0.18f * rays)
-            var wide = off * 0.76f * moon + run * (0.36f * lit(0.14f, 0.20f) + 0.26f * front) + on * (0.35f + 0.65f * rays)
-            if (failedTo > failedFrom) {
-                val inside = min(way - failedFrom, failedTo - way)
-                val s = smooth(((inside + 0.03f) / 0.07f).coerceIn(0f, 1f))
-                c = mix(c, bad, smooth(((inside + 0.03f) / 0.04f).coerceIn(0f, 1f)))
-                close = maxOf(close, 0.95f * s)
-                wide = maxOf(wide, 0.45f * s * s)
-            }
+            // The corona still coming up, behind the source on its way round.
+            val dawn = done * (0.8f + 0.2f * sin(a * 3f - t * 0.7f))
+            val close = off * (0.07f + 0.86f * moon) + run * (0.07f + 0.86f * min(1f, moon + 0.6f * dawn)) + on * (0.82f + 0.18f * rays)
+            val wide = off * 0.76f * moon + run * 0.76f * min(1f, moon + 0.45f * dawn) + on * (0.35f + 0.65f * rays)
+            c = mix(c, red, bad)
             hue[i] = c
             near[i] = close.coerceIn(0f, 1f)
             far[i] = wide.coerceIn(0f, 1f)

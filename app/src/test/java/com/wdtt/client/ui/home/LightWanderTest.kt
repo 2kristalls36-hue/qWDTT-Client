@@ -122,4 +122,30 @@ class LightWanderTest {
         repeat(20) { rough.step(0.05f, true) }
         assertTrue(hypot(fine.x() - rough.x(), fine.y() - rough.y()) < 0.15f)
     }
+
+    /** Connecting: it goes round clockwise without a stop, near the edge, and gathers without a jerk. */
+    @Test fun whileConnectingItGoesRound() {
+        for (seed in 0..40) {
+            val w = LightWander(kotlin.random.Random(seed))
+            w.open()
+            repeat(60 * (seed % 12)) { w.step(1 / 60f, true) }
+            var before = w.angle
+            var speed = Float.NaN
+            var gone = 0f
+            repeat(60 * 12) { i ->
+                w.step(1 / 60f, false, orbit = true)
+                var by = w.angle - before
+                before = w.angle
+                if (by > 3.2f) by -= EclipseLight.TAU else if (by < -3.2f) by += EclipseLight.TAU
+                if (!speed.isNaN()) assertTrue("seed $seed, $i: a jerk", kotlin.math.abs(by * 60 - speed) < 0.25f)
+                speed = by * 60
+                if (i > 180) {
+                    gone += by
+                    assertTrue("seed $seed, $i: stopped, $speed", speed > 1.7f)
+                    assertTrue("seed $seed, $i: depth ${w.depth}", w.depth > 0.7f && w.depth <= LightWander.LIMIT)
+                }
+            }
+            assertEquals(9f / LightWander.ORBIT, gone / EclipseLight.TAU, 0.12f)
+        }
+    }
 }

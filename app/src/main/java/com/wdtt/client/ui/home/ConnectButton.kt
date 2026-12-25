@@ -150,11 +150,10 @@ internal fun ConnectButton(
     val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val roams by androidx.compose.runtime.rememberUpdatedState(roaming)
-    val screenShown by androidx.compose.runtime.rememberUpdatedState(shown)
     LaunchedEffect(shown, owner) {
         if (shown && eclipse) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (roams) wander.open() }
     }
-    LaunchedEffect(turning, pause, roaming) {
+    LaunchedEffect(turning, pause, roaming, state) {
         if (!turning) return@LaunchedEffect
         var last = 0L
         while (true) {
@@ -167,7 +166,7 @@ internal fun ConnectButton(
             withFrameNanos { t ->
                 if (last != 0L) {
                     val dt = (t - last) / 1e9f * motion
-                    if (eclipse) wander.step(dt, roaming)
+                    if (eclipse) wander.step(dt, roaming, orbit = state == TunnelUiState.Connecting)
                     phase += dt * speed
                 }
                 last = t
@@ -312,64 +311,34 @@ internal fun ConnectButton(
         label = "stageFill",
     )
 
-    // The eclipse: how much of the way round the light has gone, 0..1. It follows the stages,
-    // closes the circle once connected and goes back to the crescent when the attempt ends.
-    // A stage that takes long does not freeze it: the light goes on, fills the circle, goes
-    // dark behind itself from the start on (1..2), and round again until the state changes.
-    val travel = remember { Animatable(0f) }
+    // The eclipse: how much of the connecting is done, 0..1. The corona comes up with it.
     val failed = stages?.failed == true
-    val total = (stages?.total ?: 1).coerceAtLeast(1)
-    val goal = stages?.let { it.index.coerceIn(0, total) / total.toFloat() }
-    val looping = remember { booleanArrayOf(false) }
-    LaunchedEffect(state, goal, failed, eclipse, reduced) {
-        if (!eclipse) return@LaunchedEffect
-        if (state != TunnelUiState.Connecting || failed || reduced) looping[0] = false
+    val done = animateFloatAsState(
         when {
-            on || paused -> travel.animateTo(1f, tween(450))
-            failed && goal != null -> travel.animateTo(goal, tween(450))
-            state == TunnelUiState.Connecting -> {
-                if (!looping[0]) {
-                    if (travel.value > (goal ?: 0f)) travel.snapTo(0f)
-                    if (goal != null) {
-                        travel.animateTo(goal, tween(650))
-                        if (!reduced) kotlinx.coroutines.delay(STAGE_WAIT_MS)
-                    } else if (reduced) travel.snapTo(0.92f)
-                }
-                // Without animations it stands where the stage is.
-                if (reduced) return@LaunchedEffect
-                looping[0] = true
-                while (true) {
-                    androidx.compose.runtime.snapshotFlow { screenShown }.first { it }
-                    val to = if (travel.value < 1f) 1f else 2f
-                    travel.animateTo(to, tween(((to - travel.value) * ROUND_MS).toInt().coerceAtLeast(1), easing = LinearEasing))
-                    if (to == 2f) travel.snapTo(0f)
-                }
-            }
-            // After the full circle the light is back where the crescent stands.
-            travel.value > 0.99f -> travel.snapTo(0f)
-            else -> travel.animateTo(0f, tween(450))
-        }
-    }
+            on || paused -> 1f
+            state == TunnelUiState.Connecting && stages != null -> (stages.index.toFloat() / stages.total.coerceAtLeast(1)).coerceIn(0f, 1f)
+            else -> 0f
+        },
+        tween(if (reduced) 0 else 900), label = "done",
+    )
     val shareTime = if (reduced) 0 else 400
     val offF = animateFloatAsState(if (state == TunnelUiState.Off && !failed) 1f else 0f, tween(shareTime), label = "crescent")
     val runF = animateFloatAsState(if (state == TunnelUiState.Connecting || (failed && !on)) 1f else 0f, tween(shareTime), label = "round")
+    val badF = animateFloatAsState(if (failed && !on) 1f else 0f, tween(shareTime), label = "failed")
     val eclipsePainter = remember { EclipsePainter() }
     val through = remember { ThroughLight() }
     /** The light of this frame, for the layer that draws it. */
     fun shine() = eclipsePainter.light.update(
         t = phase,
         off = offF.value,
-        run = runF.value * (if (failed) 0.6f else 1f),
+        run = runF.value,
         // Paused: the session is kept, so the light stays round the disc, only faint.
         on = if (paused) onF() * (1.5f + 0.3f * sin(phase * 1.6f)) else onF(),
-        travel = travel.value.coerceAtMost(1f),
-        next = if (stages == null || failed) travel.value else ((stages.index + 1f) / total).coerceAtMost(1f),
-        tail = (travel.value - 1f).coerceAtLeast(0f),
+        done = done.value,
         flat = accent(),
         neon = neon,
         k = k(),
-        failedFrom = if (failed && goal != null) goal else -1f,
-        failedTo = if (failed && goal != null) goal + 1f / total else -1f,
+        bad = badF.value,
         failed = FailedStage,
         // Animations off: it stands still near the edge, always in the same place.
         start = if (reduced) EclipseLight.START else wander.angle,
@@ -648,7 +617,7 @@ internal fun ConnectButton(
                         with(through) {
                             fill(
                                 eclipsePainter.light, night.dark,
-                                off = offF.value * (1f - onF()), run = runF.value * (1f - onF()),
+                                share = (offF.value + runF.value).coerceAtMost(1f) * (1f - onF()),
                                 angle = if (reduced) EclipseLight.START else wander.angle,
                                 depth = if (reduced) LightWander.EDGE else wander.depth,
                             )
@@ -725,13 +694,8 @@ internal fun ConnectButton(
     }
 }
 
-/** A stage longer than this no longer holds the light still: it goes on round the disc. */
-private const val STAGE_WAIT_MS = 3_000L
-/** The circle filling, and then going dark, this long each. */
-private const val ROUND_MS = 2_600
-
 /** Middle of the filled disc at the maximum level on a light ground, under the neon of its edge. */
 private val EclipseFill = Color(0xFF5B45F5)
 
-/** The stage that was not done, on the way round the button. */
+/** The light where a stage was not done. */
 private val FailedStage = Color(0xFFEF4444)

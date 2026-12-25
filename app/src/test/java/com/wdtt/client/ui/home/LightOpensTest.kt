@@ -65,13 +65,17 @@ class LightOpensTest {
         toTheEdge()
     }
 
-    @Test fun theStagesDoNotMoveOver() {
+    /** Connecting: out of view the light stands, back in view it goes on round from there, not from the middle. */
+    @Test fun whileConnectingItGoesOnFromWhereItWas() {
         start()
         state.value = TunnelUiState.Connecting; run(1500)
-        val at = wander.angle
         shown.value = false; run(200)
+        val at = wander.angle
+        run(3000)
+        assertEquals("out of view it stands", at, wander.angle, 0f)
         shown.value = true; run(200)
-        assertEquals(at, wander.angle, 0.02f)
-        assertTrue(wander.depth > 0.7f)
+        val gone = EclipseLight.turns(wander.angle - at) * EclipseLight.TAU
+        assertTrue("$gone", gone > 0.05f && gone < 0.6f)
+        assertTrue("${wander.depth}", wander.depth > 0.7f)
     }
 }

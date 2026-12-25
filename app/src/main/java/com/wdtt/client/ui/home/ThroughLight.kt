@@ -26,31 +26,21 @@ internal class ThroughLight {
         else lerp(c, Color.Black, ((c.luminance() - 0.27f) * 1.1f).coerceIn(0f, 0.45f))
     }
 
-    /**
-     * [off] — the source moves about by itself: it stands at [angle], [depth] of the radius from
-     * the middle; [run] — the light goes round the disc and fills what it has passed.
-     */
-    fun DrawScope.fill(light: EclipseLight, dark: Boolean, off: Float, run: Float, angle: Float, depth: Float) {
+    /** The source stands at [angle], [depth] of the radius from the middle; [share] — how much of its light there is. */
+    fun DrawScope.fill(light: EclipseLight, dark: Boolean, share: Float, angle: Float, depth: Float) {
         val radius = EclipseDisc.toPx()
-        if (off > 0.01f) {
+        if (share > 0.01f) {
             val hue = light.hue[(EclipseLight.turns(angle) * EclipseLight.STEPS).toInt()]
             val at = center + Offset(cos(angle), sin(angle)) * (radius * depth)
             val hot = lit(hue, dark, 0.8f)
             val glow = lit(hue, dark, 0.3f)
             drawRect(
                 Brush.radialGradient(
-                    0f to hot.copy(alpha = off), 0.35f to glow.copy(alpha = off), 1f to glow.copy(alpha = FLOOR * off),
+                    0f to hot.copy(alpha = share), 0.35f to glow.copy(alpha = share), 1f to glow.copy(alpha = FLOOR * share),
                     center = at, radius = radius * 1.35f * EclipseLight.SOURCE,
                 ),
                 blendMode = BlendMode.SrcAtop,
             )
-        }
-        if (run > 0.01f) {
-            val stops = Array(EclipseLight.STEPS + 1) {
-                val near = light.near[it].coerceIn(0f, 1f)
-                it / EclipseLight.STEPS.toFloat() to lit(light.hue[it], dark, 0.15f + 0.55f * near).copy(alpha = (FLOOR + (1f - FLOOR) * near) * run)
-            }
-            drawRect(Brush.sweepGradient(*stops, center = center), blendMode = BlendMode.SrcAtop)
         }
     }
 

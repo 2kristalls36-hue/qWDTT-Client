@@ -182,7 +182,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         val mobile by TunnelManager.mobile.collectAsStateWithLifecycle()
         val device by profilesStore.deviceTrafficMb.collectAsStateWithLifecycle(null)
         StatSheet(kind, state == TunnelUiState.On || state == TunnelUiState.Paused, snapshot, since, mobile, profile?.trafficMb,
-            arrowColor, device = device, onDismiss = { statSheet = null })
+            arrowColor, wall = ::homeTimeMillis, device = device, onDismiss = { statSheet = null })
     }
     val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
     val sub by subFlow.collectAsState(null)

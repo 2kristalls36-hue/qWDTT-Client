@@ -96,4 +96,18 @@ class ReleaseNotesTest {
             }
         }
     }
+
+    /** The films are for the release page: the app shows the text alone, and each file is in the repository. */
+    @Test fun filmsStayOnTheReleasePage() {
+        val address = "https://raw.githubusercontent.com/2kristalls36-hue/qWDTT-Client/main/docs/releases/"
+        for (f in descriptions()) {
+            val text = f.readText()
+            for (line in ReleaseNotes.brief(text) + ReleaseNotes.sections(text).flatMap { it.items + it.title })
+                assertTrue("${f.name}: $line", '<' !in line && address !in line)
+            for (src in Regex("src=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] })
+                assertTrue("${f.name}: $src", src.startsWith(address) && File(f.parentFile, src.removePrefix(address)).isFile)
+        }
+        val now = ReleaseNotes.sections(File(descriptions().first().parentFile, "v1.6.0.md").readText())
+        assertEquals(listOf("Новое", "Улучшения", "Исправления"), now.map { it.title })
+    }
 }

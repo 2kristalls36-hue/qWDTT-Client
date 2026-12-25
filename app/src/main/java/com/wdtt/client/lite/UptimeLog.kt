@@ -177,8 +177,8 @@ object UptimeLog {
                     Facts(now, idle = now == Uptime.Down && running && !connecting && !reconnecting)
                 }
             }
-            combine(tunnel, DefaultNetwork.info, Whitelists.detected) { facts, info, _ ->
-                facts(info.cellular && Whitelists.shownFor(info.network))
+            combine(tunnel, DefaultNetwork.info, Whitelists.foundOn) { facts, info, lists ->
+                facts(info.cellular && lists != null && lists == info.network)
             }.distinctUntilChanged().collectLatest { (now, idle) ->
                 val at = System.currentTimeMillis()
                 if (idle) delay(IDLE_MS)

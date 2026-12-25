@@ -106,6 +106,12 @@ class UptimeLogTest {
             DefaultNetwork.override = DefaultNetwork.Info(network, cellular = true)
             Whitelists.pretend(network, detected = true)
             await(Uptime.Lists)
+            // The mobile network came up anew (each time another one for the system), the whitelists are still there.
+            val again = org.robolectric.shadows.ShadowNetwork.newInstance(79)
+            DefaultNetwork.override = DefaultNetwork.Info(again, cellular = true)
+            await(Uptime.Works)
+            Whitelists.pretend(again, detected = true)
+            await(Uptime.Lists)
             DefaultNetwork.override = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(78), cellular = false)
             await(Uptime.Works)
             tunnel.isReconnecting.value = true

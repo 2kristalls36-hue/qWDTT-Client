@@ -1015,7 +1015,7 @@ class TunnelService : Service() {
             kotlinx.coroutines.flow.combine(
                 SettingsStore(app).currentProfileName,
                 com.wdtt.client.lite.LiteSettings(app).powerLevel,
-                com.wdtt.client.lite.Whitelists.detected,
+                com.wdtt.client.lite.Whitelists.foundOn,
                 com.wdtt.client.lite.DefaultNetwork.info,
             ) { name, lvl, _, _ -> name to lvl }.collect { (name, lvl) ->
                 launch(Dispatchers.Main) {

@@ -210,6 +210,9 @@ class NetworkProbeTest {
         org.junit.Assert.assertTrue(Whitelists.shownFor(here))
         org.junit.Assert.assertFalse(Whitelists.shownFor(other))
         org.junit.Assert.assertFalse(Whitelists.shownFor(null))
+        // Found in the mobile network while the device is on Wi‑Fi: not of the network in use.
+        Whitelists.pretend(here, detected = true, overWifi = true)
+        org.junit.Assert.assertFalse(Whitelists.shownFor(here))
         Whitelists.pretend(here, detected = false)
         org.junit.Assert.assertFalse(Whitelists.shownFor(here))
     }

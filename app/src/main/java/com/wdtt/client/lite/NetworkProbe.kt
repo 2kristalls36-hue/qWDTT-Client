@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -243,7 +244,17 @@ object Whitelists {
     private var checkedValidated = true
     private var lastLogged: String? = null
     /** The network the last request was for: the remembered finding is shown once per network. */
-    private var seen: Network? = null
+    private val seenOn = MutableStateFlow<Network?>(null)
+    private var seen: Network?
+        get() = seenOn.value
+        set(value) { seenOn.value = value }
+
+    /**
+     * The network whitelists are found on, null — none. [detected] alone does not tell of a
+     * move from one mobile network with whitelists to another: it stays true.
+     */
+    val foundOn: kotlinx.coroutines.flow.Flow<Network?> =
+        kotlinx.coroutines.flow.combine(state, seenOn) { found, on -> on.takeIf { found } }.distinctUntilChanged()
     /** When the finding shown was made (wall clock), and whether over Wi‑Fi: for [details]. */
     @Volatile private var foundAt = 0L
     @Volatile private var foundOverWifi = false
@@ -371,10 +382,11 @@ object Whitelists {
 
     /**
      * The finding as the notification shows it: only while the device is on the network it
-     * was asked for; after a change of network nothing until the next check.
+     * was asked for; after a change of network nothing until the next check. On Wi‑Fi the
+     * finding is about the mobile network, which the connection does not use.
      */
     fun shownFor(network: Network?): Boolean = synchronized(this) {
-        state.value && network != null && seen == network
+        state.value && !foundOverWifi && network != null && seen == network
     }
 
     /** Checks the mobile network now, unless it was checked a moment ago. */

@@ -133,7 +133,8 @@ android {
             // Classes side by side on a machine with room for it: -PtestForks=3.
             it.maxParallelForks = providers.gradleProperty("testForks").orNull?.toInt() ?: 1
             // Each process is replaced now and then: the pictures' memory outside the heap only grows.
-            if (it.maxParallelForks > 1) it.setForkEvery(10)
+            // One process for the whole suite outgrew the CI runner, which was then shut down.
+            it.setForkEvery(10)
             it.systemProperty("roborazzi.test.record", "true")
             // AppUpdate.NO_AUTO_CHECK: no update check against GitHub from the app's own start.
             it.systemProperty("qwdtt.noAutoUpdateCheck", "true")

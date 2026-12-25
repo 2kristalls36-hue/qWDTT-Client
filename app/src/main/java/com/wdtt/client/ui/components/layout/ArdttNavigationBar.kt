@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
 import com.wdtt.client.ui.motion.settleTo
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -459,6 +460,7 @@ fun ArdttNavigationBar(
     // Liquid glass: touching another tab brings the droplet there; held or pulled, it swells
     // (see dropletLift) and shrinks when the finger is lifted. One vibration for each.
     var touching by remember { mutableStateOf(false) }
+    var touchedTab by remember { mutableIntStateOf(-1) }
     val grabWatch = Modifier.pointerInput(count) {
         val pad = NavBarDefaults.TrackPadding.toPx()
         awaitEachGesture {
@@ -474,6 +476,7 @@ fun ArdttNavigationBar(
             val from = if (onDroplet) selPos.value else at.toFloat()
             grab.anchor = from - raw
             if (!glassNow) return@awaitEachGesture
+            touchedTab = at
             touching = true
             haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
             if (!onDroplet && !dragging) scope.launch { travelTo(at) }
@@ -561,7 +564,7 @@ fun ArdttNavigationBar(
         }
     }
     val shownIndex = if (dragging && hover >= 0) hover else -1
-    val lens by dropletLift(touching, dragging)
+    val lens by dropletLift(touching, dragging) { touchedTab >= 0 && kotlin.math.abs(selPos.value - touchedTab) > DROPLET_ARRIVED }
     // Where the droplet is, in tab slots: its centre and its half width. The tabs take
     // their colour only inside it, so the colour moves exactly with the droplet.
     val densityNow = androidx.compose.ui.platform.LocalDensity.current
@@ -1441,18 +1444,32 @@ private fun NavBarTab(
 @Composable
 internal fun rememberTabLabelGroup(): FitGroup = remember { FitGroup(showWhileFitting = true) }
 
+/** The droplet held where it stands swells after this. */
+internal const val DROPLET_HOLD_MS = 120L
+
+/** Called to another tab it first travels there, then swells if the finger stays this long. */
+internal const val DROPLET_STAY_MS = 250L
+
+/** Closer than this to its tab, in tabs, the droplet has arrived: the rest is the tail of the spring. */
+private const val DROPLET_ARRIVED = 0.05f
+
 /**
- * How far the glass droplet has swollen, 0–1. It swells when it is held longer than a tap or
- * pulled, not on the touch itself: on a quick tap it only travels to the tab, where it used to
- * swell and shrink at once. The same limit as for the second vibration.
+ * How far the glass droplet has swollen, 0–1 (the owner's choice, 1.6.0). Pulled, it swells at
+ * once; held where it stands, almost at once. While it is [travelling] to the tab touched it does
+ * not swell, and there it waits longer: choosing a tab is not taking the droplet.
  */
 @Composable
-internal fun dropletLift(touching: Boolean, dragging: Boolean): androidx.compose.runtime.State<Float> {
+internal fun dropletLift(touching: Boolean, dragging: Boolean, travelling: () -> Boolean): androidx.compose.runtime.State<Float> {
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(touching) {
         held = false
         if (touching) {
-            kotlinx.coroutines.delay(com.wdtt.client.ui.motion.DROPLET_TAP_MS)
+            if (travelling()) {
+                androidx.compose.runtime.snapshotFlow(travelling).first { !it }
+                kotlinx.coroutines.delay(DROPLET_STAY_MS)
+            } else {
+                kotlinx.coroutines.delay(DROPLET_HOLD_MS)
+            }
             held = true
         }
     }

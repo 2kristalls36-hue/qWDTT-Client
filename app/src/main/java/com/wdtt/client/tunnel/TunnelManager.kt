@@ -896,8 +896,8 @@ object TunnelManager {
             val text = line.replace(LOG_TIME_PREFIX, "").trim()
             // The events of the engine's own check of the connection; its lines for people follow.
             if (text.startsWith(ConnectionDiagnostics.LINE_PREFIX)) {
-                ConnectionDiagnostics.fatalVerdict(text)?.let { verdict ->
-                    // The server itself refused the password: streams would try in vain.
+                ConnectionDiagnostics.fatalVerdict(text, hasWorked = connectedSinceMs.value > 0L)?.let { verdict ->
+                    // The server itself has said why: streams would try in vain.
                     if (activeWorkers.value <= 0) giveUp(sentence(verdict), session)
                 }
                 return

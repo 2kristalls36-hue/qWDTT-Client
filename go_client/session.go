@@ -110,6 +110,24 @@ func (c *obfsDirectConn) SetDeadline(t time.Time) error      { return c.relay.Se
 func (c *obfsDirectConn) SetReadDeadline(t time.Time) error  { return c.relay.SetReadDeadline(t) }
 func (c *obfsDirectConn) SetWriteDeadline(t time.Time) error { return c.relay.SetWriteDeadline(t) }
 
+// goodbyeWait — сколько ждать отправки прощания: по TCP до relay запись может
+// встать на мёртвой сети, закрытие соединения её отпустит.
+const goodbyeWait = 500 * time.Millisecond
+
+// sayGoodbye просит сервер сразу убрать этот raw-поток.
+func sayGoodbye(conn net.Conn, deviceID string) {
+	_ = conn.SetWriteDeadline(time.Now().Add(goodbyeWait))
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		_, _ = conn.Write([]byte("DISCONNECT_RAW:" + deviceID))
+	}()
+	select {
+	case <-sent:
+	case <-time.After(goodbyeWait):
+	}
+}
+
 // handshakeSem ограничивает одновременные DTLS-рукопожатия. Было 3: на
 // 18+ потоках рукопожатия шли тройками, а одно зависшее держало слот до
 // таймаута. Рукопожатие — несколько пакетов через VK и одна ECDSA-подпись,
@@ -462,8 +480,7 @@ func RunSession(
 			log.Printf("[ВОРКЕР #%d] Ошибка RAW-конфига: %v", sessionID, confErr)
 			// Если потерялся именно ответ, сервер этот поток уже зарегистрировал:
 			// прощаемся, чтобы он не раздавал в него трафик до своего таймаута.
-			_ = activeConn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-			_, _ = activeConn.Write([]byte("DISCONNECT_RAW:" + deviceID))
+			sayGoodbye(activeConn, deviceID)
 			return false, fmt.Errorf("%s: %w", configRetryMarker, confErr)
 		} else if ip != "" {
 			conf := fmt.Sprintf("RAWCONF:%s|%s|%d", ip, dnsCSV, mtu)
@@ -529,27 +546,12 @@ func RunSession(
 	proxyWg.Add(3) // +1 for keepalive goroutine
 	sessionErrCh := make(chan error, 1)
 
+	connStopped := make(chan struct{})
 	stopConn := context.AfterFunc(sessCtx, func() {
 		_ = activeConn.SetDeadline(time.Now())
+		close(connStopped)
 	})
 	defer stopConn()
-
-	if tp.RawMode {
-		// Транспорт — UDP через TURN, у сервера нет способа узнать о разрыве
-		// соединения кроме таймаута (см. handleConnRaw). Явно сообщаем о
-		// намеренном отключении, чтобы сервер сразу освободил слот в
-		// rawRouter вместо того чтобы ждать простоя — иначе "мёртвые"
-		// соединения от прошлого сеанса засоряют round-robin в downlinkLoop
-		// при быстром переподключении того же устройства.
-		go func() {
-			select {
-			case <-ctx.Done():
-				_ = activeConn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-				_, _ = activeConn.Write([]byte("DISCONNECT_RAW:" + deviceID))
-			case <-sessCtx.Done():
-			}
-		}()
-	}
 
 	// Keepalive: prevents TURN allocation timeout and idle disconnect.
 	// Пакет не пишется напрямую в activeConn (это была бы вторая горутина,
@@ -692,6 +694,9 @@ func RunSession(
 		b := make([]byte, 2000)
 		for {
 			_ = activeConn.SetReadDeadline(time.Now().Add(sessionReadTimeout))
+			if sessCtx.Err() != nil {
+				return // остановка уже была: этот дедлайн затёр бы её
+			}
 			n, readErr := activeConn.Read(b)
 			if readErr != nil {
 				if sessCtx.Err() != nil {
@@ -745,6 +750,16 @@ func RunSession(
 
 	proxyWg.Wait()
 	sessCancel()
+	if tp.RawMode && ctx.Err() != nil {
+		// Транспорт — UDP через TURN, у сервера нет способа узнать о разрыве
+		// соединения кроме таймаута (90 с). Явно сообщаем о намеренном
+		// отключении, чтобы он сразу убрал поток: иначе после быстрого
+		// переподключения он раздаёт часть трафика в мёртвые потоки прошлого
+		// сеанса. Последним пакетом и до закрытия relay: отдельная горутина
+		// (как в исходном qWDTT) не успевала, и часть потоков оставалась.
+		<-connStopped
+		sayGoodbye(activeConn, deviceID)
+	}
 	relayWg.Wait()
 	sessionWg.Wait()
 	log.Printf("[СЕССИЯ #%d] Завершена", sessionID)
@@ -808,6 +823,16 @@ func RunPing(
 	}
 	defer relay.Close()
 
+	if err := dtlsHandshake(ctx, tp, relay, peer); err != nil {
+		return 0, err
+	}
+	// Handshake completes -> we have a successful round trip!
+	return time.Since(startPing).Milliseconds(), nil
+}
+
+// dtlsHandshake — рукопожатие с портом WG сервера через relay: аллокацию VK
+// или, без VK, обычный UDP-сокет (raw_check.go).
+func dtlsHandshake(ctx context.Context, tp *TurnParams, relay net.PacketConn, peer *net.UDPAddr) error {
 	pipeA, pipeB := connutil.AsyncPacketPipe()
 	defer pipeA.Close()
 	defer pipeB.Close()
@@ -822,13 +847,14 @@ func RunPing(
 	var obfsCfg *ObfsConfig
 	var obfsWriteState *ObfsState
 	if useWrap {
+		var err error
 		obfsCfg, err = NewObfsConfig(tp.ObfsMode)
 		if err != nil {
-			return 0, fmt.Errorf("RTP-obfs config: %w", err)
+			return fmt.Errorf("RTP-obfs config: %w", err)
 		}
 		obfsWriteState, err = NewObfsState()
 		if err != nil {
-			return 0, fmt.Errorf("RTP-obfs state: %w", err)
+			return fmt.Errorf("RTP-obfs state: %w", err)
 		}
 	}
 
@@ -886,7 +912,7 @@ func RunPing(
 
 	cert, err := selfsign.GenerateSelfSigned()
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	dtlsCfg := &dtls.Config{
@@ -901,19 +927,12 @@ func RunPing(
 
 	dtlsConn, err := dtls.Client(pipeB, peer, dtlsCfg)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer dtlsConn.Close()
 
 	hctx, hcancel := context.WithTimeout(sessCtx, 15*time.Second)
 	defer hcancel()
 
-	err = dtlsConn.HandshakeContext(hctx)
-	if err != nil {
-		return 0, err
-	}
-
-	rtt := time.Since(startPing).Milliseconds()
-	// Handshake completes -> we have a successful round trip!
-	return rtt, nil
+	return dtlsConn.HandshakeContext(hctx)
 }

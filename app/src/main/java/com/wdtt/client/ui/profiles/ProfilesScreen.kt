@@ -103,7 +103,10 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
 
     var addOpen by remember { mutableStateOf(false) }
     var subscriptionInput by remember { mutableStateOf<String?>(null) }
+    var callLinkOffered by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ParsedImport?>(null) }
+    // Where [pending] comes from, when it is a subscription.
+    var pendingSubscription by remember { mutableStateOf<com.wdtt.client.LoadedSubscription?>(null) }
     var detailsId by remember { mutableStateOf<String?>(null) }
     val details = profiles.firstOrNull { it.id == detailsId }
     var deleting by remember { mutableStateOf<ConnectionProfile?>(null) }
@@ -119,7 +122,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     fun offer(text: String?, emptyMessage: String) {
         val parsed = text?.let { ProfileImport.parse(it) }
         when {
-            parsed != null -> pending = parsed
+            parsed != null -> { pendingSubscription = null; pending = parsed }
+            text != null && ProfileImport.isCallLink(text) -> callLinkOffered = true
             text != null && ProfileImport.looksLikeSubscriptionUrl(text) -> subscriptionInput = text.trim()
             else -> Toast.makeText(context, emptyMessage, Toast.LENGTH_SHORT).show()
         }
@@ -246,24 +250,41 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
         ArdttDialog(
             title = "Подписка",
             onDismissRequest = { if (!busy) subscriptionInput = null },
-            confirmAction = ArdttDialogAction("Добавить", enabled = url.isNotBlank() && !busy, onClick = {
+            confirmAction = ArdttDialogAction("Загрузить", enabled = url.isNotBlank() && !busy, onClick = {
+                if (ProfileImport.isCallLink(url)) {
+                    subscriptionInput = null
+                    callLinkOffered = true
+                    return@ArdttDialogAction
+                }
                 busy = true
                 scope.launch {
-                    val result = store.addSubscription(url.trim())
+                    val result = store.loadSubscription(url)
                     busy = false
                     result.onSuccess {
+                        // Its servers are checked like those of a link before anything is added.
                         subscriptionInput = null
-                        ensureActive(context, settingsStore, store)
-                        Toast.makeText(context, "Подписка добавлена.", Toast.LENGTH_SHORT).show()
+                        pendingSubscription = it
+                        pending = it.content
                     }.onFailure {
                         Toast.makeText(context, (it as? com.wdtt.client.SubscriptionError)?.message ?: "Не удалось загрузить подписку.", Toast.LENGTH_LONG).show()
                     }
                 }
             }),
-            // While the subscription is being loaded it cannot be taken back: it would be added all the same.
+            // While the subscription is being loaded it cannot be taken back: its card would open all the same.
             dismissAction = ArdttDialogAction("Отмена", enabled = !busy, onClick = { subscriptionInput = null }),
         ) {
             ArdttTextField(value = url, onValueChange = { url = it }, label = "Ссылка на подписку", placeholder = "https://…", enabled = !busy)
+        }
+    }
+
+    if (callLinkOffered) {
+        // A dialog and not a toast: a toast ends after two lines, and this says what to do instead.
+        ArdttDialog(
+            title = "Профиль не добавлен",
+            onDismissRequest = { callLinkOffered = false },
+            confirmAction = ArdttDialogAction("Закрыть", onClick = { callLinkOffered = false }),
+        ) {
+            Text(ProfileImport.CALL_LINK, style = MaterialTheme.typography.bodyMedium)
         }
     }
 
@@ -274,12 +295,12 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             onAdd = { checks ->
                 scope.launch {
                     val single = parsed.profiles.singleOrNull()
+                    val subscription = pendingSubscription
                     // The server answers go to the ids the profiles are kept with.
-                    val ids = if (single != null) {
-                        store.saveProfile(single)
-                        mapOf(single.id to single.id)
-                    } else {
-                        store.importProfiles(parsed.profiles)
+                    val ids = when {
+                        subscription != null -> store.addSubscription(subscription)
+                        single != null -> { store.saveProfile(single); mapOf(single.id to single.id) }
+                        else -> store.importProfiles(parsed.profiles)
                     }
                     // Keep what the server reported, so the profile shows its subscription right away.
                     val lite = LiteSettings(context)
@@ -288,7 +309,12 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     }
                     pending = null
                     ensureActive(context, settingsStore, store)
-                    Toast.makeText(context, if (single != null) "Профиль добавлен." else "Профили добавлены.", Toast.LENGTH_SHORT).show()
+                    val added = when {
+                        subscription != null -> "Подписка добавлена."
+                        single != null -> "Профиль добавлен."
+                        else -> "Профили добавлены."
+                    }
+                    Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
                 }
             },
         )

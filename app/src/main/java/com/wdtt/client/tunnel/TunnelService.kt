@@ -178,7 +178,7 @@ class TunnelService : Service() {
             turnTransport = store.turnTransport.first(),
             turnHosts = store.turnHosts.first(),
             diagKey = store.diagKey.first(),
-            diagPorts = diagPortsArg(basePeer),
+            diagPorts = PeerAddress.diagPorts(basePeer),
         )
     }
 
@@ -398,14 +398,6 @@ class TunnelService : Service() {
         // The account's calls may have ended during the pause, or were never asked for.
         prepareThenStart()
     }
-
-    /**
-     * Порты сервера для диагностики (go_client -diag-ports). Порт WG берём из
-     * адреса профиля, если он там есть (ссылки бота кладут реальный порт),
-     * иначе из настроек.
-     */
-    private fun diagPortsArg(basePeer: String): String =
-        "dtls=${PeerAddress.port(basePeer) ?: PeerAddress.DTLS_PORT},direct=${PeerAddress.DIRECT_PORT},raw=${PeerAddress.RAW_PORT}"
 
     private fun setupNetworkCallback() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager

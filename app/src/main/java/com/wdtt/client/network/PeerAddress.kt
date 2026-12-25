@@ -49,6 +49,15 @@ object PeerAddress {
     }
 
     /**
+     * The ports of the server behind [peer], as the engine takes them (-diag-ports). The port of a
+     * profile is the main one: the links of the server's bot carry it. Unless it is one of the others.
+     */
+    fun diagPorts(peer: String): String {
+        val main = port(peer)?.takeIf { it != RAW_PORT && it != DIRECT_PORT } ?: DTLS_PORT
+        return "dtls=$main,direct=$DIRECT_PORT,raw=$RAW_PORT"
+    }
+
+    /**
      * A server address as typed: an IPv4 or IPv6 address or a domain name, with or without
      * a port (IPv6 with a port in brackets).
      */

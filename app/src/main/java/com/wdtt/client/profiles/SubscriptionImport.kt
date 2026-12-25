@@ -8,11 +8,15 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** A subscription as its address gave it, before anything is saved. */
+class LoadedSubscription(val name: String, val url: String, val content: ParsedImport)
+
 object SubscriptionImport {
     private const val TIMEOUT_MS = 20_000
 
     /** The profiles at [url]; throws [SubscriptionError] with words for the user. */
     suspend fun fetch(url: String): ParsedImport = withContext(Dispatchers.IO) {
+        if (ProfileImport.isCallLink(url)) throw SubscriptionError(ProfileImport.CALL_LINK)
         if (!ProfileImport.looksLikeSubscriptionUrl(url)) {
             throw SubscriptionError("Адрес подписки должен начинаться с http:// или https://.")
         }

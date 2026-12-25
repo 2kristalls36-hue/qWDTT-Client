@@ -90,13 +90,17 @@ class ProfilesStoreTest {
         var list = """{"subscriptionName":"Сеть","profiles":[{"name":"А","peer":"203.0.113.1","password":"1"},{"name":"Б","peer":"203.0.113.2","password":"2"}]}"""
         val (socket, url) = server { 200 to list }
         socket.use {
-            assertEquals("Сеть", store.addSubscription(url).getOrThrow().name)
+            val loaded = store.loadSubscription(url).getOrThrow()
+            assertEquals("Сеть", loaded.name)
+            assertTrue("nothing is kept before it is added", store.profiles.first().isEmpty())
+            val ids = store.addSubscription(loaded)
             val first = store.profiles.first()
             assertEquals(listOf("А", "Б"), first.map { it.name })
+            assertEquals(first.map { it.id }, loaded.content.profiles.map { ids[it.id] })
             store.incrementProfileTraffic(first[1].id, 12.0)
 
             list = """{"subscriptionName":"Сеть","profiles":[{"name":"Б2","peer":"203.0.113.2","password":"новый"}]}"""
-            store.addSubscription(url).getOrThrow()
+            store.addSubscription(store.loadSubscription(url).getOrThrow())
             val kept = store.profiles.first().single()
             assertEquals(first[1].id, kept.id)
             assertEquals("Б2", kept.name)
@@ -112,8 +116,10 @@ class ProfilesStoreTest {
     }
 
     @Test fun subscriptionErrorsAreInWords() = runBlocking {
-        suspend fun said(url: String) = store.addSubscription(url).exceptionOrNull().let { assertTrue("$it", it is SubscriptionError); it!!.message }
+        suspend fun said(url: String) = store.loadSubscription(url).exceptionOrNull().let { assertTrue("$it", it is SubscriptionError); it!!.message }
         assertEquals("Адрес подписки должен начинаться с http:// или https://.", said("ftp://example.com"))
+        // Not a word to VK: these addresses are never opened.
+        for (call in listOf("https://vk.com/call/join/AbC-123", "vk.ru/call/join/AbC-123")) assertEquals(com.wdtt.client.lite.ProfileImport.CALL_LINK, said(call))
         for ((answer, text) in listOf(
             (404 to "нет") to "Не удалось загрузить подписку.",
             (200 to "<html></html>") to "По этому адресу нет профилей.",

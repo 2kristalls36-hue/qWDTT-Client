@@ -12,8 +12,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class ConnectionDiagnosticsTest {
-    private fun verdict(code: String, ev: String = "verdict") =
-        ConnectionDiagnostics.fatalVerdict("""DIAG|{"ev":"$ev","run":1,"code":"$code","title":"Причина"}""")
+    private fun verdict(code: String, ev: String = "verdict", hasWorked: Boolean = false) =
+        ConnectionDiagnostics.fatalVerdict("""DIAG|{"ev":"$ev","run":1,"code":"$code","title":"Причина"}""", hasWorked)
 
     @Test fun onlyWhatWaitingCannotMend() {
         for (code in listOf("password_unknown", "password_expired", "password_deactivated", "device_limit")) assertEquals(code, "Причина", verdict(code))
@@ -21,7 +21,16 @@ class ConnectionDiagnosticsTest {
             assertNull(code, verdict(code))
         }
         assertNull(verdict("password_expired", ev = "step"))
-        assertNull(ConnectionDiagnostics.fatalVerdict("DIAG|{обрыв"))
-        assertNull(ConnectionDiagnostics.fatalVerdict("[КЛИЕНТ] строка"))
+        assertNull(ConnectionDiagnostics.fatalVerdict("DIAG|{обрыв", hasWorked = false))
+        assertNull(ConnectionDiagnostics.fatalVerdict("[КЛИЕНТ] строка", hasWorked = false))
+    }
+
+    @Test fun aServerWithoutRawEndsOnlyASessionThatNeverWorked() {
+        assertEquals("Причина", verdict("raw_off"))
+        // It took RAW connections a minute ago: a restart, not a server without RAW.
+        assertNull(verdict("raw_off", hasWorked = true))
+        assertEquals("Причина", verdict("password_expired", hasWorked = true))
+        // On, but silent through VK: may pass.
+        assertNull(verdict("port_closed"))
     }
 }

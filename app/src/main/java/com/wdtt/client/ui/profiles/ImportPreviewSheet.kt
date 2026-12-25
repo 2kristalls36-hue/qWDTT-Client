@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +28,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.ConnectionProfile
@@ -32,6 +38,7 @@ import com.wdtt.client.PeerAddress
 import com.wdtt.client.lite.LiteSettings
 import com.wdtt.client.lite.ParsedImport
 import com.wdtt.client.lite.ProfileStatusClient
+import com.wdtt.client.lite.RawSupport
 import com.wdtt.client.lite.SubscriptionText
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
@@ -43,8 +50,8 @@ private val Good = Color(0xFF22C55E)
 
 /**
  * Card shown before a profile is added: the server is asked about each profile
- * (reachable, free places for devices, subscription end) and only then
- * «Добавить» saves it. Adding is allowed in any case, also before the answer; the card only informs.
+ * (reachable, takes the app's connections, free places for devices, subscription end) and only
+ * then «Добавить» saves it. Adding is allowed in any case, also before the answer; the card only informs.
  */
 @Composable
 fun ImportPreviewSheet(
@@ -53,13 +60,16 @@ fun ImportPreviewSheet(
     onDismiss: () -> Unit,
     check: suspend (android.content.Context, ConnectionProfile) -> ProfileStatusClient.Check =
         { context, p -> ProfileStatusClient.check(context, p.peer, p.password) },
+    rawSupport: suspend (android.content.Context, ConnectionProfile) -> RawSupport = RawSupport::ask,
 ) {
     val context = LocalContext.current
     val checks = remember(parsed) { mutableStateMapOf<String, ProfileStatusClient.Check>() }
+    val raw = remember(parsed) { mutableStateMapOf<String, RawSupport>() }
     LaunchedEffect(parsed) {
         coroutineScope {
             parsed.profiles.forEach { p ->
                 launch { checks[p.id] = check(context, p) }
+                launch { raw[p.id] = rawSupport(context, p) }
             }
         }
     }
@@ -70,7 +80,7 @@ fun ImportPreviewSheet(
             if (single) "Новый профиль" else "Новые профили: ${parsed.profiles.size}",
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
         )
-        parsed.profiles.forEach { p -> ProfileCheckCard(p, checks[p.id]) }
+        parsed.profiles.forEach { p -> ProfileCheckCard(p, checks[p.id], raw[p.id]) }
         ArdttButton(
             text = if (single) "Добавить" else "Добавить все",
             onClick = { onAdd(checks.toMap()) },
@@ -80,7 +90,7 @@ fun ImportPreviewSheet(
 }
 
 @Composable
-private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusClient.Check?) {
+private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusClient.Check?, raw: RawSupport?) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -94,11 +104,12 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
             Text(profile.name.ifBlank { "Профиль" }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Text(PeerAddress.host(profile.peer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (raw == RawSupport.No) NoRawNotice()
+        // The RAW port is answered with the password of the profile: the server is there and knows it,
+        // even when it says nothing about the profile itself.
+        if (raw == RawSupport.Yes && check != null && check !is ProfileStatusClient.Check.Ok) CheckLine(Good, "Сервер доступен.")
         when (check) {
-            null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text("Проверка сервера…", style = MaterialTheme.typography.bodyMedium)
-            }
+            null -> {}
             ProfileStatusClient.Check.Unreachable -> CheckLine(ToneColors.Warn, "Не удалось получить сведения о профиле.\nПриложение повторит запрос при подключении.")
             ProfileStatusClient.Check.Rejected -> CheckLine(
                 ToneColors.Warn,
@@ -126,6 +137,32 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
                     if (sub.untilText.isEmpty()) sub.hint else "${sub.hint}\nДействует ${sub.untilText}.",
                 )
             }
+        }
+        if (check == null || raw == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Проверка сервера…", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** The one thing here that adding the profile cannot get past, so it is no line among the others. */
+@Composable
+private fun NoRawNotice() {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ToneColors.Critical.copy(alpha = 0.14f))
+            .padding(12.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = ToneColors.Critical, modifier = Modifier.size(20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Сервер не принимает подключения\u00A0RAW.", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text("Подключение через этот профиль невозможно.", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

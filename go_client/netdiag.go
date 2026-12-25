@@ -956,6 +956,11 @@ func (cfg *diagConfig) diagnose(ctx context.Context, rep *diagReporter) diagVerd
 			text := fmt.Sprintf("Сервер работает: подключение по WG проходит за %d мс, пароль верный. "+
 				"Но на нём старая версия wdtt-server — она не отвечает на диагностические пробы, поэтому подробная проверка недоступна. "+
 				"Обновите сервер, чтобы проверка могла называть причины сбоев.", rtt)
+			if cfg.Listener == "raw" {
+				// Проверка идёт, пока не поднялся ни один поток RAW, а WG тем же
+				// путём подключается сразу.
+				return rawOffVerdict(facts)
+			}
 			if cfg.Listener != "dtls" {
 				text += fmt.Sprintf(" Если режим %s не подключается, переключитесь на WG.", diagListenerTitle(cfg.Listener))
 			}
@@ -976,6 +981,9 @@ func (cfg *diagConfig) diagnose(ctx context.Context, rep *diagReporter) diagVerd
 			return v
 		}
 		rep.step("password", diagOK, "пароль действует")
+		if cfg.Listener == "raw" && len(a.res.reply.Ports) > 0 && !cfg.rawMatches(a.res.reply) {
+			return rawOffVerdict(facts)
+		}
 		actions := []string{}
 		switch {
 		case a.l.Name == "raw" && cfg.Listener != "raw":
@@ -1054,6 +1062,14 @@ func (cfg *diagConfig) diagnose(ctx context.Context, rep *diagReporter) diagVerd
 	}
 	return diagVerdict{Code: "no_reply", Sev: "error", Title: "Сервер не отвечает",
 		Text:  fmt.Sprintf("VK пропускает трафик, но сервер %s не ответил. Возможные причины: неверный пароль, сервер выключен или устарел, порт закрыт, VK блокирует этот IP. Попросите у администратора новую ссылку — с ней причину можно назвать точно.", cfg.Peer.IP),
+		Facts: facts}
+}
+
+// rawOffVerdict: сервер работает, но RAW на нём выключен (или на другом порту):
+// ждать нечего.
+func rawOffVerdict(facts map[string]string) diagVerdict {
+	return diagVerdict{Code: "raw_off", Sev: "error", Title: "Сервер не принимает подключения RAW",
+		Text:  "Сервер работает, пароль действует, но режим Raw на нём не включён.",
 		Facts: facts}
 }
 

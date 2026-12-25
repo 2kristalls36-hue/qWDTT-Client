@@ -105,6 +105,7 @@ func main() {
 	apiTarget := flag.String("api-target", "", "rawtun: адрес HTTP API сервера ip:порт (цель прокси API)")
 	tunFdSock := flag.String("tun-fd-sock", "", "unix-сокет для получения TUN fd от Android (только -mode rawtun)")
 	diagOnly := flag.Bool("diag", false, "проверить соединение через VK (TURN, сервер, пароль, порты, MTU) и выйти")
+	rawCheck := flag.Bool("raw-check", false, "спросить сервер напрямую, принимает ли он RAW, и выйти (raw_check.go)")
 	diagKeyToken := flag.String("diag-key", "", "ключ диагностики сервера из ссылки (dk=)")
 	diagPortsFlag := flag.String("diag-ports", "", "порты сервера для проверки: dtls=56000,direct=56002,raw=56003")
 	diagAuto := flag.Bool("diag-auto", true, "проверять соединение автоматически, если туннель не поднимается")
@@ -209,6 +210,12 @@ func main() {
 			diagCfg.DiagKey = key
 		}
 	}
+	if *rawCheck {
+		support, why := checkRawSupport(ctx, diagCfg)
+		fmt.Printf("RAW_CHECK|%s|%s\n", support, why)
+		return
+	}
+
 	// Креды прошлого запуска в той же сети (VK Teams). До
 	// проверки и пинга: в режиме VK Teams они берут креды первой группы.
 	if activeVkAuthMode == vkAuthModeTeams {

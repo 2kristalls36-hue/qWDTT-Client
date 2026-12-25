@@ -184,23 +184,32 @@ class ProfilesStore(context: Context) {
             ProfileSubscription(id, name, prefs[subUrlKey(id)] ?: "", prefs[subGroupIdKey(id)] ?: "")
         }
 
-    /** Adds the subscription at [url]; added again, it brings its profiles up to date. */
-    suspend fun addSubscription(url: String): Result<ProfileSubscription> = withContext(Dispatchers.IO) {
+    /** What the subscription at [url] holds; nothing is kept yet. */
+    suspend fun loadSubscription(url: String): Result<LoadedSubscription> = withContext(Dispatchers.IO) {
         runCatching {
             val address = url.trim()
-            val parsed = SubscriptionImport.fetch(address)
-            val name = parsed.suggestedName?.trim()?.takeIf { it.isNotEmpty() }
+            val content = SubscriptionImport.fetch(address)
+            val name = content.suggestedName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: throw SubscriptionError("В подписке не указано название.")
-            val known = subscriptions.first().firstOrNull { it.url == address }
-            val sub = ProfileSubscription(
-                id = known?.id ?: UUID.randomUUID().toString(),
-                name = name,
-                url = address,
-                groupId = known?.groupId?.ifBlank { null } ?: UUID.randomUUID().toString(),
-            )
-            saveImported(parsed.profiles, sub)
-            sub
+            LoadedSubscription(name, address, content)
         }
+    }
+
+    /**
+     * Adds a subscription; added again, it brings its profiles up to date. The ids its profiles
+     * are kept with, by the ids they had when it was loaded.
+     */
+    suspend fun addSubscription(loaded: LoadedSubscription): Map<String, String> {
+        val known = subscriptions.first().firstOrNull { it.url == loaded.url }
+        return saveImported(
+            loaded.content.profiles,
+            ProfileSubscription(
+                id = known?.id ?: UUID.randomUUID().toString(),
+                name = loaded.name,
+                url = loaded.url,
+                groupId = known?.groupId?.ifBlank { null } ?: UUID.randomUUID().toString(),
+            ),
+        )
     }
 
     /** Adds a list of profiles; the ids they are kept with, by the ids they had in the list. */

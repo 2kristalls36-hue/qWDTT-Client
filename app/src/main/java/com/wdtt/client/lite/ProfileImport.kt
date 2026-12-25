@@ -109,6 +109,17 @@ object ProfileImport {
     private const val DEFAULT_WORKERS = 9
     private const val DEFAULT_LISTEN_PORT = 9000
 
+    /** Shown for [isCallLink] instead of asking VK for profiles. */
+    const val CALL_LINK = "Это ссылка на звонок VK. Подключение по ней не поддерживается.\nДобавьте профиль сервера."
+    private val callLink = Regex("(^|\\s)(https?://)?((m|www)\\.)?vk\\.(com|ru)/call/join/", RegexOption.IGNORE_CASE)
+
+    /**
+     * A link to a VK call, alone or in the words of an invitation. Up to 1.5 the app connected
+     * through one, so it may still be taken for a profile. A profile that holds a call is not this:
+     * ask [parse] first.
+     */
+    fun isCallLink(text: String): Boolean = callLink.containsMatchIn(text)
+
     fun looksLikeSubscriptionUrl(text: String): Boolean {
         val t = text.trim()
         return (t.startsWith("http://", true) || t.startsWith("https://", true)) && !t.contains('\n')

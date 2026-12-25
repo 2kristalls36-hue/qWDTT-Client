@@ -29,4 +29,12 @@ class PeerAddressTest {
         assertEquals("[2001:db8::1]:56003", PeerAddress.withPort("[2001:db8::1]:56000", 56003))
         assertEquals("[2001:db8::1]:56000", PeerAddress.httpEndpoint("2001:db8::1", 56000))
     }
+
+    @Test fun theMainPortIsTheOneOfTheProfile() {
+        assertEquals("dtls=56010,direct=56002,raw=56003", PeerAddress.diagPorts("203.0.113.1:56010"))
+        // The other ports of the server are not the main one.
+        for (peer in listOf("203.0.113.1", "203.0.113.1:56003", "203.0.113.1:56002", "[2001:db8::1]")) {
+            assertEquals(peer, "dtls=56000,direct=56002,raw=56003", PeerAddress.diagPorts(peer))
+        }
+    }
 }

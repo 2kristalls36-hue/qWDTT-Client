@@ -161,7 +161,8 @@ object BypassShare {
             if (root.has("excludedApps") || root.has("isWhitelist")) {
                 val apps = root.optString("excludedApps", "")
                 whitelist = root.optBoolean("isWhitelist", false)
-                settings.saveExceptionsMode(apps, whitelist)
+                settings.saveExcludedApps(apps)
+                settings.saveExceptionsMode(whitelist)
                 appsCount = apps.split(',').map { it.trim() }.count { it.isNotEmpty() }
             }
         }

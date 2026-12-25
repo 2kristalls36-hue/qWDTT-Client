@@ -14,6 +14,12 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
+func obfsBuildNonce(ssrc uint32, seq uint16, ts uint32) []byte {
+	n := make([]byte, 12)
+	putObfsNonce(n, ssrc, seq, ts)
+	return n
+}
+
 func oldServerUnwrap(key, wire, dst []byte) (int, error) {
 	const rtpHeaderLen = 12
 	if len(wire) < rtpHeaderLen+1 {

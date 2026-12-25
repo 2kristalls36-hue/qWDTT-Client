@@ -230,11 +230,6 @@ func startTestTURNOn(t *testing.T, listenIP string, deny ...string) string {
 	return pc.LocalAddr().String()
 }
 
-type diagBench struct {
-	cfg    *diagConfig
-	events []diagEvent
-}
-
 func newDiagBench(t *testing.T, turnAddrs []string, peerPort int, password string, diagKey []byte, ports map[string]int) *diagConfig {
 	t.Helper()
 	return &diagConfig{

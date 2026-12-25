@@ -3,7 +3,6 @@ package com.wdtt.client.lite
 import android.content.Context
 import com.wdtt.client.BuildConfig
 import com.wdtt.client.BypassRoutes
-import com.wdtt.client.BypassShare
 import com.wdtt.client.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -20,6 +19,9 @@ import org.json.JSONObject
  * A plain text list of sites (also accepted by qWDTT) is imported as sites.
  */
 object BypassTransfer {
+    /** The file format of qWDTT. */
+    private const val FORMAT = "qwdtt-bypass"
+    private const val FORMAT_VERSION = 1
     private const val KEY_BYPASS_APPS = "clientBypassApps"
     private const val KEY_ALLOWED_APPS = "clientAllowedApps"
 
@@ -43,8 +45,8 @@ object BypassTransfer {
         val bypass = s.excludedApps.first()
         val allowed = s.allowedApps.first()
         JSONObject()
-            .put("format", BypassShare.FORMAT)
-            .put("formatVersion", BypassShare.FORMAT_VERSION)
+            .put("format", FORMAT)
+            .put("formatVersion", FORMAT_VERSION)
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("bypassRoutes", s.bypassRoutes.first())
             // What qWDTT reads: one list, the one of the current mode.
@@ -58,7 +60,7 @@ object BypassTransfer {
 
     /** Reads a file or text; throws IllegalArgumentException with a user-facing reason. */
     fun preview(raw: String): Preview {
-        val text = raw.trim().removePrefix("﻿")
+        val text = raw.trim().removePrefix("\uFEFF")
         if (text.isEmpty()) throw IllegalArgumentException("Файл пуст.")
         val root = runCatching { JSONObject(text) }.getOrNull()
         if (root == null) {
@@ -69,7 +71,7 @@ object BypassTransfer {
             return Preview(rules, parsed.size > rules.size, null, null, null, fromQwdtt = true)
         }
         val format = root.optString("format", "")
-        if (format.isNotEmpty() && format != BypassShare.FORMAT) {
+        if (format.isNotEmpty() && format != FORMAT) {
             throw IllegalArgumentException("Файл не является файлом обхода qWDTT.")
         }
         val hasSites = root.has("bypassRoutes")

@@ -16,7 +16,7 @@ import com.wdtt.client.R
 
 internal object RecoveryNotice {
     const val CHANNEL_ID = "recovery_stop"
-    const val NOTIFICATION_ID = 0x5EEF
+    const val NOTIFICATION_ID = 0x5EF1
     private const val TITLE = "qWDTT Client"
 
     internal fun show(ctx: Context): Boolean {

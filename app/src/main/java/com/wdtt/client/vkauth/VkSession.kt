@@ -1,7 +1,5 @@
 package com.wdtt.client.vkauth
 
-import android.os.Build
-import android.text.Html
 import android.webkit.CookieManager
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -10,8 +8,6 @@ import kotlinx.coroutines.withContext
 
 /** Cookie helpers for VK login WebView → calls.start. */
 object VkSession {
-    @Volatile
-    private var cachedDisplayName: String? = null
 
     fun hasSessionCookie(): Boolean = remixSid().length >= 8
 
@@ -56,7 +52,6 @@ object VkSession {
      * [hasSessionCookie] is trustworthy before the next UI read.
      */
     suspend fun clear() {
-        cachedDisplayName = null
         // The VK API token belongs to the account signed out of.
         com.wdtt.client.VkCallLiveness.forgetToken()
         withContext(Dispatchers.Main) {
@@ -85,88 +80,5 @@ object VkSession {
             u.contains("act=auth") ||
             u.contains("act=login") ||
             u.contains("authorize")
-    }
-
-    suspend fun resolveDisplayName(): String? = withContext(Dispatchers.IO) {
-        cachedDisplayName?.takeIf { it.isNotBlank() }?.let { return@withContext it }
-        if (!hasSessionCookie()) return@withContext null
-        val cookie = cookieHeader().takeIf { it.isNotBlank() } ?: return@withContext null
-        val urls = listOf("https://m.vk.com/feed", "https://vk.com/feed")
-        for (url in urls) {
-            val html = runCatching {
-                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 3_000
-                    readTimeout = 3_000
-                    setRequestProperty("Cookie", cookie)
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-                    )
-                }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    conn.disconnect()
-                    error("HTTP $code")
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                body
-            }.getOrNull() ?: continue
-
-            parseDisplayNameFromHtml(html)?.let { name ->
-                cachedDisplayName = name
-                return@withContext name
-            }
-        }
-        null
-    }
-
-    fun rememberDisplayName(name: String?) {
-        val normalized = normalizeCandidateName(name)
-        if (normalized != null) {
-            cachedDisplayName = normalized
-        }
-    }
-
-    private fun parseDisplayNameFromHtml(html: String): String? {
-        val fromProfile = Regex("top_profile_name\"\\s*:\\s*\"([^\"]+)\"")
-            .find(html)
-            ?.groupValues
-            ?.getOrNull(1)
-        val fromOg = Regex("<meta\\s+property=\"og:title\"\\s+content=\"([^\"]+)\"")
-            .find(html)
-            ?.groupValues
-            ?.getOrNull(1)
-        val fromTitle = Regex("<title>([^<]+)</title>", RegexOption.IGNORE_CASE)
-            .find(html)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.removeSuffix(" | ВКонтакте")
-            ?.removeSuffix(" | VK")
-        return sequenceOf(fromProfile, fromOg, fromTitle)
-            .mapNotNull { decodeHtml(it) }
-            .mapNotNull { normalizeCandidateName(it) }
-            .firstOrNull()
-    }
-
-    private fun decodeHtml(value: String?): String? {
-        val raw = value?.takeIf { it.isNotBlank() } ?: return null
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
-        } else {
-            @Suppress("DEPRECATION")
-            Html.fromHtml(raw).toString()
-        }
-    }
-
-    private fun normalizeCandidateName(raw: String?): String? {
-        val candidate = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (candidate.contains("vk", ignoreCase = true)) return null
-        if (candidate.contains("вход", ignoreCase = true)) return null
-        if (candidate.contains("login", ignoreCase = true)) return null
-        if (candidate.equals("ВКонтакте", ignoreCase = true)) return null
-        return candidate
     }
 }

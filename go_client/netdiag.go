@@ -34,7 +34,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -1143,7 +1142,7 @@ func autoDiagAtStartup(now time.Time, readyMs, failedMs int64) bool {
 	return failedMs > 0 && now.Sub(time.UnixMilli(failedMs)) >= diagAutoAfterCredsFail
 }
 
-func diagWatchdog(ctx context.Context, cfg *diagConfig, stats *Stats, pauseFlag *int32, auto bool, triggerFile string) {
+func diagWatchdog(ctx context.Context, cfg *diagConfig, stats *Stats, pauseFlag *int32, auto bool) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 
@@ -1177,13 +1176,6 @@ func diagWatchdog(ctx context.Context, cfg *diagConfig, stats *Stats, pauseFlag 
 			diagLastDownlink.Store(time.Now().UnixMilli())
 		}
 
-		if triggerFile != "" {
-			if _, err := os.Stat(triggerFile); err == nil {
-				_ = os.Remove(triggerFile)
-				launch("manual")
-				continue
-			}
-		}
 		if !auto || atomic.LoadInt32(pauseFlag) != 0 {
 			downSince = time.Time{}
 			continue

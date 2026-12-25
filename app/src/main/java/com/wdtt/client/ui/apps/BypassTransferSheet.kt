@@ -86,7 +86,7 @@ fun BypassTransferSheet(onDismiss: () -> Unit) {
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             val text = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+                runCatching { context.contentResolver.openInputStream(uri)?.use(com.wdtt.client.lite.ProfileImport::readText) }.getOrNull()
             }
             offer(text)
         }

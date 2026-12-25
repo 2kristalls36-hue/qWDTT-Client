@@ -268,6 +268,7 @@ object AppUpdate {
             emit(Download.Done(file))
         } catch (e: Exception) {
             file.delete()
+            if (e is kotlinx.coroutines.CancellationException) throw e
             RawLog.add("[UPDATE] download failed: ${e.javaClass.simpleName}: ${e.message}")
             emit(Download.Error("Не удалось скачать обновление."))
         } finally {

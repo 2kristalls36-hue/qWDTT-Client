@@ -34,30 +34,20 @@ object ProfileStatusClient {
 
     /**
      * Where to send API requests for [peer]: through the running tunnel when it leads to
-     * the same server (works on networks with whitelists), otherwise directly.
+     * the same server (works on networks with whitelists), otherwise directly. With the way
+     * in words for the journal: the address of the server does not go there.
      */
-    private fun endpoints(peer: String): List<String> {
+    private fun endpoints(peer: String): List<Pair<String, String>> {
         // The API listens on the server's main port; a profile link may carry another
         // port (direct or raw), which must not be used for the API.
-        val direct = "http://${PeerAddress.httpEndpoint(PeerAddress.host(peer), API_PORT)}"
+        val direct = "http://${PeerAddress.httpEndpoint(PeerAddress.host(peer), API_PORT)}" to "напрямую"
         val viaTunnel = tunnelReady && com.wdtt.client.TunnelManager.running.value &&
             tunnelHost.isNotBlank() && PeerAddress.host(peer) == tunnelHost
-        return if (viaTunnel) listOf("http://$TUNNEL_PROXY", direct) else listOf(direct)
-    }
-
-    /** First endpoint that answers the challenge, with its nonce. */
-    private fun open(peer: String): Pair<String, String>? {
-        for (e in endpoints(peer)) {
-            val nonce = challenge(e)
-            if (nonce != null) return e to nonce
-        }
-        return null
+        return if (viaTunnel) listOf("http://$TUNNEL_PROXY" to "через туннель", direct) else listOf(direct)
     }
 
     /** API requests go to the connection log, so a failure can be read there. */
     private fun log(text: String) = RawLog.add("[API] $text")
-    private fun Throwable.describe() = "${javaClass.simpleName}: ${message ?: "без описания"}"
-    private const val DEFAULT_DTLS_PORT = 56000
     private const val TIMEOUT_MS = 5000
 
     @SuppressLint("HardwareIds")
@@ -93,10 +83,51 @@ object ProfileStatusClient {
 
     private suspend fun ask(context: Context, peer: String, password: String): Check = withContext(Dispatchers.IO) {
         if (peer.isBlank() || password.isBlank()) return@withContext Check.Rejected
-        val (endpoint, nonce) = open(peer) ?: return@withContext Check.Unreachable
+        val answer = signed(context, peer, password, "status") ?: return@withContext Check.Unreachable
+        when (answer.code) {
+            200 -> runCatching {
+                val json = JSONObject(answer.body)
+                Check.Ok(
+                    SubscriptionInfo(
+                        expiresAt = json.optLong("expires_at", 0L),
+                        maxDevices = json.optInt("max_devices", 1),
+                        boundDevices = json.optInt("bound_devices", 0),
+                        checkedAt = System.currentTimeMillis(),
+                    ),
+                    thisDeviceBound = json.optBoolean("is_current_bound", false),
+                )
+            }.getOrDefault(Check.Unreachable)
+            401, 403 -> Check.Rejected
+            else -> Check.Unreachable
+        }
+    }
+
+    /** Subscription term and devices, or null when the server does not say. */
+    suspend fun fetch(context: Context, peer: String, password: String): SubscriptionInfo? =
+        (ask(context, peer, password) as? Check.Ok)?.info
+
+    /** Frees this device's place on the server. */
+    suspend fun unbindThisDevice(context: Context, peer: String, password: String): Boolean = withContext(Dispatchers.IO) {
+        peer.isNotBlank() && password.isNotBlank() && signed(context, peer, password, "unbind")?.code == 200
+    }
+
+    private class Answer(val code: Int, val body: String)
+
+    /** A request proved with the password: first a nonce from the server, then the request itself. */
+    private fun signed(context: Context, peer: String, password: String, action: String): Answer? {
+        for ((endpoint, way) in endpoints(peer)) {
+            val nonce = post("$endpoint/api/profile/challenge", "", "challenge $way")?.takeIf { it.code == 200 }
+                ?.let { runCatching { JSONObject(it.body).optString("nonce") }.getOrNull() }
+                ?.ifBlank { null } ?: continue
+            return post("$endpoint/api/profile/$action", proofBody(action, password, deviceId(context), nonce), "$action $way")
+        }
+        return null
+    }
+
+    private fun post(url: String, form: String, label: String): Answer? {
         var conn: HttpURLConnection? = null
-        try {
-            conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).apply {
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -105,112 +136,13 @@ object ProfileStatusClient {
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 setRequestProperty("Accept", "application/json")
             }
-            conn.outputStream.use { it.write(proofBody("status", password, deviceId(context), nonce).toByteArray(Charsets.UTF_8)) }
+            conn.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            log("status → HTTP $code")
-            when (code) {
-                200 -> {
-                    val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    Check.Ok(
-                        SubscriptionInfo(
-                            expiresAt = json.optLong("expires_at", 0L),
-                            maxDevices = json.optInt("max_devices", 1),
-                            boundDevices = json.optInt("bound_devices", 0),
-                            checkedAt = System.currentTimeMillis(),
-                        ),
-                        thisDeviceBound = json.optBoolean("is_current_bound", false),
-                    )
-                }
-                401, 403 -> Check.Rejected
-                else -> Check.Unreachable
-            }
+            log("$label: HTTP $code")
+            Answer(code, if (code == 200) conn.inputStream.bufferedReader().use { it.readText() } else "")
         } catch (e: Exception) {
-            log("status: ${e.describe()}")
-            Check.Unreachable
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    suspend fun fetch(context: Context, peer: String, password: String): SubscriptionInfo? =
-        withContext(Dispatchers.IO) {
-            if (peer.isBlank() || password.isBlank()) return@withContext null
-            val (endpoint, nonce) = open(peer) ?: return@withContext null
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = TIMEOUT_MS
-                    readTimeout = TIMEOUT_MS
-                    useCaches = false
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                    setRequestProperty("Accept", "application/json")
-                }
-                val body = proofBody("status", password, deviceId(context), nonce)
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                log("status → HTTP $code")
-                if (code != 200) return@withContext null
-                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                SubscriptionInfo(
-                    expiresAt = json.optLong("expires_at", 0L),
-                    maxDevices = json.optInt("max_devices", 1),
-                    boundDevices = json.optInt("bound_devices", 0),
-                    checkedAt = System.currentTimeMillis(),
-                )
-            } catch (e: Exception) {
-                log("status: ${e.describe()}")
-                null
-            } finally {
-                conn?.disconnect()
-            }
-        }
-
-    /** Unbinds this device from the profile password, freeing its place for another device. */
-    suspend fun unbindThisDevice(context: Context, peer: String, password: String): Boolean = withContext(Dispatchers.IO) {
-        if (peer.isBlank() || password.isBlank()) return@withContext false
-        val (endpoint, nonce) = open(peer) ?: return@withContext false
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL("$endpoint/api/profile/unbind").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            }
-            val body = proofBody("unbind", password, deviceId(context), nonce)
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            log("unbind → HTTP $code")
-            code == 200
-        } catch (e: Exception) {
-            log("unbind: ${e.describe()}")
-            false
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    private fun challenge(endpoint: String): String? {
-        log("challenge $endpoint")
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL("$endpoint/api/profile/challenge").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                doOutput = true
-            }
-            conn.outputStream.use { it.write(ByteArray(0)) }
-            val code = conn.responseCode
-            log("challenge → HTTP $code")
-            if (code != 200) null
-            else JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optString("nonce").takeIf { it.isNotBlank() }
-        } catch (e: Exception) {
-            log("challenge: ${e.describe()}")
+            // The kind of failure only: the message repeats the address of the server.
+            log("$label: ${e.javaClass.simpleName}")
             null
         } finally {
             conn?.disconnect()

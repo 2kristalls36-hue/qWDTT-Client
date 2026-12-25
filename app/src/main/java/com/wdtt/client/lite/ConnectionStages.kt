@@ -24,7 +24,7 @@ object ConnectionStages {
         ConnectionStep.TURN -> "Подключение через звонок"
         ConnectionStep.DTLS -> "Защита соединения"
         ConnectionStep.WORKERS -> "Соединение с сервером"
-        ConnectionStep.VPN, ConnectionStep.RAW, ConnectionStep.SOCKS -> "Запуск туннеля"
+        ConnectionStep.RAW, ConnectionStep.SOCKS -> "Запуск туннеля"
         ConnectionStep.DONE -> "Подключено"
     }
 

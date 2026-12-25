@@ -77,7 +77,7 @@ class ProfileEditTest {
             assertTrue(ok, PeerAddress.isValidInput(ok))
         }
         for (bad in listOf("", "203.0.113", "203.0.113.300", "203.0.113.10:0", "203.0.113.10:70000", "example", "http://example.com", "a b.com", "[2001:db8::1]",
-            // Without brackets the last group reads as a port: written with brackets.
+            // Without brackets the last group may be meant as a port: written with brackets.
             "2001:db8::1")) {
             assertFalse(bad, PeerAddress.isValidInput(bad))
         }

@@ -51,4 +51,11 @@ class LogErrorsTest {
         assertEquals(listOf(start2, error, exit2), LogErrors.only(lines))
         assertEquals(emptyList<String>(), LogErrors.only(lines.filter { it != error }))
     }
+
+    @Test fun aHintStaysWithItsErrorAndIsNotOne() {
+        val error = "[ВОРКЕР #3] Ошибка: dial timeout"
+        val hint = LogErrors.HINT_PREFIX + "Сервер не отвечает. Ошибка повторится."
+        assertFalse(LogErrors.isError(hint))
+        assertEquals(listOf(error, hint), LogErrors.only(listOf("[КЛИЕНТ] Режим: rawtun", error, hint, "[КЛИЕНТ] дальше")))
+    }
 }

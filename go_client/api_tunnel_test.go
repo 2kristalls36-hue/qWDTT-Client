@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,11 +51,11 @@ func TestAPIProxyReachesServerThroughTunnel(t *testing.T) {
 	}))
 
 	var client *apiTunnel
-	var sawPort uint16
+	var sawPort atomic.Uint32
 	// Client → server.
 	up := func(b []byte) {
 		ihl := int(b[0]&0x0f) * 4
-		sawPort = binary.BigEndian.Uint16(b[ihl : ihl+2])
+		sawPort.Store(uint32(binary.BigEndian.Uint16(b[ihl : ihl+2])))
 		pkb := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(b)})
 		srvEP.InjectInbound(header.IPv4ProtocolNumber, pkb)
 		pkb.DecRef()
@@ -95,8 +96,8 @@ func TestAPIProxyReachesServerThroughTunnel(t *testing.T) {
 	if resp.StatusCode != 405 || !strings.Contains(string(body), "Method not allowed") {
 		t.Fatalf("got %d %q", resp.StatusCode, body)
 	}
-	if sawPort < apiPortLo || sawPort > apiPortHi {
-		t.Fatalf("client source port %d is outside %d-%d", sawPort, apiPortLo, apiPortHi)
+	if port := sawPort.Load(); port < apiPortLo || port > apiPortHi {
+		t.Fatalf("client source port %d is outside %d-%d", port, apiPortLo, apiPortHi)
 	}
 }
 

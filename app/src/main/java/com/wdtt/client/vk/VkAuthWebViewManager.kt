@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +36,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.ui.theme.ArdttTheme
+import com.wdtt.client.vkauth.VkSession
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,7 +47,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +68,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
@@ -87,7 +87,6 @@ data class VkTurnCreds(
 )
 
 enum class VkAuthScreenMode {
-    LOGIN,
     JOIN_CALL,
     TOKEN,
 }
@@ -299,50 +298,10 @@ object VkAuthWebViewManager {
 
     val authMutex = Mutex()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val pendingLoginResult = AtomicReference<CompletableDeferred<Result<Unit>>?>(null)
     private val pendingTurnResult = AtomicReference<CompletableDeferred<Result<VkTurnCreds>>?>(null)
     private val pendingTokenResult = AtomicReference<CompletableDeferred<Result<String>>?>(null)
     var activeActivity: VkAuthActivity? = null
     var pendingIntentToStart: Intent? = null
-
-    /** Вход в аккаунт VK без присоединения к звонку (кнопка на главной). */
-    suspend fun loginOnly(context: Context): Result<Unit> {
-        return authMutex.withLock {
-            val deferred = CompletableDeferred<Result<Unit>>()
-            pendingLoginResult.getAndSet(deferred)?.cancel()
-
-            val intent = Intent(context, VkAuthActivity::class.java).apply {
-                putExtra(EXTRA_MODE, VkAuthScreenMode.LOGIN.name)
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                )
-            }
-            pendingIntentToStart = intent
-            showAuthNotification(context, VkAuthScreenMode.LOGIN, null)
-
-            if (MainActivity.isForeground) {
-                context.startActivity(intent)
-            }
-
-            try {
-                withTimeout(AUTH_TIMEOUT_MS) {
-                    deferred.await()
-                }
-            } finally {
-                pendingLoginResult.set(null)
-                pendingIntentToStart = null
-                clearAuthNotification(context)
-                try {
-                    activeActivity?.finish()
-                } catch (_: Exception) {
-                }
-                activeActivity = null
-            }
-        }
-    }
 
     /**
      * Присоединение к звонку и получение TURN.
@@ -624,7 +583,7 @@ object VkAuthWebViewManager {
                         fun onTurnServer(json: String) {
                             val creds = parseTurnJson(json)
                             if (creds == null) {
-                                logAuth("Неполный turn_server: $json", isError = true)
+                                logAuth("VK прислал неполные данные звонка", isError = true)
                                 return
                             }
                             logAuth("TURN получены")
@@ -798,20 +757,6 @@ object VkAuthWebViewManager {
         return file
     }
 
-    fun notifyLoginFailure(error: Exception) {
-        val deferred = pendingLoginResult.getAndSet(null) ?: return
-        if (!deferred.isCompleted) {
-            deferred.complete(Result.failure(error))
-        }
-    }
-
-    fun notifyLoginSuccess() {
-        val deferred = pendingLoginResult.getAndSet(null) ?: return
-        if (!deferred.isCompleted) {
-            deferred.complete(Result.success(Unit))
-        }
-    }
-
     fun notifyTurnResult(result: Result<VkTurnCreds>) {
         val deferred = pendingTurnResult.getAndSet(null) ?: return
         if (!deferred.isCompleted) {
@@ -821,7 +766,6 @@ object VkAuthWebViewManager {
 
     fun notifyCancelled() {
         val cancelled = Exception("Cancelled")
-        pendingLoginResult.getAndSet(null)?.complete(Result.failure(cancelled))
         pendingTurnResult.getAndSet(null)?.complete(Result.failure(cancelled))
         pendingTokenResult.getAndSet(null)?.complete(Result.failure(cancelled))
     }
@@ -847,7 +791,7 @@ object VkAuthWebViewManager {
         }
     }
 
-    fun hasVkSessionCookie(): Boolean = vkRemixSid().isNotBlank()
+    fun hasVkSessionCookie(): Boolean = VkSession.hasSessionCookie()
 
     /** Получить access_token для VK API (автогенерация хешей звонков). */
     suspend fun obtainAccessToken(context: Context): Result<String> {
@@ -891,41 +835,6 @@ object VkAuthWebViewManager {
         }
     }
 
-    internal fun buildVkCookieHeader(): String {
-        val cm = CookieManager.getInstance()
-        val domains = listOf(
-            "https://vk.com",
-            "https://vk.ru",
-            "https://m.vk.com",
-            "https://m.vk.ru",
-            "https://login.vk.com",
-            "https://oauth.vk.com",
-            "https://id.vk.com",
-            "https://id.vk.ru",
-        )
-        return domains.flatMap { domain ->
-            cm.getCookie(domain)?.split(";")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
-        }.distinct().joinToString("; ")
-    }
-
-    internal fun vkRemixSid(): String {
-        val cm = CookieManager.getInstance()
-        val raw = listOf(
-            cm.getCookie("https://vk.com"),
-            cm.getCookie("https://vk.ru"),
-            cm.getCookie("https://m.vk.com"),
-            cm.getCookie("https://m.vk.ru"),
-            cm.getCookie("https://id.vk.com"),
-            cm.getCookie("https://id.vk.ru"),
-        ).filterNotNull().joinToString(";")
-        return raw.split(";")
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("remixsid=") }
-            ?.removePrefix("remixsid=")
-            ?.trim()
-            .orEmpty()
-    }
-
     fun clearVkAuthCookies() {
         val cm = CookieManager.getInstance()
         cm.removeAllCookies(null)
@@ -937,13 +846,6 @@ object VkAuthWebViewManager {
     fun authLoadHeaders(): Map<String, String> = mapOf(
         "Accept-Language" to "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
     )
-
-    /** URL входа: сначала мобильный vk.ru, затем десктопный (обход ошибок VK ID в WebView). */
-    fun loginStartUrl(attempt: Int): String = when (attempt) {
-        0 -> "https://m.vk.ru/login"
-        1 -> "https://m.vk.ru/"
-        else -> "https://vk.ru/login"
-    }
 
     fun oauthTokenStartUrl(): String {
         val redirect = java.net.URLEncoder.encode("https://oauth.vk.com/blank.html", Charsets.UTF_8.name())
@@ -1028,7 +930,6 @@ object VkAuthWebViewManager {
             context, 3, cancelIntent, PendingIntent.FLAG_IMMUTABLE
         )
         val body = when (mode) {
-            VkAuthScreenMode.LOGIN -> "Вход в VK"
             VkAuthScreenMode.JOIN_CALL -> "Подтверждаем вход в звонок…"
             VkAuthScreenMode.TOKEN -> "Получение доступа к VK…"
         }
@@ -1058,15 +959,16 @@ object VkAuthWebViewManager {
         return "TURN_CREDS|$hash|$b64\n"
     }
 
+    /** Steps of the sign-in go to logcat, failures also to the journal: no page or response contents in them. */
     internal fun logAuth(message: String, isError: Boolean = false, verbose: Boolean = false) {
-        Log.d(TAG, message)
-        TunnelManager.addVkAuthLog(message, isError, verbose)
+        if (!isError) { Log.d(TAG, message); return }
+        Log.w(TAG, message)
+        TunnelManager.addNetworkLog("[VK] Ошибка: $message")
     }
 }
 
 class VkAuthActivity : ComponentActivity() {
     private lateinit var screenMode: VkAuthScreenMode
-    private var loginHandled = false
     private var joinHash = ""
     private var joinUrlIndex = 0
     private var awaitingLoginBeforeJoin = false
@@ -1089,96 +991,11 @@ class VkAuthActivity : ComponentActivity() {
     private val autoJoinSetupJSCode = VkAuthJoinScripts.AUTO_JOIN_SETUP
     private val autoJoinTryJSCode = VkAuthJoinScripts.AUTO_JOIN_TRY
 
-    private val autoJoinDiagJSCode = """
-        (function() {
-            function norm(s) {
-                return (s || '').replace(/\s+/g, ' ').trim();
-            }
-            var buttons = [];
-            var selectors = 'button, a, [role="button"], input[type="button"], input[type="submit"], .vkuiButton, [class*="Button"]';
-            var nodes = document.querySelectorAll(selectors);
-            for (var i = 0; i < nodes.length && buttons.length < 20; i++) {
-                var el = nodes[i];
-                var text = norm(el.innerText || el.textContent || el.value || el.getAttribute('aria-label'));
-                if (!text) continue;
-                buttons.push(text.substring(0, 100));
-            }
-            var body = '';
-            try { body = norm((document.body && document.body.innerText) || '').substring(0, 400); } catch(e) {}
-            return JSON.stringify({
-                url: String(location.href || ''),
-                ready: String(document.readyState || ''),
-                title: String(document.title || ''),
-                clicks: window.__wdtt_auto_join_clicks || 0,
-                buttons: buttons,
-                body: body
-            });
-        })();
-    """.trimIndent()
-
     private fun resetAutoJoinForNewPage(view: WebView?) {
         autoJoinJob?.cancel()
         autoJoinRunId++
         view?.evaluateJavascript(VkAuthJoinScripts.AUTO_JOIN_RESET, null)
         VkAuthWebViewManager.logAuth("Страница загружается, сброс автоклика", verbose = true)
-    }
-
-    private fun parseJsJson(raw: String?): JSONObject? {
-        if (raw.isNullOrBlank() || raw == "null") return null
-        var s = raw.trim()
-        if (s.startsWith("\"") && s.endsWith("\"")) {
-            s = s.substring(1, s.length - 1)
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
-        }
-        return try {
-            JSONObject(s)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun dumpPageDiagnostics(view: WebView?, reason: String) {
-        view?.evaluateJavascript(autoJoinDiagJSCode) { raw ->
-            val obj = parseJsJson(raw)
-            if (obj == null) {
-                VkAuthWebViewManager.logAuth("Диагностика ($reason): не удалось прочитать страницу", verbose = true)
-                return@evaluateJavascript
-            }
-            try {
-                val url = obj.optString("url")
-                val ready = obj.optString("ready")
-                val title = obj.optString("title")
-                val clicks = obj.optInt("clicks")
-                val buttons = obj.optJSONArray("buttons")
-                val body = obj.optString("body")
-                val btnList = buildList {
-                    if (buttons != null) {
-                        for (i in 0 until buttons.length()) {
-                            val t = buttons.optString(i)
-                            if (t.isNotBlank()) add(t)
-                        }
-                    }
-                }
-                VkAuthWebViewManager.logAuth(
-                    "Диагностика ($reason): ready=$ready, url=${url.take(80)}, title=${title.take(60)}, clicks=$clicks",
-                    verbose = true,
-                )
-                if (btnList.isEmpty()) {
-                    VkAuthWebViewManager.logAuth("Кнопки на странице: не найдены", verbose = true)
-                } else {
-                    VkAuthWebViewManager.logAuth(
-                        "Кнопки (${btnList.size}): ${btnList.take(8).joinToString(" | ")}",
-                        verbose = true,
-                    )
-                }
-                if (body.isNotBlank()) {
-                    VkAuthWebViewManager.logAuth("Текст страницы: ${body.take(200)}", verbose = true)
-                }
-            } catch (e: Exception) {
-                VkAuthWebViewManager.logAuth("Диагностика ($reason): ошибка ${e.message}", verbose = true)
-            }
-        }
     }
 
     private fun scheduleAutoJoinClicks(view: WebView?) {
@@ -1189,7 +1006,6 @@ class VkAuthActivity : ComponentActivity() {
         val clicked = AtomicBoolean(false)
         VkAuthWebViewManager.logAuth("Автоклик: старт (run=$runId, hash=${joinHash.take(8)}…)", verbose = true)
         val delaysMs = longArrayOf(0, 500, 1000, 2000, 3000, 4000, 5000, 6500, 8000, 10000, 12000, 15000, 18000)
-        val diagAtMs = setOf(3000L, 5000L, 8000L, 12000L, 18000L)
         autoJoinJob = autoJoinScope.launch {
             suspendCancellableCoroutine { cont ->
                 wv.evaluateJavascript(autoJoinSetupJSCode) {
@@ -1210,12 +1026,9 @@ class VkAuthActivity : ComponentActivity() {
                         if (cont.isActive) cont.resume(value)
                     }
                 }
-                when {
-                    clean.isNotBlank() && clean != "null" -> {
-                        clicked.set(true)
-                        VkAuthWebViewManager.logAuth("Автоклик @${target}ms: $clean", verbose = true)
-                    }
-                    diagAtMs.contains(target) && !clicked.get() -> dumpPageDiagnostics(wv, "${target}ms")
+                if (clean.isNotBlank() && clean != "null") {
+                    clicked.set(true)
+                    VkAuthWebViewManager.logAuth("Автоклик @${target}ms: $clean", verbose = true)
                 }
             }
             delay(500)
@@ -1234,7 +1047,6 @@ class VkAuthActivity : ComponentActivity() {
         VkAuthWebViewManager.activeActivity = this
 
         screenMode = when (intent.getStringExtra(VkAuthWebViewManager.EXTRA_MODE)) {
-            VkAuthScreenMode.LOGIN.name -> VkAuthScreenMode.LOGIN
             VkAuthScreenMode.TOKEN.name -> VkAuthScreenMode.TOKEN
             else -> VkAuthScreenMode.JOIN_CALL
         }
@@ -1250,16 +1062,14 @@ class VkAuthActivity : ComponentActivity() {
             screenMode == VkAuthScreenMode.JOIN_CALL && !VkAuthWebViewManager.hasVkSessionCookie()
 
         val startUrl = when (screenMode) {
-            VkAuthScreenMode.LOGIN -> VkAuthWebViewManager.loginStartUrl(0)
             VkAuthScreenMode.TOKEN -> VkAuthWebViewManager.oauthTokenStartUrl()
             VkAuthScreenMode.JOIN_CALL -> if (awaitingLoginBeforeJoin) {
-                VkAuthWebViewManager.loginStartUrl(0)
+                VkSession.loginStartUrl(0)
             } else {
                 currentJoinUrl()
             }
         }
         val statusText = when (screenMode) {
-            VkAuthScreenMode.LOGIN -> "Вход в VK"
             VkAuthScreenMode.TOKEN -> "Получение доступа к VK…"
             VkAuthScreenMode.JOIN_CALL -> if (awaitingLoginBeforeJoin) "Вход в VK" else "Подтверждение входа в звонок…"
         }
@@ -1350,8 +1160,6 @@ class VkAuthActivity : ComponentActivity() {
                                             @JavascriptInterface
                                             fun onError(message: String) {
                                                 when (screenMode) {
-                                                    VkAuthScreenMode.LOGIN ->
-                                                        VkAuthWebViewManager.notifyLoginFailure(Exception(message))
                                                     VkAuthScreenMode.JOIN_CALL ->
                                                         VkAuthWebViewManager.notifyTurnResult(
                                                             Result.failure(Exception(message))
@@ -1383,10 +1191,6 @@ class VkAuthActivity : ComponentActivity() {
                                                     view?.evaluateJavascript(interceptorJSCode, null)
                                                     checkJoinPageOrRetry(view, url)
                                                     scheduleAutoJoinClicks(view)
-                                                }
-                                                if (screenMode == VkAuthScreenMode.LOGIN) {
-                                                    checkLoginAndClose(url)
-                                                    injectLoginErrorWatcher(view)
                                                 }
                                                 if (awaitingLoginBeforeJoin) {
                                                     checkLoginThenOpenJoin(view, url)
@@ -1471,41 +1275,27 @@ class VkAuthActivity : ComponentActivity() {
 
     private var tokenHandled = false
 
-    private fun isOnVkLoginFlow(pageUrl: String?): Boolean {
-        val url = pageUrl.orEmpty().lowercase()
-        return (url.contains("id.vk.com") || url.contains("id.vk.ru")) &&
-            (url.contains("authorize") || url.contains("login") || url.contains("auth"))
-    }
-
     private fun injectLoginErrorWatcher(view: WebView?) {
         view?.evaluateJavascript(VkAuthWebViewManager.LOGIN_ERROR_WATCHER_JS, null)
     }
 
     private fun maybeRetryLogin(reason: String) {
-        if (loginHandled || loginRetryInProgress) return
+        if (loginRetryInProgress) return
         if (loginErrorHandledForAttempt == loginFlowAttempt) return
-        val needsLogin = screenMode == VkAuthScreenMode.LOGIN || awaitingLoginBeforeJoin
-        if (!needsLogin) return
+        if (!awaitingLoginBeforeJoin) return
 
         loginErrorHandledForAttempt = loginFlowAttempt
 
         if (loginFlowAttempt >= 2) {
             VkAuthWebViewManager.logAuth("Вход VK: все варианты исчерпаны ($reason)", isError = true)
-            when (screenMode) {
-                VkAuthScreenMode.LOGIN ->
-                    VkAuthWebViewManager.notifyLoginFailure(Exception(reason))
-                VkAuthScreenMode.JOIN_CALL ->
-                    VkAuthWebViewManager.notifyTurnResult(Result.failure(Exception(reason)))
-                VkAuthScreenMode.TOKEN ->
-                    VkAuthWebViewManager.notifyTokenFailure(Exception(reason))
-            }
+            VkAuthWebViewManager.notifyTurnResult(Result.failure(Exception(reason)))
             finish()
             return
         }
 
         loginRetryInProgress = true
         loginFlowAttempt++
-        val nextUrl = VkAuthWebViewManager.loginStartUrl(loginFlowAttempt)
+        val nextUrl = VkSession.loginStartUrl(loginFlowAttempt)
         VkAuthWebViewManager.logAuth(
             "Вход VK: ошибка «$reason», пробуем вариант ${loginFlowAttempt + 1}/3 → $nextUrl",
             verbose = true,
@@ -1525,11 +1315,7 @@ class VkAuthActivity : ComponentActivity() {
 
     private fun checkLoginThenOpenJoin(view: WebView?, pageUrl: String?) {
         if (!awaitingLoginBeforeJoin || screenMode != VkAuthScreenMode.JOIN_CALL) return
-        val sid = VkAuthWebViewManager.vkRemixSid()
-        if (sid.length < 8) return
-
-        val url = pageUrl.orEmpty().lowercase()
-        if (isOnVkLoginFlow(url)) return
+        if (!VkSession.hasSessionCookie() || VkSession.looksLikeLoginUrl(pageUrl.orEmpty())) return
 
         awaitingLoginBeforeJoin = false
         joinUrlIndex = 0
@@ -1565,20 +1351,6 @@ class VkAuthActivity : ComponentActivity() {
         }
     }
 
-    private fun checkLoginAndClose(pageUrl: String?) {
-        if (loginHandled || screenMode != VkAuthScreenMode.LOGIN) return
-        val sid = VkAuthWebViewManager.vkRemixSid()
-        if (sid.length < 8) return
-
-        val url = pageUrl.orEmpty().lowercase()
-        if (isOnVkLoginFlow(url)) return
-
-        loginHandled = true
-        VkAuthWebViewManager.logAuth("Вход VK выполнен", verbose = true)
-        VkAuthWebViewManager.notifyLoginSuccess()
-        finish()
-    }
-
     private fun parseAndFinishTurn(json: String) {
         try {
             val obj = JSONObject(json)
@@ -1591,7 +1363,7 @@ class VkAuthActivity : ComponentActivity() {
                 if (url.isNotBlank()) urls.add(url)
             }
             if (user.isBlank() || pass.isBlank() || urls.isEmpty()) {
-                VkAuthWebViewManager.logAuth("Неполный turn_server: $json", isError = true)
+                VkAuthWebViewManager.logAuth("VK прислал неполные данные звонка", isError = true)
                 return
             }
             VkAuthWebViewManager.logAuth("TURN получены")
@@ -1603,8 +1375,15 @@ class VkAuthActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        autoJoinJob?.cancel()
+        autoJoinScope.cancel()
         super.onDestroy()
+        // Otherwise the page keeps running in the background after the window is closed.
+        webViewRef?.let { web ->
+            webViewRef = null
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.stopLoading()
+            web.destroy()
+        }
         if (VkAuthWebViewManager.activeActivity === this) {
             VkAuthWebViewManager.activeActivity = null
         }

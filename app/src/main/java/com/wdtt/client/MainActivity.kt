@@ -112,7 +112,10 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         checkAndRequestNotifications()
-        handleIncomingIntent(intent)
+        // A window put together again (a turned tablet, a return from the recent apps after the
+        // process was stopped) brings the intent it was first opened with: already carried out.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) handleIncomingIntent(intent)
 
         // The first frame waits for the saved theme, power level and glass (at most a second;
         // the window's own background shows meanwhile): the app opens as it was left, without

@@ -128,7 +128,7 @@ object ReportBuilder {
     private suspend fun secrets(app: Context): List<ReportRedactor.Secret> = buildList {
         fun put(label: String, vararg values: String?) = values.forEach { if (!it.isNullOrBlank()) add(ReportRedactor.Secret(it, label)) }
         fun server(address: String) {
-            put("сервер", address, address.substringBeforeLast(':', "").trim('[', ']'))
+            put("сервер", address, com.wdtt.client.PeerAddress.host(address))
         }
         fun links(list: String) = list.split(',', '\n', ' ').forEach { put("ссылка на звонок", it, it.trimEnd('/').substringAfterLast('/')) }
         val lite = LiteSettings(app)
@@ -141,8 +141,7 @@ object ReportBuilder {
         for (s in profiles.subscriptions.first()) {
             put("подписка", s.url, runCatching { java.net.URI(s.url).host }.getOrNull(), s.name)
         }
-        for (g in profiles.groups.first()) put("группа", g.name)
-        server(store.peer.first()); put("сервер", store.deployIp.first())
+        server(store.peer.first())
         links(store.vkHashes.first())
         lite.accountCalls().forEach(::links)
         put("пароль", store.connectionPassword.first()); put("ключ", store.diagKey.first())

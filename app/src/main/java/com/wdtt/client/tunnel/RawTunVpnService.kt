@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
- * VpnService для raw-IP режима (без WireGuard): TUN устанавливается сам и
+ * VpnService для raw-IP режима: TUN устанавливается сам и
  * отдаётся напрямую в go_client через [TunFdBridge].
  */
 class RawTunVpnService : VpnService() {
@@ -117,17 +117,13 @@ class RawTunVpnService : VpnService() {
         return pfd
     }
 
-    private fun diag(message: String, isError: Boolean = false) {
-        Log.i(TAG, message)
-        runCatching { TunnelManager.addRawDiagLog(message, isError) }
-    }
+    private fun diag(message: String, isError: Boolean = false) = rawDiag(TAG, message, isError)
 
     /**
-     * Обход/исключения сайтов: в отличие от WireGuard (AllowedIPs можно
-     * поменять на лету без разрыва туннеля), здесь список читается только
-     * при подъёме TUN — VpnService.Builder не поддерживает изменение
-     * маршрутов уже установленного интерфейса. Если список меняют при
-     * активном Raw-туннеле, применится только при следующем подключении.
+     * Обход/исключения сайтов: список читается только при подъёме TUN —
+     * VpnService.Builder не поддерживает изменение маршрутов уже
+     * установленного интерфейса. Если список меняют при активном туннеле,
+     * он применится при следующем подключении.
      */
     private fun applyBypassRoutes(builder: Builder) {
         if (FORCE_FULL_TUNNEL) {
@@ -182,8 +178,6 @@ class RawTunVpnService : VpnService() {
             diag("0 usable bypass routes — falling back to 0.0.0.0/0", isError = true)
             runCatching { builder.addRoute("0.0.0.0", 0) }
                 .onFailure { diag("Fallback Builder.addRoute(0.0.0.0/0) FAILED: ${it}", isError = true) }
-        } else {
-            BypassRoutes.noteAppliedAllowedIps(result.allowedIps)
         }
     }
 
@@ -220,7 +214,7 @@ class RawTunVpnService : VpnService() {
             diag("Whitelist mode: installed selected apps = $installed")
             if (installed.isEmpty()) {
                 Log.w(TAG, "whitelist empty — excluding only transport packages")
-                diag("Whitelist empty — excluding only transport packages (fail-open: full traffic will tunnel)", isError = true)
+                diag("Whitelist empty — excluding only transport packages (fail-open: full traffic will tunnel)")
                 for (pkg in transport) {
                     if (isInstalled(pkg)) {
                         val r = runCatching { builder.addDisallowedApplication(pkg) }

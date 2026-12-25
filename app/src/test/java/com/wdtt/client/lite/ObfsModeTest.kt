@@ -17,9 +17,4 @@ class ObfsModeTest {
         assertEquals("audio", SettingsStore.normalizeObfsMode("audio"))
         assertEquals("video", SettingsStore.normalizeObfsMode("VIDEO"))
     }
-
-    @Test fun journalNamesTheMode() {
-        assertEquals("Голос + видео (OPUS + H.264)", SettingsStore.obfsModeDisplay(""))
-        assertEquals("Аудиозвонок (OPUS)", SettingsStore.obfsModeDisplay("audio"))
-    }
 }

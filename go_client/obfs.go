@@ -20,25 +20,34 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-var aeadCache sync.Map
+// keyedAEAD — последний использованный ключ и его шифр. Ключ у процесса один
+// (пароль подключения), поэтому пакеты всех потоков попадают в него.
+type keyedAEAD struct {
+	key  [wrapKeyLen]byte
+	aead cipher.AEAD
+}
+
+var aeadLast atomic.Pointer[keyedAEAD]
+
+var noncePool = sync.Pool{New: func() any { return new([chacha20poly1305.NonceSize]byte) }}
 
 func getAEAD(key []byte) (cipher.AEAD, error) {
 	if len(key) != wrapKeyLen {
 		return nil, fmt.Errorf("obfs: key must be %d bytes", wrapKeyLen)
 	}
-	keyStr := string(key)
-	if val, ok := aeadCache.Load(keyStr); ok {
-		return val.(cipher.AEAD), nil
+	if last := aeadLast.Load(); last != nil && last.key == [wrapKeyLen]byte(key) {
+		return last.aead, nil
 	}
 	aead, err := chacha20poly1305.New(key)
 	if err != nil {
 		return nil, err
 	}
-	aeadCache.Store(keyStr, aead)
+	aeadLast.Store(&keyedAEAD{key: [wrapKeyLen]byte(key), aead: aead})
 	return aead, nil
 }
 
@@ -89,6 +98,12 @@ func normalizeObfsMode(mode string) string {
 // ─── Wrap (encrypt + add RTP header) ───
 
 func obfsWrapPacket(key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]byte, error) {
+	return obfsWrapInto(nil, key, payload, cfg, state)
+}
+
+// obfsWrapInto — то же в буфере buf, если он достаточно велик: на каждый пакет
+// загрузки иначе приходилось бы полтора килобайта мусора.
+func obfsWrapInto(buf, key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]byte, error) {
 	if len(key) != wrapKeyLen {
 		return nil, fmt.Errorf("obfs: key must be %d bytes (got %d)", wrapKeyLen, len(key))
 	}
@@ -100,19 +115,19 @@ func obfsWrapPacket(key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]b
 	if err != nil {
 		return nil, err
 	}
-	nonce := obfsBuildNonce(f.ssrc, f.seq, f.ts)
-
-	padTotal, err := obfsShape(cfg, &f, len(payload))
-	if err != nil {
-		return nil, fmt.Errorf("obfs: padding random: %w", err)
-	}
+	padTotal := obfsShape(cfg, &f, len(payload))
 
 	headerLen := rtpHeaderLenLegacy
 	if f.ext {
 		headerLen = rtpHeaderLenFull
 	}
 	outLen := headerLen + len(payload) + chacha20poly1305.Overhead + padTotal
-	out := make([]byte, outLen)
+	if cap(buf) < outLen+chacha20poly1305.NonceSize {
+		buf = make([]byte, outLen+chacha20poly1305.NonceSize)
+	}
+	// За концом пакета в том же буфере — место для nonce.
+	out, nonce := buf[:outLen], buf[outLen:outLen+chacha20poly1305.NonceSize]
+	putObfsNonce(nonce, f.ssrc, f.seq, f.ts)
 	putRTPHeader(out, f, padTotal > 0)
 
 	aead, err := getAEAD(key)
@@ -122,13 +137,8 @@ func obfsWrapPacket(key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]b
 	sealed := aead.Seal(out[headerLen:headerLen], nonce, payload, out[:headerLen])
 
 	padStart := headerLen + len(sealed)
-	if padTotal > 1 {
-		if _, err := rand.Read(out[padStart : padStart+padTotal-1]); err != nil {
-			return nil, fmt.Errorf("obfs: padding bytes: %w", err)
-		}
-	}
-
 	if padTotal > 0 {
+		fillNoise(out[padStart : outLen-1])
 		out[outLen-1] = byte(padTotal)
 	}
 
@@ -180,12 +190,14 @@ func obfsUnwrapPacket(key, wire, dst []byte) (int, error) {
 		return 0, errors.New("obfs: dst buffer too small")
 	}
 
-	nonce := obfsBuildNonce(ssrc, seq, ts)
+	nonce := noncePool.Get().(*[chacha20poly1305.NonceSize]byte)
+	defer noncePool.Put(nonce)
+	putObfsNonce(nonce[:], ssrc, seq, ts)
 	aead, err := getAEAD(key)
 	if err != nil {
 		return 0, fmt.Errorf("obfs: cipher init: %w", err)
 	}
-	plain, err := aead.Open(dst[:0], nonce, wire[headerLen:payloadEnd], wire[:headerLen])
+	plain, err := aead.Open(dst[:0], nonce[:], wire[headerLen:payloadEnd], wire[:headerLen])
 	if err != nil {
 		return 0, fmt.Errorf("obfs: auth: %w", err)
 	}

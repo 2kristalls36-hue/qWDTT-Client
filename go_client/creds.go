@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
-	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -290,15 +289,6 @@ func goDNSServersForPreset(preset string) []string {
 	}
 }
 
-func isLoopbackDNSAddress(address string) bool {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		host = address
-	}
-	host = strings.Trim(host, "[]")
-	return host == "127.0.0.1" || host == "::1" || host == "localhost" || host == "0.0.0.0"
-}
-
 func goDNSServersForArg(arg string) []string {
 	arg = strings.TrimSpace(arg)
 	if strings.HasPrefix(arg, "custom:") {
@@ -344,21 +334,4 @@ func goDNSLabel(arg string) string {
 	default:
 		return "Яндекс DNS"
 	}
-}
-
-func formatGoDNSServers(servers []string) string {
-	parts := make([]string, 0, len(servers))
-	for _, s := range servers {
-		host, port, err := net.SplitHostPort(s)
-		if err != nil {
-			parts = append(parts, s)
-			continue
-		}
-		if port == "53" {
-			parts = append(parts, host)
-		} else {
-			parts = append(parts, s)
-		}
-	}
-	return strings.Join(parts, ", ")
 }

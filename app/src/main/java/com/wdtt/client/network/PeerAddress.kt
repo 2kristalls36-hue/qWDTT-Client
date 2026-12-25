@@ -1,6 +1,11 @@
 package com.wdtt.client
 
 object PeerAddress {
+    /** The ports of a qWDTT server: DTLS, RTP masking without DTLS, raw IP packets (what the app uses). */
+    const val DTLS_PORT = 56000
+    const val DIRECT_PORT = 56002
+    const val RAW_PORT = 56003
+
     fun hasExplicitPort(peer: String): Boolean {
         val trimmed = peer.trim()
         if (trimmed.isEmpty()) return false
@@ -9,18 +14,16 @@ object PeerAddress {
             return close != -1 && trimmed.length > close + 1 && trimmed[close + 1] == ':'
         }
         val lastColon = trimmed.lastIndexOf(':')
-        if (lastColon <= 0) return false
+        // Several colons without brackets: an IPv6 address, its last part is not a port.
+        if (lastColon <= 0 || trimmed.indexOf(':') != lastColon) return false
         val portPart = trimmed.substring(lastColon + 1)
         return portPart.isNotEmpty() && portPart.all(Char::isDigit)
     }
 
     fun host(peer: String): String {
         val trimmed = peer.trim()
+        if (trimmed.startsWith("[") && ']' in trimmed) return trimmed.substring(1, trimmed.indexOf(']'))
         if (!hasExplicitPort(trimmed)) return trimmed
-        if (trimmed.startsWith("[")) {
-            val close = trimmed.indexOf(']')
-            return trimmed.substring(1, close)
-        }
         return trimmed.substring(0, trimmed.lastIndexOf(':'))
     }
 
@@ -34,14 +37,15 @@ object PeerAddress {
         val trimmed = peer.trim()
         if (trimmed.isEmpty()) return trimmed
         if (hasExplicitPort(trimmed)) return trimmed
-        return "$trimmed:$defaultPort"
+        return withPort(trimmed, defaultPort)
     }
 
     /** В отличие от [ensurePort] — всегда заменяет порт на [newPort], даже если он уже был указан. */
     fun withPort(peer: String, newPort: Int): String {
         val trimmed = peer.trim()
         if (trimmed.isEmpty()) return trimmed
-        return "${host(trimmed)}:$newPort"
+        val host = host(trimmed)
+        return if (host.contains(':')) "[$host]:$newPort" else "$host:$newPort"
     }
 
     /**
@@ -53,7 +57,8 @@ object PeerAddress {
         if (t.isEmpty() || t.any { it.isWhitespace() || it == '/' || it == '@' }) return false
         val explicit = hasExplicitPort(t)
         if (explicit && port(t) !in 1..65535) return false
-        if (!explicit && t.startsWith("[")) return false
+        // IPv6 is typed in brackets and with a port: without them its last part may be meant as one.
+        if (!explicit && t.contains(':')) return false
         val h = host(t)
         if (h.isEmpty()) return false
         if (h.contains(':')) return runCatching { java.net.InetAddress.getByName(h) is java.net.Inet6Address }.getOrDefault(false) && h.all { it.isLetterOrDigit() || it == ':' || it == '.' }

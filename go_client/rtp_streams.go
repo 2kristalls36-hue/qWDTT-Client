@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	mrand "math/rand/v2"
 	"sync"
 	"time"
 
@@ -13,27 +14,35 @@ import (
 )
 
 const (
-	replayWindowPackets    = uint64(4096)
-	replayWindowMaxEntries = 8192
-	extOfferPackets        = 10
-	extTimestampLimit      = uint32(1 << 31)
-	obfsPadPayloadLimit    = 1000
-	obfsAudioPT            = 111
-	obfsVideoPT            = 96
-	obfsAudioMaxWire       = 300
-	obfsAudioMinWire       = 100
-	obfsAudioPadSpread     = 50
-	obfsVideoMarkerOdds    = 8
-	obfsOpusFrameTicks     = 960
-	obfsMaxFrameRun        = 1 << 16
+	replayWindowPackets = 4096
+	extOfferPackets     = 10
+	extTimestampLimit   = uint32(1 << 31)
+	obfsPadPayloadLimit = 1000
+	obfsAudioPT         = 111
+	obfsVideoPT         = 96
+	obfsAudioMaxWire    = 300
+	obfsAudioMinWire    = 100
+	obfsAudioPadSpread  = 50
+	obfsVideoMarkerOdds = 8
+	obfsOpusFrameTicks  = 960
+	obfsMaxFrameRun     = 1 << 16
 )
 
 var errObfsRekey = errors.New("obfs: RTP timestamp exhausted, reconnect required")
 
+// replayStream помнит последние replayWindowPackets пакетов потока: место в
+// кольце — номер пакета по модулю окна. Повтор — тот же номер и то же время
+// (вместе с SSRC это и есть nonce). 32 КБ на поток; таблица nonce занимала
+// около 400 КБ, на 40 потоках — 34 МБ.
 type replayStream struct {
 	ssrc    uint32
 	highest uint64
-	seen    map[[12]byte]uint64
+	seen    [replayWindowPackets]replaySlot
+}
+
+type replaySlot struct {
+	round uint32 // номер пакета без младших разрядов, 0 — пусто
+	ts    uint32
 }
 
 type replayWindow struct {
@@ -48,15 +57,13 @@ func (w *replayWindow) accept(key, wire []byte) bool {
 	ssrc := binary.BigEndian.Uint32(wire[8:12])
 	seq := binary.BigEndian.Uint16(wire[2:4])
 	ts := binary.BigEndian.Uint32(wire[4:8])
-	var nonce [12]byte
-	copy(nonce[:], obfsBuildNonce(ssrc, seq, ts))
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s := w.stream(key, ssrc, seq)
 	if s == nil {
 		return false
 	}
-	return s.accept(nonce, seq)
+	return s.accept(seq, ts)
 }
 
 func (w *replayWindow) paired() bool {
@@ -84,40 +91,30 @@ func (w *replayWindow) stream(key []byte, ssrc uint32, seq uint16) *replayStream
 	s := &replayStream{
 		ssrc:    ssrc,
 		highest: 1<<32 | uint64(seq),
-		seen:    make(map[[12]byte]uint64, 4096),
 	}
 	w.streams = append(w.streams, s)
 	return s
 }
 
-func (s *replayStream) accept(nonce [12]byte, seq uint16) bool {
-	if _, exists := s.seen[nonce]; exists {
-		return false
-	}
+func (s *replayStream) accept(seq uint16, ts uint32) bool {
 	index := s.highest&^0xffff | uint64(seq)
 	if index+(1<<15) < s.highest {
 		index += 1 << 16
 	} else if index > s.highest+(1<<15) {
 		index -= 1 << 16
 	}
-	if index+replayWindowPackets < s.highest {
+	if index+replayWindowPackets <= s.highest {
 		return false
 	}
 	if index > s.highest {
 		s.highest = index
 	}
-	if len(s.seen) >= replayWindowMaxEntries {
-		cutoff := s.highest - replayWindowPackets
-		for value, packetIndex := range s.seen {
-			if packetIndex < cutoff {
-				delete(s.seen, value)
-			}
-		}
-		if len(s.seen) >= replayWindowMaxEntries {
-			return false
-		}
+	slot := &s.seen[index%replayWindowPackets]
+	packet := replaySlot{round: uint32(index / replayWindowPackets), ts: ts}
+	if *slot == packet {
+		return false
 	}
-	s.seen[nonce] = index
+	*slot = packet
 	return true
 }
 
@@ -342,34 +339,43 @@ func absSendTime(t time.Time) uint32 {
 	return uint32(uint64(t.Unix())<<18|frac) & 0xffffff
 }
 
-func obfsShape(cfg *ObfsConfig, f *rtpFields, payloadLen int) (int, error) {
+func obfsShape(cfg *ObfsConfig, f *rtpFields, payloadLen int) int {
 	if !f.dual && (cfg.PaddingMax <= 0 || payloadLen >= obfsPadPayloadLimit) {
-		return 0, nil
-	}
-	var rnd [2]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return 0, err
+		return 0
 	}
 	if !f.dual {
-		return int(rnd[0]) % (cfg.PaddingMax + 1), nil
+		return mrand.IntN(cfg.PaddingMax + 1)
 	}
 	if f.video {
-		f.marker = rnd[0]%obfsVideoMarkerOdds == 0
-		return 0, nil
+		f.marker = mrand.IntN(obfsVideoMarkerOdds) == 0
+		return 0
 	}
 	wire := rtpHeaderLenFull + payloadLen + chacha20poly1305.Overhead
 	if wire >= obfsAudioMinWire {
-		return 0, nil
+		return 0
 	}
-	return obfsAudioMinWire + int(rnd[1])%(obfsAudioPadSpread+1) - wire, nil
+	return obfsAudioMinWire + mrand.IntN(obfsAudioPadSpread+1) - wire
 }
 
-func obfsBuildNonce(ssrc uint32, seq uint16, ts uint32) []byte {
-	n := make([]byte, 12)
+// fillNoise заполняет добивку пакета случайными байтами. Генератор процесса
+// (ChaCha8), а не системный: тот на Android — отдельный вызов ядра на пакет.
+func fillNoise(b []byte) {
+	for len(b) >= 8 {
+		binary.LittleEndian.PutUint64(b, mrand.Uint64())
+		b = b[8:]
+	}
+	if len(b) > 0 {
+		var tail [8]byte
+		binary.LittleEndian.PutUint64(tail[:], mrand.Uint64())
+		copy(b, tail[:])
+	}
+}
+
+func putObfsNonce(n []byte, ssrc uint32, seq uint16, ts uint32) {
 	binary.BigEndian.PutUint32(n[0:4], ssrc)
 	binary.BigEndian.PutUint16(n[4:6], seq)
+	n[6], n[7] = 0, 0
 	binary.BigEndian.PutUint32(n[8:12], ts)
-	return n
 }
 
 const (
@@ -418,8 +424,4 @@ func obfsHasExtension(wire []byte) bool {
 
 func obfsPeerAcceptsDual(wire []byte) bool {
 	return len(wire) > 1 && wire[0]&0x10 != 0 && wire[1]&0x80 != 0
-}
-
-func obfsPeerWantsExtension(wire []byte) bool {
-	return len(wire) > 1 && (wire[0]&0x10 != 0 || wire[1]&0x80 != 0)
 }

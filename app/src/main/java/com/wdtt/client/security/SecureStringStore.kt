@@ -19,6 +19,15 @@ class SecureStringStore(context: Context) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val VERSION_PREFIX = "v1:"
+        private const val REMEMBERED = 64
+
+        /**
+         * Values already decrypted, by their stored form. Every read of the settings asks for all
+         * of them, and each answer of the system keystore takes milliseconds.
+         */
+        private val known = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > REMEMBERED
+        }
     }
 
     private val keyStore: KeyStore by lazy {
@@ -37,6 +46,7 @@ class SecureStringStore(context: Context) {
 
     fun decrypt(value: String?): String? {
         if (value.isNullOrBlank() || !value.startsWith(VERSION_PREFIX)) return null
+        synchronized(known) { known[value] }?.let { return it }
         val payload = value.removePrefix(VERSION_PREFIX)
         val parts = payload.split(":", limit = 2)
         if (parts.size != 2) return null
@@ -47,7 +57,7 @@ class SecureStringStore(context: Context) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.doFinal(encrypted).toString(Charsets.UTF_8)
-        }.getOrNull()
+        }.getOrNull()?.also { synchronized(known) { known[value] = it } }
     }
 
     private fun getOrCreateKey(): SecretKey {

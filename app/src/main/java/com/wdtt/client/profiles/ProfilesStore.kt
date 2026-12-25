@@ -1,18 +1,21 @@
 package com.wdtt.client
 
 import android.content.Context
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -26,28 +29,20 @@ data class ConnectionProfile(
     val password: String,
     val trafficMb: Double = 0.0,
     val groupId: String = "",
-    val useGlobalHashes: Boolean = vkHashes.isBlank(),
     /** Ключ диагностики сервера (dk= из ссылки бота), пусто — нет. */
     val diagKey: String = ""
 )
 
-data class ProfileGroup(
-    val id: String,
-    val name: String
-)
-
+/** A list of profiles added by its address; [groupId] marks the profiles that came with it. */
 data class ProfileSubscription(
     val id: String,
     val name: String,
     val url: String,
-    val description: String = "",
     val groupId: String = "",
-    val trafficLimitMb: Double = 0.0,
-    val remoteTrafficUsedMb: Double = 0.0,
-    val remoteUpdatedAt: String = "",
-    val lastSyncAt: Long = 0L,
-    val lastSyncError: String = ""
 )
+
+/** A subscription that could not be added, in words for the user. */
+class SubscriptionError(message: String) : Exception(message)
 
 class ProfilesStore(context: Context) {
     private val appContext = context.applicationContext
@@ -55,8 +50,7 @@ class ProfilesStore(context: Context) {
 
     companion object {
         private val Context.dataStore by preferencesDataStore("profiles")
-        private const val IDS_KEY = "profiles_ids"
-        private fun idsKey() = stringPreferencesKey(IDS_KEY)
+        private val idsKey = stringPreferencesKey("profiles_ids")
 
         private fun nameKey(id: String) = stringPreferencesKey("profile_name_$id")
         private fun peerKey(id: String) = stringPreferencesKey("profile_peer_$id")
@@ -64,412 +58,205 @@ class ProfilesStore(context: Context) {
         private fun workersKey(id: String) = intPreferencesKey("profile_workers_$id")
         private fun portKey(id: String) = intPreferencesKey("profile_port_$id")
         private fun passKey(id: String) = stringPreferencesKey("profile_pass_enc_$id")
+        /** Of qWDTT, not used since 1.6.0: only deleted with its profile. */
         private fun useGlobalHashesKey(id: String) = booleanPreferencesKey("profile_use_global_hashes_$id")
-        private fun trafficKey(id: String) = androidx.datastore.preferences.core.doublePreferencesKey("profile_traffic_$id")
+        private fun trafficKey(id: String) = doublePreferencesKey("profile_traffic_$id")
+        private fun groupIdKey(id: String) = stringPreferencesKey("profile_group_id_$id")
+        private fun diagKeyKey(id: String) = stringPreferencesKey("profile_diag_key_enc_$id")
+
         /** Traffic of all profiles on this device; deleting or moving a profile keeps it (1.5.1). */
-        private val deviceTrafficKey = androidx.datastore.preferences.core.doublePreferencesKey("device_traffic_total")
+        private val deviceTrafficKey = doublePreferencesKey("device_traffic_total")
 
         /** Until the first count after 1.5.1 the device total is the sum of the profiles kept. */
         internal fun deviceTraffic(stored: Double?, profiles: Collection<Double>): Double =
             stored ?: profiles.sum()
-        private fun groupIdKey(id: String) = stringPreferencesKey("profile_group_id_$id")
-        private fun diagKeyKey(id: String) = stringPreferencesKey("profile_diag_key_enc_$id")
 
-        private const val GROUPS_IDS_KEY = "groups_ids"
-        private fun groupsIdsKey() = stringPreferencesKey(GROUPS_IDS_KEY)
-        private fun groupNameKey(id: String) = stringPreferencesKey("group_name_$id")
-
-        private const val SUBSCRIPTIONS_IDS_KEY = "subscriptions_ids"
-        private fun subscriptionsIdsKey() = stringPreferencesKey(SUBSCRIPTIONS_IDS_KEY)
+        private val subscriptionsIdsKey = stringPreferencesKey("subscriptions_ids")
         private fun subNameKey(id: String) = stringPreferencesKey("sub_name_$id")
         private fun subUrlKey(id: String) = stringPreferencesKey("sub_url_$id")
-        private fun subDescKey(id: String) = stringPreferencesKey("sub_desc_$id")
         private fun subGroupIdKey(id: String) = stringPreferencesKey("sub_group_id_$id")
-        private fun subTrafficLimitKey(id: String) = androidx.datastore.preferences.core.doublePreferencesKey("sub_traffic_limit_$id")
-        private fun subRemoteTrafficKey(id: String) = androidx.datastore.preferences.core.doublePreferencesKey("sub_remote_traffic_$id")
-        private fun subRemoteUpdatedKey(id: String) = stringPreferencesKey("sub_remote_updated_$id")
-        private fun subLastSyncKey(id: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_last_sync_$id")
-        private fun subLastErrorKey(id: String) = stringPreferencesKey("sub_last_error_$id")
+
+        private fun idList(raw: String?): List<String> =
+            raw.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+        private fun server(p: ConnectionProfile) = PeerAddress.ensurePort(p.peer.trim(), PeerAddress.DTLS_PORT).lowercase()
+
+        /**
+         * What a list of profiles changes: each imported one under the id it is kept with, and
+         * the ids that go. A connection already here (the same server and password) keeps its id,
+         * so it stays the active profile and keeps its traffic. In a subscription ([groupId]) so
+         * does a server whose password was changed, and what the list no longer has is removed.
+         */
+        internal fun merge(
+            existing: List<ConnectionProfile>,
+            imported: List<ConnectionProfile>,
+            groupId: String,
+        ): Merge {
+            val left = existing.toMutableList()
+            val ids = LinkedHashMap<String, String>()
+            fun take(p: ConnectionProfile, same: (ConnectionProfile) -> Boolean) {
+                if (p.id in ids) return
+                val match = left.firstOrNull { server(it) == server(p) && same(it) } ?: return
+                left.remove(match)
+                ids[p.id] = match.id
+            }
+            imported.forEach { p -> take(p) { it.password == p.password } }
+            if (groupId.isNotEmpty()) imported.forEach { p -> take(p) { it.groupId == groupId } }
+            val byId = existing.associateBy { it.id }
+            val saved = imported.map { p ->
+                val kept = ids[p.id]?.let(byId::get)
+                // A list opened from a file does not take a profile out of its subscription.
+                p.copy(id = kept?.id ?: p.id, groupId = groupId.ifEmpty { kept?.groupId.orEmpty() })
+            }
+            return Merge(
+                saved,
+                removed = if (groupId.isEmpty()) emptyList() else left.filter { it.groupId == groupId }.map { it.id },
+                ids = imported.associate { it.id to (ids[it.id] ?: it.id) },
+            )
+        }
     }
+
+    internal class Merge(val saved: List<ConnectionProfile>, val removed: List<String>, val ids: Map<String, String>)
 
     private val dataStore = appContext.dataStore
     private val secureStore = SecureStringStore(appContext)
 
+    // The passwords are read through the system keystore: not on the main thread.
     val profiles: Flow<List<ConnectionProfile>> = dataStore.data
         .catch { emit(emptyPreferences()) }
-        .map { prefs ->
-            val idsRaw = prefs[idsKey()] ?: ""
-            if (idsRaw.isBlank()) return@map emptyList()
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            val list = mutableListOf<ConnectionProfile>()
-            for (id in ids) {
-                val name = prefs[nameKey(id)] ?: ""
-                val peer = prefs[peerKey(id)] ?: ""
-                val hashes = prefs[hashesKey(id)] ?: ""
-                val workers = prefs[workersKey(id)] ?: 9
-                val port = prefs[portKey(id)] ?: 9000
-                val enc = prefs[passKey(id)] ?: ""
-                val pass = secureStore.decrypt(enc) ?: ""
-                val traffic = prefs[trafficKey(id)] ?: 0.0
-                val groupId = prefs[groupIdKey(id)] ?: ""
-                val useGlobal = prefs[useGlobalHashesKey(id)] ?: true
-                val diagKey = secureStore.decrypt(prefs[diagKeyKey(id)] ?: "") ?: ""
-                list.add(ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey))
-            }
-            list
-        }
+        .map { prefs -> idList(prefs[idsKey]).map { read(prefs, it) } }
+        .flowOn(Dispatchers.Default)
 
-    /** Traffic counted on this device for all profiles, including deleted and moved ones. */
+    private fun read(prefs: Preferences, id: String): ConnectionProfile =
+        ConnectionProfile(
+            id = id,
+            name = prefs[nameKey(id)] ?: "",
+            peer = prefs[peerKey(id)] ?: "",
+            vkHashes = prefs[hashesKey(id)] ?: "",
+            workersPerHash = prefs[workersKey(id)] ?: 9,
+            listenPort = prefs[portKey(id)] ?: 9000,
+            password = secureStore.decrypt(prefs[passKey(id)]) ?: "",
+            trafficMb = prefs[trafficKey(id)] ?: 0.0,
+            groupId = prefs[groupIdKey(id)] ?: "",
+            diagKey = secureStore.decrypt(prefs[diagKeyKey(id)]) ?: "",
+        )
+
+    private fun write(prefs: MutablePreferences, profile: ConnectionProfile) {
+        val id = profile.id
+        val ids = idList(prefs[idsKey])
+        if (id !in ids) prefs[idsKey] = (ids + id).joinToString(",")
+        prefs[nameKey(id)] = profile.name
+        prefs[peerKey(id)] = profile.peer
+        prefs[hashesKey(id)] = profile.vkHashes
+        prefs[workersKey(id)] = profile.workersPerHash
+        prefs[portKey(id)] = profile.listenPort
+        prefs[passKey(id)] = secureStore.encrypt(profile.password)
+        // Counted while the profile was being edited: the count kept is the newer one.
+        prefs[trafficKey(id)] = prefs[trafficKey(id)] ?: profile.trafficMb
+        prefs[groupIdKey(id)] = profile.groupId
+        if (profile.diagKey.isBlank()) prefs.remove(diagKeyKey(id))
+        else prefs[diagKeyKey(id)] = secureStore.encrypt(profile.diagKey)
+    }
+
+    private fun remove(prefs: MutablePreferences, id: String) {
+        prefs[idsKey] = idList(prefs[idsKey]).filter { it != id }.joinToString(",")
+        listOf(
+            nameKey(id), peerKey(id), hashesKey(id), workersKey(id), portKey(id), passKey(id),
+            useGlobalHashesKey(id), trafficKey(id), groupIdKey(id), diagKeyKey(id),
+        ).forEach { prefs.remove(it) }
+    }
+
+    /** Traffic of all profiles on this device (1.5.1). */
     val deviceTrafficMb: Flow<Double> = dataStore.data
         .catch { emit(emptyPreferences()) }
         .map { prefs -> deviceTraffic(prefs[deviceTrafficKey], profileTraffic(prefs)) }
 
     private fun profileTraffic(prefs: Preferences): List<Double> =
-        (prefs[idsKey()] ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            .map { prefs[trafficKey(it)] ?: 0.0 }
-
-    val groups: Flow<List<ProfileGroup>> = dataStore.data
-        .catch { emit(emptyPreferences()) }
-        .map { prefs ->
-            val idsRaw = prefs[groupsIdsKey()] ?: ""
-            if (idsRaw.isBlank()) return@map emptyList()
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            val list = mutableListOf<ProfileGroup>()
-            for (id in ids) {
-                val name = prefs[groupNameKey(id)] ?: ""
-                list.add(ProfileGroup(id, name))
-            }
-            list
-        }
+        idList(prefs[idsKey]).map { prefs[trafficKey(it)] ?: 0.0 }
 
     val subscriptions: Flow<List<ProfileSubscription>> = dataStore.data
         .catch { emit(emptyPreferences()) }
-        .map { prefs ->
-            val idsRaw = prefs[subscriptionsIdsKey()] ?: ""
-            if (idsRaw.isBlank()) return@map emptyList()
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            ids.mapNotNull { id ->
-                val name = prefs[subNameKey(id)] ?: return@mapNotNull null
-                val url = prefs[subUrlKey(id)] ?: ""
-                ProfileSubscription(
-                    id = id,
-                    name = name,
-                    url = url,
-                    description = prefs[subDescKey(id)] ?: "",
-                    groupId = prefs[subGroupIdKey(id)] ?: "",
-                    trafficLimitMb = prefs[subTrafficLimitKey(id)] ?: 0.0,
-                    remoteTrafficUsedMb = prefs[subRemoteTrafficKey(id)] ?: 0.0,
-                    remoteUpdatedAt = prefs[subRemoteUpdatedKey(id)] ?: "",
-                    lastSyncAt = prefs[subLastSyncKey(id)] ?: 0L,
-                    lastSyncError = prefs[subLastErrorKey(id)] ?: ""
-                )
+        .map(::readSubscriptions)
+
+    private fun readSubscriptions(prefs: Preferences): List<ProfileSubscription> =
+        idList(prefs[subscriptionsIdsKey]).mapNotNull { id ->
+            val name = prefs[subNameKey(id)] ?: return@mapNotNull null
+            ProfileSubscription(id, name, prefs[subUrlKey(id)] ?: "", prefs[subGroupIdKey(id)] ?: "")
         }
-    }
 
-    suspend fun saveSubscription(sub: ProfileSubscription) = withContext(Dispatchers.IO) {
-        dataStore.edit { prefs ->
-            val idsRaw = prefs[subscriptionsIdsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            if (!ids.contains(sub.id)) ids.add(sub.id)
-            prefs[subscriptionsIdsKey()] = ids.joinToString(",")
-            prefs[subNameKey(sub.id)] = sub.name
-            prefs[subUrlKey(sub.id)] = sub.url
-            prefs[subDescKey(sub.id)] = sub.description
-            prefs[subGroupIdKey(sub.id)] = sub.groupId
-            prefs[subTrafficLimitKey(sub.id)] = sub.trafficLimitMb
-            prefs[subRemoteTrafficKey(sub.id)] = sub.remoteTrafficUsedMb
-            prefs[subRemoteUpdatedKey(sub.id)] = sub.remoteUpdatedAt
-            prefs[subLastSyncKey(sub.id)] = sub.lastSyncAt
-            prefs[subLastErrorKey(sub.id)] = sub.lastSyncError
-        }
-    }
-
-    suspend fun deleteSubscription(id: String) = withContext(Dispatchers.IO) {
-        val sub = getSubscriptionOnce(id)
-        if (sub?.groupId?.isNotBlank() == true) {
-            deleteProfilesInGroup(sub.groupId)
-            dataStore.edit { prefs ->
-                val idsRaw = prefs[groupsIdsKey()] ?: ""
-                val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-                ids.remove(sub.groupId)
-                prefs[groupsIdsKey()] = ids.joinToString(",")
-                prefs.remove(groupNameKey(sub.groupId))
-            }
-        }
-        clearSubscriptionMetadata(id)
-    }
-
-    suspend fun getSubscriptionOnce(id: String): ProfileSubscription? {
-        val prefs = dataStore.data.first()
-        val name = prefs[subNameKey(id)] ?: return null
-        return ProfileSubscription(
-            id = id,
-            name = name,
-            url = prefs[subUrlKey(id)] ?: "",
-            description = prefs[subDescKey(id)] ?: "",
-            groupId = prefs[subGroupIdKey(id)] ?: "",
-            trafficLimitMb = prefs[subTrafficLimitKey(id)] ?: 0.0,
-            remoteTrafficUsedMb = prefs[subRemoteTrafficKey(id)] ?: 0.0,
-            remoteUpdatedAt = prefs[subRemoteUpdatedKey(id)] ?: "",
-            lastSyncAt = prefs[subLastSyncKey(id)] ?: 0L,
-            lastSyncError = prefs[subLastErrorKey(id)] ?: ""
-        )
-    }
-
+    /** Adds the subscription at [url]; added again, it brings its profiles up to date. */
     suspend fun addSubscription(url: String): Result<ProfileSubscription> = withContext(Dispatchers.IO) {
-        val trimmedUrl = url.trim()
-        if (trimmedUrl.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Укажите адрес подписки"))
-
-        try {
-            val parsed = SubscriptionImport.fetch(trimmedUrl).getOrThrow()
-            val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return@withContext Result.failure(IllegalArgumentException("В подписке не указано название"))
-            importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
-            val groupId = findGroupByName(groupName)?.id ?: ""
-            // The same link added once more updates its record instead of making a second one.
-            val id = subscriptions.first().firstOrNull { it.url == trimmedUrl }?.id ?: UUID.randomUUID().toString()
+        runCatching {
+            val address = url.trim()
+            val parsed = SubscriptionImport.fetch(address)
+            val name = parsed.suggestedName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: throw SubscriptionError("В подписке не указано название.")
+            val known = subscriptions.first().firstOrNull { it.url == address }
             val sub = ProfileSubscription(
-                id = id,
-                name = groupName,
-                url = trimmedUrl,
-                description = parsed.description,
-                groupId = groupId,
-                trafficLimitMb = parsed.trafficLimitMb,
-                remoteTrafficUsedMb = parsed.trafficUsedMb,
-                remoteUpdatedAt = parsed.updatedAt,
-                lastSyncAt = System.currentTimeMillis(),
-                lastSyncError = ""
+                id = known?.id ?: UUID.randomUUID().toString(),
+                name = name,
+                url = address,
+                groupId = known?.groupId?.ifBlank { null } ?: UUID.randomUUID().toString(),
             )
-            saveSubscription(sub)
-            Result.success(sub)
-        } catch (e: Exception) {
-            Result.failure(e)
+            saveImported(parsed.profiles, sub)
+            sub
         }
     }
 
-    suspend fun refreshSubscription(id: String): Result<Int> = withContext(Dispatchers.IO) {
-        val sub = getSubscriptionOnce(id) ?: return@withContext Result.failure(IllegalStateException("Подписка не найдена"))
-        if (sub.url.isBlank()) return@withContext Result.failure(IllegalStateException("Адрес подписки пуст"))
+    /** Adds a list of profiles; the ids they are kept with, by the ids they had in the list. */
+    suspend fun importProfiles(profiles: List<ConnectionProfile>): Map<String, String> = saveImported(profiles, null)
 
-        try {
-            val parsed = SubscriptionImport.fetch(sub.url).getOrThrow()
-            val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() } ?: sub.name
-            importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
-            val groupId = findGroupByName(groupName)?.id ?: sub.groupId
-            saveSubscription(
-                sub.copy(
-                    name = groupName,
-                    description = parsed.description.ifBlank { sub.description },
-                    groupId = groupId,
-                    trafficLimitMb = parsed.trafficLimitMb,
-                    remoteTrafficUsedMb = parsed.trafficUsedMb,
-                    remoteUpdatedAt = parsed.updatedAt,
-                    lastSyncAt = System.currentTimeMillis(),
-                    lastSyncError = ""
-                )
-            )
-            Result.success(parsed.profiles.size)
-        } catch (e: Exception) {
-            saveSubscription(
-                sub.copy(
-                    lastSyncAt = System.currentTimeMillis(),
-                    lastSyncError = e.message ?: "Ошибка"
-                )
-            )
-            Result.failure(e)
-        }
-    }
-
-    data class SubscriptionAutoRefreshResult(
-        val refreshedOk: Int,
-        val failed: Int,
-        val skippedFresh: Int,
-    )
-
-    /**
-     * Тихое автообновление: только «устаревшие» по интервалу, либо все при [SettingsStore.SUB_AUTO_REFRESH_EVERY_OPEN].
-     * Не трогает свежие подписки. Вызывать когда туннель не запущен.
-     */
-    suspend fun autoRefreshSubscriptionsIfDue(intervalHours: Int): SubscriptionAutoRefreshResult =
+    private suspend fun saveImported(imported: List<ConnectionProfile>, sub: ProfileSubscription?): Map<String, String> =
         withContext(Dispatchers.IO) {
-            if (intervalHours == SettingsStore.SUB_AUTO_REFRESH_NEVER) {
-                return@withContext SubscriptionAutoRefreshResult(0, 0, 0)
+            var ids = emptyMap<String, String>()
+            // All in one go: a list cut off halfway would leave neither the old profiles nor the new ones.
+            dataStore.edit { prefs ->
+                val change = merge(idList(prefs[idsKey]).map { read(prefs, it) }, imported, sub?.groupId.orEmpty())
+                change.removed.forEach { remove(prefs, it) }
+                change.saved.forEach { write(prefs, it) }
+                if (sub != null) {
+                    prefs[subscriptionsIdsKey] = (idList(prefs[subscriptionsIdsKey]) - sub.id + sub.id).joinToString(",")
+                    prefs[subNameKey(sub.id)] = sub.name
+                    prefs[subUrlKey(sub.id)] = sub.url
+                    prefs[subGroupIdKey(sub.id)] = sub.groupId
+                }
+                forgetEmptySubscriptions(prefs)
+                ids = change.ids
             }
-            val all = subscriptions.first()
-            if (all.isEmpty()) return@withContext SubscriptionAutoRefreshResult(0, 0, 0)
-
-            val now = System.currentTimeMillis()
-            val due = if (intervalHours == SettingsStore.SUB_AUTO_REFRESH_EVERY_OPEN) {
-                all
-            } else {
-                val minAgeMs = intervalHours.coerceAtLeast(1) * 60L * 60L * 1000L
-                all.filter { now - it.lastSyncAt >= minAgeMs }
-            }
-            val skipped = all.size - due.size
-            var ok = 0
-            var fail = 0
-            due.forEach { sub ->
-                if (refreshSubscription(sub.id).isSuccess) ok++ else fail++
-            }
-            SubscriptionAutoRefreshResult(ok, fail, skipped)
+            ids
         }
 
-    suspend fun isSubscriptionGroup(groupId: String): Boolean {
-        if (groupId.isBlank()) return false
-        return subscriptions.first().any { it.groupId == groupId }
-    }
-
-    private suspend fun clearSubscriptionMetadata(id: String) {
-        dataStore.edit { prefs ->
-            val idsRaw = prefs[subscriptionsIdsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            ids.remove(id)
-            prefs[subscriptionsIdsKey()] = ids.joinToString(",")
-            prefs.remove(subNameKey(id))
-            prefs.remove(subUrlKey(id))
-            prefs.remove(subDescKey(id))
-            prefs.remove(subGroupIdKey(id))
-            prefs.remove(subTrafficLimitKey(id))
-            prefs.remove(subRemoteTrafficKey(id))
-            prefs.remove(subRemoteUpdatedKey(id))
-            prefs.remove(subLastSyncKey(id))
-            prefs.remove(subLastErrorKey(id))
+    /** A subscription without a single profile left is not in the app anywhere: its address goes too. */
+    private fun forgetEmptySubscriptions(prefs: MutablePreferences) {
+        val groups = idList(prefs[idsKey]).mapNotNull { prefs[groupIdKey(it)] }.toSet()
+        val empty = readSubscriptions(prefs).filter { it.groupId !in groups }.map { it.id }.ifEmpty { return }
+        prefs[subscriptionsIdsKey] = idList(prefs[subscriptionsIdsKey]).filter { it !in empty }.joinToString(",")
+        for (id in empty) {
+            // Every key with this id, also those written before 1.6.0 (limits, the last error).
+            prefs.asMap().keys.filter { it.name.startsWith("sub_") && it.name.endsWith("_$id") }.forEach { prefs.remove(it) }
         }
     }
 
-    suspend fun saveProfile(profile: ConnectionProfile, fromSubscriptionSync: Boolean = false) = withContext(Dispatchers.IO) {
-        if (!fromSubscriptionSync && profile.groupId.isNotBlank() && isSubscriptionGroup(profile.groupId)) {
-            val existing = getProfileOnce(profile.id)
-            if (existing == null || existing.groupId != profile.groupId) {
-                throw IllegalArgumentException("В папку подписки нельзя добавлять профили вручную")
-            }
-        }
-        dataStore.edit { prefs ->
-            val idsRaw = prefs[idsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            if (!ids.contains(profile.id)) ids.add(profile.id)
-            prefs[idsKey()] = ids.joinToString(",")
+    suspend fun isSubscriptionGroup(groupId: String): Boolean =
+        groupId.isNotBlank() && subscriptions.first().any { it.groupId == groupId }
 
-            prefs[nameKey(profile.id)] = profile.name
-            prefs[peerKey(profile.id)] = profile.peer
-            prefs[hashesKey(profile.id)] = profile.vkHashes
-            prefs[workersKey(profile.id)] = profile.workersPerHash
-            prefs[portKey(profile.id)] = profile.listenPort
-            prefs[passKey(profile.id)] = secureStore.encrypt(profile.password)
-            prefs[trafficKey(profile.id)] = profile.trafficMb
-            prefs[groupIdKey(profile.id)] = profile.groupId
-            prefs[useGlobalHashesKey(profile.id)] = profile.useGlobalHashes
-            if (profile.diagKey.isBlank()) {
-                prefs.remove(diagKeyKey(profile.id))
-            } else {
-                prefs[diagKeyKey(profile.id)] = secureStore.encrypt(profile.diagKey)
-            }
-        }
-    }
-
-    suspend fun saveGroup(group: ProfileGroup) = withContext(Dispatchers.IO) {
-        dataStore.edit { prefs ->
-            val idsRaw = prefs[groupsIdsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            if (!ids.contains(group.id)) ids.add(group.id)
-            prefs[groupsIdsKey()] = ids.joinToString(",")
-            prefs[groupNameKey(group.id)] = group.name
-        }
+    suspend fun saveProfile(profile: ConnectionProfile) = withContext(Dispatchers.IO) {
+        dataStore.edit { write(it, profile) }
     }
 
     suspend fun deleteProfile(id: String) = withContext(Dispatchers.IO) {
         dataStore.edit { prefs ->
-            val idsRaw = prefs[idsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            ids.remove(id)
-            prefs[idsKey()] = ids.joinToString(",")
-            prefs.remove(nameKey(id))
-            prefs.remove(peerKey(id))
-            prefs.remove(hashesKey(id))
-            prefs.remove(workersKey(id))
-            prefs.remove(portKey(id))
-            prefs.remove(passKey(id))
-            prefs.remove(useGlobalHashesKey(id))
-            prefs.remove(trafficKey(id))
-            prefs.remove(groupIdKey(id))
-            prefs.remove(diagKeyKey(id))
+            remove(prefs, id)
+            forgetEmptySubscriptions(prefs)
         }
     }
 
-    suspend fun findGroupByName(name: String): ProfileGroup? {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return null
-        return groups.first().find { it.name.equals(trimmed, ignoreCase = true) }
-    }
+    suspend fun createProfile(name: String, peer: String, vkHashes: String, workers: Int, listenPort: Int, password: String): ConnectionProfile =
+        ConnectionProfile(UUID.randomUUID().toString(), name, peer, vkHashes, workers, listenPort, password).also { saveProfile(it) }
 
-    suspend fun deleteProfilesInGroup(groupId: String) = withContext(Dispatchers.IO) {
-        if (groupId.isBlank()) return@withContext
-        val toDelete = profiles.first().filter { it.groupId == groupId }
-        if (toDelete.isEmpty()) return@withContext
-        val currentId = settings.currentProfileId.first()
-        toDelete.forEach { deleteProfile(it.id) }
-        if (toDelete.any { it.id == currentId }) {
-            settings.saveCurrentProfile("", "")
-        }
-    }
-
-    /** Существующая папка с тем же именем: профили в ней удаляются, затем импортируются новые. */
-    suspend fun resolveGroupIdForImport(groupName: String, fromSubscription: Boolean = false): String = withContext(Dispatchers.IO) {
-        val trimmed = groupName.trim()
-        if (trimmed.isEmpty()) return@withContext ""
-        val existing = findGroupByName(trimmed)
-        if (existing != null) {
-            if (!fromSubscription && isSubscriptionGroup(existing.id)) {
-                throw IllegalArgumentException("Папка «$trimmed» — подписка, добавлять профили вручную нельзя")
-            }
-            deleteProfilesInGroup(existing.id)
-            return@withContext existing.id
-        }
-        val newId = UUID.randomUUID().toString()
-        saveGroup(ProfileGroup(newId, trimmed))
-        newId
-    }
-
-    suspend fun importProfilesToGroup(groupName: String, profiles: List<ConnectionProfile>, fromSubscription: Boolean = false) = withContext(Dispatchers.IO) {
-        val groupId = resolveGroupIdForImport(groupName, fromSubscription)
-        for (p in profiles) {
-            saveProfile(p.copy(id = UUID.randomUUID().toString(), groupId = groupId), fromSubscriptionSync = fromSubscription)
-        }
-    }
-
-    suspend fun deleteGroup(id: String) = withContext(Dispatchers.IO) {
-        subscriptions.first().find { it.groupId == id }?.let { clearSubscriptionMetadata(it.id) }
-        deleteProfilesInGroup(id)
-        dataStore.edit { prefs ->
-            val idsRaw = prefs[groupsIdsKey()] ?: ""
-            val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            ids.remove(id)
-            prefs[groupsIdsKey()] = ids.joinToString(",")
-            prefs.remove(groupNameKey(id))
-        }
-    }
-
-    suspend fun createProfile(name: String, peer: String, vkHashes: String, workers: Int, listenPort: Int, password: String, groupId: String = ""): ConnectionProfile {
-        val id = UUID.randomUUID().toString()
-        val p = ConnectionProfile(id, name, peer, vkHashes, workers, listenPort, password, 0.0, groupId)
-        saveProfile(p)
-        return p
-    }
-
-    suspend fun getProfileOnce(id: String): ConnectionProfile? {
+    suspend fun getProfileOnce(id: String): ConnectionProfile? = withContext(Dispatchers.IO) {
         val prefs = dataStore.data.first()
-        val name = prefs[nameKey(id)] ?: return null
-        val peer = prefs[peerKey(id)] ?: ""
-        val hashes = prefs[hashesKey(id)] ?: ""
-        val workers = prefs[workersKey(id)] ?: 9
-        val port = prefs[portKey(id)] ?: 9000
-        val enc = prefs[passKey(id)] ?: ""
-        val pass = secureStore.decrypt(enc) ?: ""
-        val traffic = prefs[trafficKey(id)] ?: 0.0
-        val groupId = prefs[groupIdKey(id)] ?: ""
-        val useGlobal = prefs[useGlobalHashesKey(id)] ?: hashes.isBlank()
-        val diagKey = secureStore.decrypt(prefs[diagKeyKey(id)] ?: "") ?: ""
-        return ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey)
+        if (prefs[nameKey(id)] == null) null else read(prefs, id)
     }
 
     suspend fun incrementProfileTraffic(id: String, additionalTrafficMb: Double) = withContext(Dispatchers.IO) {
@@ -477,39 +264,26 @@ class ProfilesStore(context: Context) {
         dataStore.edit { prefs ->
             // The device total first: until 1.5.1 it was not kept and starts from the profiles.
             prefs[deviceTrafficKey] = deviceTraffic(prefs[deviceTrafficKey], profileTraffic(prefs)) + additionalTrafficMb
-            val key = trafficKey(id)
-            val current = prefs[key] ?: 0.0
-            prefs[key] = current + additionalTrafficMb
+            // The profile may have been deleted since.
+            if (id in idList(prefs[idsKey])) prefs[trafficKey(id)] = (prefs[trafficKey(id)] ?: 0.0) + additionalTrafficMb
         }
     }
 
-    suspend fun reorderProfiles(newOrderForSubset: List<String>) = withContext(Dispatchers.IO) {
+    /** The order the user gave the profiles; one added or deleted meanwhile keeps its place at the end or stays away. */
+    suspend fun reorderProfiles(order: List<String>) = withContext(Dispatchers.IO) {
         dataStore.edit { prefs ->
-            val actualIdsRaw = prefs[stringPreferencesKey("profiles_ids")] ?: ""
-            val actualIds = actualIdsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-            
-            val subsetIndices = actualIds.mapIndexedNotNull { index, id -> if (newOrderForSubset.contains(id)) index else null }.sorted()
-            if (subsetIndices.size == newOrderForSubset.size) {
-                for (i in subsetIndices.indices) {
-                    actualIds[subsetIndices[i]] = newOrderForSubset[i]
-                }
-                prefs[stringPreferencesKey("profiles_ids")] = actualIds.joinToString(",")
-            } else if (actualIds.isEmpty() || newOrderForSubset.containsAll(actualIds)) {
-                prefs[stringPreferencesKey("profiles_ids")] = newOrderForSubset.joinToString(",")
-            }
+            val ids = idList(prefs[idsKey])
+            prefs[idsKey] = (order.filter { it in ids } + ids.filter { it !in order }).joinToString(",")
         }
     }
 
-    // Apply profile: save to SettingsStore
+    /** Makes the profile the active one: its server and password go to the engine's settings. */
     suspend fun applyProfile(context: Context, id: String) {
         val p = getProfileOnce(id) ?: return
-        // save to settings
-        val manualPorts = settings.manualPortsEnabled.first()
-        val serverDtlsPort = if (manualPorts) settings.serverDtlsPort.first() else 56000
-        val peerWithPort = PeerAddress.ensurePort(p.peer, serverDtlsPort)
+        val peerWithPort = PeerAddress.ensurePort(p.peer, PeerAddress.DTLS_PORT)
         // A call link the profile carries (from qWDTT) is kept with it but not used: the
         // calls come from VK Teams or the account.
-        settings.save(peerWithPort, "", p.workersPerHash, "udp", p.listenPort)
+        settings.save(peerWithPort, "", p.workersPerHash, p.listenPort)
         settings.saveConnectionPassword(p.password)
         settings.saveDiagKey(p.diagKey)
         settings.saveCurrentProfile(p.id, p.name)

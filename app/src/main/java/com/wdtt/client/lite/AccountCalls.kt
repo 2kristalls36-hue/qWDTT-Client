@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The calls of the signed-in VK account the tunnel runs on: one per power level step
- * (Стабильный 1, Сбалансированный 2, Максимальный 3; see PowerLevel). VK gives 10 relays
+ * (Стабильный 1, Сбалансированный 2, Максимальный 5; see PowerLevel). VK gives 10 relays
  * per call for one account and the calls' quotas are independent, so more power is more
  * calls, all on the one account.
  *

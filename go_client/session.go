@@ -52,10 +52,17 @@ type obfsDirectConn struct {
 	writeState *ObfsState
 	replay     replayWindow
 	rec        *streamHandle // координатор восстановления (nil — не используется)
+	readMu     sync.Mutex
+	wire       []byte // пакет в том виде, как он пришёл; под readMu
 }
 
 func (c *obfsDirectConn) Read(b []byte) (int, error) {
-	wire := make([]byte, len(b)+128)
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
+	if len(c.wire) < len(b)+128 {
+		c.wire = make([]byte, len(b)+128)
+	}
+	wire := c.wire
 	for {
 		n, _, err := c.relay.ReadFrom(wire)
 		if err != nil {
@@ -83,7 +90,10 @@ func (c *obfsDirectConn) Read(b []byte) (int, error) {
 }
 
 func (c *obfsDirectConn) Write(b []byte) (int, error) {
-	wrapped, err := obfsWrapPacket(c.wrapKey, b, c.cfg, c.writeState)
+	buf := getPktBuf(pktBufSize)
+	// relay копирует пакет в свой кадр: после WriteTo буфер свободен.
+	defer putPktBuf(buf)
+	wrapped, err := obfsWrapInto(buf, c.wrapKey, b, c.cfg, c.writeState)
 	if err != nil {
 		return 0, err
 	}

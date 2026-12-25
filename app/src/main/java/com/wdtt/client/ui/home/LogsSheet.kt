@@ -57,7 +57,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
     // Errors first: that is what the journal is opened for.
     var errorsOnly by rememberSaveable { mutableStateOf(true) }
     val errors = remember(all) { LogErrors.only(all) }
-    val errorCount = remember(errors) { errors.count { !LogErrors.isMarker(it) } }
+    val errorCount = remember(errors) { errors.count(LogErrors::isError) }
     val lines = if (errorsOnly) errors else all
     val rows = remember(lines, errorsOnly) { journalRows(lines, errorsOnly) }
     val listState = rememberLazyListState()

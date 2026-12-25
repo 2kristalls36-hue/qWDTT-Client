@@ -117,7 +117,7 @@ object VkCallHashGenerator {
     private data class HttpHop(val token: String? = null, val nextUrl: String? = null)
 
     private fun obtainAccessTokenViaHttp(context: Context): String? {
-        val cookieHeader = VkAuthWebViewManager.buildVkCookieHeader()
+        val cookieHeader = com.wdtt.client.vkauth.VkSession.cookieHeader()
         if (cookieHeader.isBlank()) return null
 
         val client = OkHttpClient.Builder()

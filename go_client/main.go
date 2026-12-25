@@ -108,7 +108,6 @@ func main() {
 	diagKeyToken := flag.String("diag-key", "", "ключ диагностики сервера из ссылки (dk=)")
 	diagPortsFlag := flag.String("diag-ports", "", "порты сервера для проверки: dtls=56000,direct=56002,raw=56003")
 	diagAuto := flag.Bool("diag-auto", true, "проверять соединение автоматически, если туннель не поднимается")
-	diagTrigger := flag.String("diag-trigger", "", "файл-триггер: появился — запустить проверку (для приложения)")
 	credsCache := flag.String("creds-cache", "", "файл для TURN-кредов между запусками (VK Teams, см. creds_store.go)")
 	netKey := flag.String("net-key", "", "ключ текущей сети: креды прошлого запуска берутся только для той же сети")
 
@@ -324,7 +323,7 @@ func main() {
 	}()
 	go stats.RunLoop(shutdownCh)
 	diagCfg.TunnelReceiving = tunnelReceivingRecently
-	go diagWatchdog(ctx, diagCfg, stats, &pauseFlag, *diagAuto, *diagTrigger)
+	go diagWatchdog(ctx, diagCfg, stats, &pauseFlag, *diagAuto)
 
 	var disp *Dispatcher
 	if activeConnMode == "rawtun" {

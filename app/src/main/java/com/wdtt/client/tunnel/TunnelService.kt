@@ -100,8 +100,6 @@ class TunnelService : Service() {
     private var prepareJob: Job? = null
     private var lastWifiEventMs = 0L
     private var recoveringFromNetworkLoss = false
-    private var lastVpnReconnectAttemptMs = 0L
-    private var wasOnWifi = false
 
     override fun onCreate() {
         super.onCreate()
@@ -120,176 +118,75 @@ class TunnelService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            restoreTunnel()
+            startSaved(NotificationPhase.Restoring)
             return START_STICKY
         }
 
         when (intent.action) {
-            "START", "START_FORCED", "START_SAVED" -> {
-                updateNotification(NotificationPhase.Connecting())
-
-                val appContext = applicationContext
-                TunnelManager.scope.launch {
-                    try {
-                        val store = SettingsStore(appContext)
-                        SettingsStore.awaitMigrations(appContext)
-                        val basePeer = intent.getStringExtra("peer")?.takeIf { it.isNotEmpty() } ?: store.peer.first()
-                        val manualPortsEnabled = store.manualPortsEnabled.first()
-                        val connectionMode = SettingsStore.normalizeConnectionMode(
-                            intent.getStringExtra("connection_mode")?.takeIf { it.isNotEmpty() }
-                                ?: store.connectionMode.first()
-                        )
-                        val isRawTun = connectionMode == SettingsStore.CONNECTION_MODE_RAWTUN
-                        val serverDtlsPort = if (manualPortsEnabled) store.serverDtlsPort.first() else 56000
-                        // Raw и так всегда без DTLS (инвариант архитектуры, не опция) — если этот
-                        // переключатель читать безусловно, сохранённое значение от классического
-                        // VPN-режима "утекает" в rawtun: лишний -notls в cmd и лишняя плашка
-                        // "[СЕТЬ] Транспорт: без DTLS" на экране логов при активном Raw.
-                        val noDtlsEnabled = !isRawTun && store.noDtlsEnabled.first()
-                        val serverDirectPort = if (manualPortsEnabled) store.serverDirectPort.first() else 56002
-                        val serverRawPort = if (manualPortsEnabled) store.serverRawPort.first() else 56003
-                        val effectiveServerPort = when {
-                            isRawTun -> serverRawPort
-                            noDtlsEnabled -> serverDirectPort
-                            else -> serverDtlsPort
-                        }
-                        val peerWithPort = if (basePeer.isBlank()) basePeer
-                            else if (isRawTun || noDtlsEnabled) PeerAddress.withPort(basePeer, effectiveServerPort)
-                            else PeerAddress.ensurePort(basePeer, effectiveServerPort)
-                        val goDnsArg = intent.getStringExtra("go_dns_arg")?.takeIf { it.isNotEmpty() }
-                            ?: store.resolveGoDnsArg()
-                        val obfsMode = SettingsStore.normalizeObfsMode(
-                            intent.getStringExtra("obfs_mode")?.takeIf { it.isNotEmpty() }
-                                ?: store.obfsMode.first()
-                        )
-                        val socksPort = SettingsStore.normalizeSocksPort(
-                            intent.getIntExtra("socks_port", 0).takeIf { it > 0 }
-                                ?: store.socksPort.first()
-                        )
-                        val socksAuthEnabled = if (intent.hasExtra("socks_auth_enabled")) {
-                            intent.getBooleanExtra("socks_auth_enabled", false)
-                        } else {
-                            store.socksAuthEnabled.first()
-                        }
-                        val socksUsername = intent.getStringExtra("socks_username")
-                            ?: store.socksUsername.first()
-                        val socksPassword = intent.getStringExtra("socks_password")
-                            ?: store.socksPassword.first()
-                        
-                        val params = TunnelParams(
-                            peer = peerWithPort,
-                            vkHashes = intent.getStringExtra("vk_hashes")?.takeIf { it.isNotEmpty() } ?: store.vkHashes.first(),
-                            workersPerHash = intent.getIntExtra("workers_per_hash", 0).takeIf { it > 0 } ?: store.workersPerHash.first(),
-                            port = intent.getIntExtra("port", 0).takeIf { it > 0 } ?: store.listenPort.first(),
-                            sni = intent.getStringExtra("sni")?.takeIf { it.isNotEmpty() } ?: store.sni.first(),
-                            connectionPassword = intent.getStringExtra("connection_password")?.takeIf { it.isNotEmpty() } ?: store.connectionPassword.first(),
-                            protocol = intent.getStringExtra("protocol")?.takeIf { it.isNotEmpty() } ?: store.protocol.first(),
-                            vkAuthMode = intent.getStringExtra("vk_auth_mode")?.takeIf { it.isNotEmpty() } ?: store.vkAuthMode.first(),
-                            goDnsArg = goDnsArg,
-                            obfsMode = obfsMode,
-                            connectionMode = connectionMode,
-                            socksPort = socksPort,
-                            socksAuthEnabled = socksAuthEnabled,
-                            socksUsername = socksUsername,
-                            socksPassword = socksPassword,
-                            noDtls = noDtlsEnabled,
-                            turnTransport = store.turnTransport.first(),
-                            turnHosts = store.turnHosts.first(),
-                            detailedLogs = store.detailedLogs.first(),
-                            diagKey = store.diagKey.first(),
-                            diagPorts = diagPortsArg(basePeer, serverDtlsPort, serverDirectPort, serverRawPort)
-                        )
-                        launch(Dispatchers.Main) {
-                            startTunnel(
-                                params,
-                                forceStart = intent.action == "START_FORCED" || intent.action == "START_SAVED",
-                                preparedOffline = intent.getBooleanExtra(TunnelControl.EXTRA_PREPARED_OFFLINE, false),
-                            )
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        launch(Dispatchers.Main) { stopTunnel() }
-                    }
-                }
-            }
+            "START_SAVED" -> startSaved(NotificationPhase.Connecting(), intent.getBooleanExtra(TunnelControl.EXTRA_PREPARED_OFFLINE, false))
             "STOP" -> stopTunnel()
             ACTION_STOP_REVOKED -> stopTunnel(force = true)
-            "SWITCH_MODE" -> switchMode(intent.getStringExtra("connection_mode"))
         }
         return START_STICKY
     }
 
-    private fun restoreTunnel() {
-        updateNotification(NotificationPhase.Restoring)
-        
+    /** Starts the connection on the saved settings; [shown] — what the notification says meanwhile. */
+    private fun startSaved(shown: NotificationPhase, preparedOffline: Boolean = false) {
+        updateNotification(shown)
         val appContext = applicationContext
         TunnelManager.scope.launch {
-            try {
-                val store = SettingsStore(appContext)
+            val params = try {
                 SettingsStore.awaitMigrations(appContext)
-                val basePeer = store.peer.first()
-                val manualPortsEnabled = store.manualPortsEnabled.first()
-                val connectionModeRestore = SettingsStore.normalizeConnectionMode(store.connectionMode.first())
-                val isRawTunRestore = connectionModeRestore == SettingsStore.CONNECTION_MODE_RAWTUN
-                val serverDtlsPort = if (manualPortsEnabled) store.serverDtlsPort.first() else 56000
-                val noDtlsEnabled = !isRawTunRestore && store.noDtlsEnabled.first()
-                val serverDirectPort = if (manualPortsEnabled) store.serverDirectPort.first() else 56002
-                val serverRawPort = if (manualPortsEnabled) store.serverRawPort.first() else 56003
-                val effectiveServerPort = when {
-                    isRawTunRestore -> serverRawPort
-                    noDtlsEnabled -> serverDirectPort
-                    else -> serverDtlsPort
-                }
-                val peerWithPort = if (basePeer.isBlank()) basePeer
-                    else if (isRawTunRestore || noDtlsEnabled) PeerAddress.withPort(basePeer, effectiveServerPort)
-                    else PeerAddress.ensurePort(basePeer, effectiveServerPort)
-                val params = TunnelParams(
-                    peer = peerWithPort,
-                    vkHashes = store.vkHashes.first(),
-                    workersPerHash = store.workersPerHash.first(),
-                    port = store.listenPort.first(),
-                    sni = store.sni.first(),
-                    connectionPassword = store.connectionPassword.first(),
-                    vkAuthMode = store.vkAuthMode.first(),
-                    goDnsArg = store.resolveGoDnsArg(),
-                    obfsMode = SettingsStore.normalizeObfsMode(store.obfsMode.first()),
-                    connectionMode = SettingsStore.normalizeConnectionMode(store.connectionMode.first()),
-                    socksPort = SettingsStore.normalizeSocksPort(store.socksPort.first()),
-                    socksAuthEnabled = store.socksAuthEnabled.first(),
-                    socksUsername = store.socksUsername.first(),
-                    socksPassword = store.socksPassword.first(),
-                    noDtls = noDtlsEnabled,
-                    turnTransport = store.turnTransport.first(),
-                    turnHosts = store.turnHosts.first(),
-                    detailedLogs = store.detailedLogs.first(),
-                    diagKey = store.diagKey.first(),
-                    diagPorts = diagPortsArg(basePeer, serverDtlsPort, serverDirectPort, serverRawPort)
-                )
-                if (RestorePolicy.canRestore(params.peer, params.vkHashes, params.vkAuthMode)) {
-                    launch(Dispatchers.Main) {
-                        startTunnel(params)
-                    }
-                } else {
-                    launch(Dispatchers.Main) {
-                        stopTunnel()
-                    }
-                }
+                savedParams(SettingsStore(appContext))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                launch(Dispatchers.Main) {
-                    stopTunnel()
-                }
+                TunnelManager.addNetworkLog("[КЛИЕНТ] Ошибка чтения настроек: ${e.message}")
+                null
+            }
+            launch(Dispatchers.Main) {
+                // Started anew by the system there may be nothing to connect with.
+                val ready = params != null &&
+                    (shown != NotificationPhase.Restoring || RestorePolicy.canRestore(params.peer, params.vkHashes, params.vkAuthMode))
+                if (ready) startTunnel(params, preparedOffline) else stopTunnel(force = true)
             }
         }
+    }
+
+    private suspend fun savedParams(store: SettingsStore): TunnelParams {
+        val basePeer = store.peer.first()
+        val connectionMode = SettingsStore.normalizeConnectionMode(store.connectionMode.first())
+        val isRawTun = connectionMode == SettingsStore.CONNECTION_MODE_RAWTUN
+        return TunnelParams(
+            peer = when {
+                basePeer.isBlank() -> basePeer
+                isRawTun -> PeerAddress.withPort(basePeer, PeerAddress.RAW_PORT)
+                else -> PeerAddress.ensurePort(basePeer, PeerAddress.DTLS_PORT)
+            },
+            vkHashes = store.vkHashes.first(),
+            workersPerHash = store.workersPerHash.first(),
+            port = store.listenPort.first(),
+            connectionPassword = store.connectionPassword.first(),
+            vkAuthMode = store.vkAuthMode.first(),
+            goDnsArg = store.resolveGoDnsArg(),
+            obfsMode = SettingsStore.normalizeObfsMode(store.obfsMode.first()),
+            connectionMode = connectionMode,
+            socksPort = SettingsStore.normalizeSocksPort(store.socksPort.first()),
+            socksAuthEnabled = store.socksAuthEnabled.first(),
+            socksUsername = store.socksUsername.first(),
+            socksPassword = store.socksPassword.first(),
+            turnTransport = store.turnTransport.first(),
+            turnHosts = store.turnHosts.first(),
+            diagKey = store.diagKey.first(),
+            diagPorts = diagPortsArg(basePeer),
+        )
     }
 
     /**
      * Every start passes here: on a trusted Wi‑Fi network the connection is paused
      * right away instead of being brought up.
      */
-    private fun startTunnel(params: TunnelParams, forceStart: Boolean = false, preparedOffline: Boolean = false) {
+    private fun startTunnel(params: TunnelParams, preparedOffline: Boolean) {
         watchTrustedWifi()
         startGateJob?.cancel()
         startGateJob = TunnelManager.scope.launch {
@@ -299,7 +196,7 @@ class TunnelService : Service() {
                     trusted != null -> enterTrustedPause(trusted)
                     // The app expected the pause and asked VK nothing: that is done first.
                     preparedOffline -> prepareThenStart()
-                    else -> launchTunnel(params, forceStart)
+                    else -> launchTunnel(params)
                 }
             }
         }
@@ -328,48 +225,22 @@ class TunnelService : Service() {
                     TunnelManager.stopNotice.value = text
                     return@launch
                 }
-                onStartCommand(Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }, 0, 0)
+                startSaved(NotificationPhase.Connecting())
             }
         }
     }
 
-    private fun launchTunnel(params: TunnelParams, forceStart: Boolean) {
-        // Учитываем и невалидированный Wi‑Fi: иначе через секунду VALIDATED
-        // выглядит как «переход на Wi‑Fi» и стоп по опции убивает ручной старт.
-        wasOnWifi = isUnderlyingWifiActive() || isUnderlyingWifiPresent()
+    private fun launchTunnel(params: TunnelParams) {
+        // The service may still be the one of the previous connection.
+        isTunnelPaused = false
+        recoveringFromNetworkLoss = false
+        transportNetwork = defaultWatch.current() ?: transportNetwork
         updateNotification(NotificationPhase.Connecting())
         acquireWakeLock()
         acquireWifiLock()
 
-        TunnelManager.start(this, params, isSwitching = false, forceStart = forceStart)
+        TunnelManager.start(this, params)
         startStatsUpdater()
-    }
-
-    /**
-     * Смена режима (WG ↔ Raw) при включённом туннеле: сервис остаётся в
-     * foreground, туннель останавливается и сразу поднимается заново с
-     * сохранёнными настройками — как «Остановить» → «Подключить», но одним
-     * нажатием. SOCKS5 сюда не попадает: ему не нужен VPN, а обратному
-     * переходу нужно разрешение VPN — это делается обычной кнопкой.
-     */
-    private fun switchMode(rawMode: String?) {
-        val mode = SettingsStore.normalizeConnectionMode(rawMode ?: return)
-        if (mode == SettingsStore.CONNECTION_MODE_SOCKS) return
-        val current = TunnelManager.currentConnectionMode()
-        if (current == null || current == SettingsStore.CONNECTION_MODE_SOCKS) return
-        if (current == mode) return
-        val appContext = applicationContext
-        TunnelManager.scope.launch {
-            SettingsStore(appContext).saveConnectionMode(mode)
-            launch(Dispatchers.Main) {
-                val title = if (mode == SettingsStore.CONNECTION_MODE_RAWTUN) "Raw" else "WG"
-                updateJob?.cancel()
-                TunnelManager.stop(force = true)
-                TunnelManager.beginConnecting("Переключаемся на $title…")
-                updateNotification(NotificationPhase.Connecting())
-                onStartCommand(Intent(appContext, TunnelService::class.java).apply { action = "START_SAVED" }, 0, 0)
-            }
-        }
     }
 
     private fun stopTunnel(force: Boolean = false) {
@@ -533,10 +404,8 @@ class TunnelService : Service() {
      * адреса профиля, если он там есть (ссылки бота кладут реальный порт),
      * иначе из настроек.
      */
-    private fun diagPortsArg(basePeer: String, dtlsPort: Int, directPort: Int, rawPort: Int): String {
-        val dtls = PeerAddress.port(basePeer) ?: dtlsPort
-        return "dtls=$dtls,direct=$directPort,raw=$rawPort"
-    }
+    private fun diagPortsArg(basePeer: String): String =
+        "dtls=${PeerAddress.port(basePeer) ?: PeerAddress.DTLS_PORT},direct=${PeerAddress.DIRECT_PORT},raw=${PeerAddress.RAW_PORT}"
 
     private fun setupNetworkCallback() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -550,7 +419,6 @@ class TunnelService : Service() {
                 rememberNetworkFingerprint(network)
                 readAddresses(network)?.let { addressBaselines[network] = it }
                 refreshMobileUnderlying()
-                checkWifiStopOnTransition()
                 if (wasEmpty) {
                     if (isTunnelPaused) {
                         isTunnelPaused = false
@@ -577,7 +445,6 @@ class TunnelService : Service() {
                     if (wasMobileUnderlying) mobileUnderlyingNetwork = null
                     refreshMobileUnderlying(excluding = network)
                 }
-                checkWifiStopOnTransition()
                 if (activeNetworks.isEmpty() && TunnelManager.running.value && !isTunnelPaused) {
                     isTunnelPaused = true
                     recoveringFromNetworkLoss = true
@@ -600,7 +467,6 @@ class TunnelService : Service() {
                 val prev = networkFingerprints[network]
                 val next = rememberNetworkFingerprint(network)
                 if (prev == null || prev != next) refreshMobileUnderlying()
-                checkWifiStopOnTransition()
                 if (prev != null && prev != next) {
                     noteUnderlyingNetworkChange()
                 }
@@ -609,7 +475,6 @@ class TunnelService : Service() {
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 super.onLinkPropertiesChanged(network, linkProperties)
                 if (network !in activeNetworks) return
-                checkWifiStopOnTransition()
                 noteUnderlyingNetworkChange()
                 scheduleAddressCheck(network)
             }
@@ -623,31 +488,6 @@ class TunnelService : Service() {
             .build()
             
         connectivityManager?.registerNetworkCallback(request, networkCallback!!)
-        wasOnWifi = isUnderlyingWifiPresent()
-    }
-
-    /**
-     * Wi‑Fi для stop-on-Wi‑Fi: только валидированная сеть.
-     * Иначе на OnePlus Wi‑Fi уже в activeNetworks до переключения трафика.
-     */
-    private fun isUnderlyingWifiActive(): Boolean {
-        val cm = connectivityManager ?: return false
-        return activeNetworks.any { network ->
-            val caps = cm.getNetworkCapabilities(network) ?: return@any false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }
-    }
-
-    /** Wi‑Fi уже всплыл, но ещё может быть без VALIDATED (момент перед стопом). */
-    private fun isUnderlyingWifiPresent(): Boolean {
-        val cm = connectivityManager ?: return false
-        return activeNetworks.any { network ->
-            val caps = cm.getNetworkCapabilities(network) ?: return@any false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        }
     }
 
     private fun networkCapabilityFingerprint(caps: NetworkCapabilities): String {
@@ -769,20 +609,6 @@ class TunnelService : Service() {
         handleNetworkChange()
     }
 
-    private fun checkWifiStopOnTransition() {
-        val nowOnWifi = isUnderlyingWifiPresent()
-        val transitionedToWifi = nowOnWifi && !wasOnWifi
-        wasOnWifi = nowOnWifi
-        if (!transitionedToWifi || !TunnelManager.running.value) return
-
-        TunnelManager.scope.launch {
-            if (!SettingsStore(applicationContext).stopOnWifi.first()) return@launch
-            Log.d("TunnelService", "Подключились к Wi‑Fi — отключаем туннель по настройке")
-            TunnelManager.addNetworkLog("[СЕТЬ] Wi‑Fi: туннель отключён (опция «Отключать на Wi‑Fi»)")
-            launch(Dispatchers.Main) { stopTunnel() }
-        }
-    }
-
     private fun handleNetworkChange() {
         TunnelManager.scope.launch {
             if (recoveringFromNetworkLoss) {
@@ -799,14 +625,14 @@ class TunnelService : Service() {
             if (!TunnelManager.running.value || isTunnelPaused) return@launch
             TunnelManager.addNetworkLog("[СЕТЬ] Сеть появилась. Ждём подтверждения и стабилизации.")
             delay(5_000)
-            val validationDeadline = System.currentTimeMillis() + 25_000L
-            while (!hasValidatedUnderlyingNetwork() && System.currentTimeMillis() < validationDeadline) {
+            // However long it takes (a Wi‑Fi network with a sign-in page, a weak signal): the
+            // engine is stopped, and nothing else would start it again.
+            while (!hasValidatedUnderlyingNetwork()) {
                 if (!TunnelManager.running.value || isTunnelPaused) return@launch
                 delay(1_000)
             }
-            if (!TunnelManager.running.value || isTunnelPaused || !hasValidatedUnderlyingNetwork()) return@launch
+            if (!TunnelManager.running.value || isTunnelPaused) return@launch
             recoveringFromNetworkLoss = false
-            wasOnWifi = isUnderlyingWifiActive()
             performNetworkRecovery("сеть появилась")
         }
     }
@@ -1088,7 +914,7 @@ class TunnelService : Service() {
             updateNotification(NotificationPhase.Restoring)
             TunnelManager.addNetworkLog("[СОН] Туннель не ожил после пробуждения. Перезапускаем транспорт.")
             TunnelManager.networkConfirmed()
-            TunnelManager.restartTransport("пробуждение после сна", force = true)
+            TunnelManager.restartTransport("пробуждение после сна")
         }
     }
 
@@ -1140,69 +966,27 @@ class TunnelService : Service() {
     private fun startStatsUpdater() {
         updateJob?.cancel()
         updateJob = TunnelManager.scope.launch(Dispatchers.Main) {
-            // Сторож следит за пропажей уже поднятого VPN-интерфейса, а не за его
-            // отсутствием во время подключения (VK-креды и т.д.).
-            var wasEverUp = false
-            delay(1000)
+            val state = listOf(
+                TunnelManager.running, TunnelManager.isConnecting, TunnelManager.isReconnecting,
+                TunnelManager.connectionPipeline, TunnelManager.trafficDownMb, TunnelManager.pingMs,
+            )
+            kotlinx.coroutines.flow.combine(state) { }.collect { showState() }
+        }
+    }
 
-            val reconnectObserver = launch {
-                TunnelManager.isReconnecting.collectLatest { reconnecting ->
-                    if (reconnecting && TunnelManager.running.value && !isTunnelPaused) {
-                        updateNotification(NotificationPhase.Restoring)
-                    }
-                }
+    /** The notification follows the state of the connection; a connection that is over ends the service. */
+    private fun showState() {
+        // The service says itself what it waits for.
+        if (isTunnelPaused || recoveringFromNetworkLoss) return
+        when {
+            TunnelManager.isConnecting.value -> {
+                val stage = com.wdtt.client.lite.ConnectionStages.view(TunnelManager.connectionPipeline.value)
+                updateNotification(NotificationPhase.Connecting(stage?.takeIf { !it.failed }?.title))
             }
-
-            try {
-                while (isActive) {
-                    if (!TunnelManager.running.value && !isTunnelPaused) {
-                        if (TunnelManager.isReconnecting.value || TunnelManager.transportRestartInProgress) {
-                            delay(2000)
-                            continue
-                        }
-                        // Старт ещё идёт (вход по аккаунту VK, DNS…) — FGS нельзя убивать,
-                        // иначе Android снимает уведомление и усыпляет приложение.
-                        if (TunnelManager.isConnecting.value) {
-                            val stage = com.wdtt.client.lite.ConnectionStages.view(TunnelManager.connectionPipeline.value)
-                                ?.takeIf { !it.failed }?.title
-                            updateNotification(NotificationPhase.Connecting(stage))
-                            delay(2000)
-                            continue
-                        }
-                        // Туннель полностью остановлен (не на паузе) — убиваем сервис
-                        stopSelf()
-                        break
-                    }
-                    if (TunnelManager.running.value && !isTunnelPaused && !TunnelManager.isSocksModeActive()) {
-                        val helper = WireGuardHelper(applicationContext)
-                        when (helper.watchdogState()) {
-                            WireGuardHelper.WatchdogState.UP -> wasEverUp = true
-                            WireGuardHelper.WatchdogState.DISABLED_BY_EMPTY_WHITELIST -> Unit
-                            WireGuardHelper.WatchdogState.DOWN -> {
-                                if (wasEverUp) {
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastVpnReconnectAttemptMs >= 15_000) {
-                                        lastVpnReconnectAttemptMs = now
-                                        Log.w(
-                                            "TunnelService",
-                                            "VPN-интерфейс пропал — пробуем переподключение"
-                                        )
-                                        updateNotification(NotificationPhase.Restoring)
-                                        TunnelManager.reconnectAll("пропал VPN-интерфейс")
-                                        wasEverUp = false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!isTunnelPaused && !TunnelManager.isReconnecting.value) {
-                        updateNotification(NotificationPhase.Connected)
-                    }
-                    delay(2000)
-                }
-            } finally {
-                reconnectObserver.cancel()
-            }
+            TunnelManager.isReconnecting.value -> updateNotification(NotificationPhase.Restoring)
+            TunnelManager.running.value -> updateNotification(NotificationPhase.Connected)
+            // Ended by the manager: a stage has failed, the engine did not start.
+            else -> stopTunnel(force = true)
         }
     }
 

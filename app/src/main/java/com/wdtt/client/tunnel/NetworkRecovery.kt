@@ -80,7 +80,7 @@ internal class NetworkRestartLimiter(
     private val minGapMs: Long = 20_000L,
     private val maxInWindow: Int = 5,
     private val windowMs: Long = 300_000L,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     private val times = ArrayDeque<Long>()
 

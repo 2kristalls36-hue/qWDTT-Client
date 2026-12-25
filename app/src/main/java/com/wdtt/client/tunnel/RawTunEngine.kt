@@ -31,10 +31,7 @@ object RawTunEngine {
     var running: Boolean = false
         private set
 
-    private fun diag(message: String, isError: Boolean = false) {
-        Log.i(TAG, message)
-        runCatching { TunnelManager.addRawDiagLog(message, isError) }
-    }
+    private fun diag(message: String, isError: Boolean = false) = rawDiag(TAG, message, isError)
 
     suspend fun start(context: Context, ip: String, dnsCsv: String, mtu: Int, sockName: String) =
         mutex.withLock {
@@ -119,18 +116,6 @@ object RawTunEngine {
 
     suspend fun stop(context: Context) = mutex.withLock {
         withContext(Dispatchers.IO) { stopLocked(context) }
-    }
-
-    suspend fun prepareForReconnect() = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            running = false
-            reuseTunOnNextStart = false
-            activeIp = ""
-            activeDnsCsv = ""
-            activeMtu = 0
-            RawTunVpnService.instance?.closeTun()
-            diag("RAW TUN закрыт перед переподключением")
-        }
     }
 
     suspend fun prepareForTransportRestart() = mutex.withLock {

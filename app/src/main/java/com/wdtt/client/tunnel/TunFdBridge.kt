@@ -8,9 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private fun diag(message: String, isError: Boolean = false) {
-    Log.i("TunFdBridge", message)
-    runCatching { TunnelManager.addRawDiagLog(message, isError) }
+/** Steps of raising the VPN: to logcat, the failed ones also to the connection journal. */
+internal fun rawDiag(tag: String, message: String, isError: Boolean) {
+    if (!isError) { Log.i(tag, message); return }
+    Log.w(tag, message)
+    TunnelManager.addNetworkLog("[RAW] Ошибка: $message")
 }
 
 /**
@@ -35,6 +37,9 @@ private fun diag(message: String, isError: Boolean = false) {
  */
 object TunFdBridge {
     private const val TAG = "TunFdBridge"
+
+    private fun diag(message: String, isError: Boolean = false) = rawDiag(TAG, message, isError)
+
     private const val CONNECT_RETRY_DELAY_MS = 200L
     private const val MAX_ATTEMPTS = 25 // 25 × 200мс = 5с общего окна ожидания
 
@@ -68,7 +73,7 @@ object TunFdBridge {
                 return@withContext
             } catch (e: Exception) {
                 lastError = e
-                diag("sendOnce попытка #$attempt FAILED: ${e.javaClass.simpleName}: ${e.message}", isError = true)
+                diag("sendOnce попытка #$attempt FAILED: ${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 runCatching { client?.close() }
             }

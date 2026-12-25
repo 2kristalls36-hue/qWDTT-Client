@@ -1,7 +1,6 @@
 package com.wdtt.client.ui.components.control
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -127,25 +126,3 @@ private fun DrawScope.rolling(text: TextLayoutResult, from: Rect, box: Rect, shi
 
 /** Above and below a digit at rest there is more room than this share of its line. */
 private const val ROLL_EDGE = 0.14f
-
-@Composable
-internal fun DrawnCheck(tint: Color, modifier: Modifier) {
-    val instant = instantValues()
-    val progress = remember { Animatable(if (instant) 1f else 0f) }
-    LaunchedEffect(instant) {
-        if (instant) progress.snapTo(1f)
-        else progress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
-    }
-    Canvas(modifier) {
-        val unit = size.minDimension / 24f
-        val path = Path().apply {
-            moveTo(3.7f * unit, 12.3f * unit)
-            lineTo(9f * unit, 17.6f * unit)
-            lineTo(20.3f * unit, 6.3f * unit)
-        }
-        val measure = PathMeasure().apply { setPath(path, false) }
-        val shown = Path()
-        measure.getSegment(0f, measure.length * progress.value, shown, true)
-        drawPath(shown, tint, style = Stroke(2f * unit))
-    }
-}

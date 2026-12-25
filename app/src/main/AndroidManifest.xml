@@ -152,10 +152,9 @@
         <receiver
             android:name=".TunnelWidgetProvider"
             android:label="qWDTT Client"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="net.qwdttclient.app.ACTION_TOGGLE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

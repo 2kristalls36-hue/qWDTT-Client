@@ -17,18 +17,21 @@ object LogErrors {
     )
     private val eof = Regex("\\bEOF\\b")
 
+    /** The app's explanation of the error line right above it (ErrorHints). */
+    const val HINT_PREFIX = "[ПОДСКАЗКА] "
+
     /** A start, stop or exit marker of the journal. */
     fun isMarker(line: String): Boolean = line.startsWith("=====")
 
     fun isError(line: String): Boolean {
         if (isMarker(line)) return false
-        if (line.startsWith(TRANSITION_PREFIX)) return false
+        if (line.startsWith(TRANSITION_PREFIX) || line.startsWith(HINT_PREFIX)) return false
         val l = line.lowercase()
         return words.any { it in l } || eof.containsMatchIn(line)
     }
 
     /**
-     * The error lines, in order, with each marker that stands right before or right after
+     * The error lines and the hints to them, in order, with each marker that stands right before or right after
      * lines among which there is an error.
      */
     fun only(lines: List<String>): List<String> {
@@ -48,7 +51,7 @@ object LogErrors {
                 (i > 0 && !isMarker(lines[i - 1]) && stretch[i - 1]) ||
                     (i + 1 < lines.size && !isMarker(lines[i + 1]) && stretch[i + 1])
             } else {
-                error[i]
+                error[i] || line.startsWith(HINT_PREFIX)
             }
         }
     }

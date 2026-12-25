@@ -10,25 +10,24 @@ import (
 	"time"
 )
 
-var pktPool = sync.Pool{
-	New: func() interface{} {
-		return make([]byte, 2048)
-	},
-}
+const pktBufSize = 2048
+
+// pktPool хранит указатели на массивы: срез в интерфейсе — лишнее выделение
+// памяти на каждый возвращённый пакет.
+var pktPool = sync.Pool{New: func() any { return new([pktBufSize]byte) }}
 
 func getPktBuf(size int) []byte {
-	b := pktPool.Get().([]byte)
-	if cap(b) < size {
-		b = make([]byte, size)
+	if size > pktBufSize {
+		return make([]byte, size)
 	}
-	return b[:size]
+	return pktPool.Get().(*[pktBufSize]byte)[:size]
 }
 
 func putPktBuf(b []byte) {
-	if cap(b) < 2048 {
+	if cap(b) != pktBufSize {
 		return
 	}
-	pktPool.Put(b[:cap(b)])
+	pktPool.Put((*[pktBufSize]byte)(b[:pktBufSize]))
 }
 
 const (
@@ -50,6 +49,9 @@ const (
 	// worker'а, минуя обычную chunk-очередь. Иначе ACK может застрять за
 	// большим chunk'ом данных на медленном relay, и рост TCP-окна тормозится.
 	prioThreshold = 128
+
+	// dropLogEveryMS — как часто сообщать в журнал о потерянных пакетах.
+	dropLogEveryMS = 30_000
 )
 
 // chunkSizeFor — сколько подряд пакетов такого размера отправлять в один
@@ -108,15 +110,10 @@ type Dispatcher struct {
 	firstReadErr  uint32
 	firstWriteErr uint32
 
-	// Диагностика TUN-пути (rawtun): сколько пакетов реально прочитано из TUN,
-	// сколько ушло в воркеры (SendCh/PrioCh) и сколько молча дропнуто из-за
-	// перегрузки всех воркеров (строка ~358, putPktBuf без лога). Нужны, чтобы
-	// отличить "трафик из TUN не читается вообще" от "читается, но дропается
-	// из-за перегруженных воркеров" — оба выглядят одинаково снаружи (сервер
-	// не видит пакетов от клиента), но чинятся по-разному.
-	tunReadCount    atomic.Uint64
-	tunSentCount    atomic.Uint64
-	tunDroppedCount atomic.Uint64
+	// Пакеты из TUN, потерянные из-за перегрузки всех воркеров, и когда об этом
+	// последний раз писали в журнал (unix millis). Только readLoop.
+	tunDropped uint64
+	dropLogged int64
 
 	// api — стек для запросов приложения к API сервера через туннель (rawtun).
 	api atomic.Pointer[apiTunnel]
@@ -284,14 +281,6 @@ func (d *Dispatcher) readLoop() {
 		}
 		d.stats.TotalBytesUp.Add(int64(n))
 
-		if d.tunFile != nil {
-			c := d.tunReadCount.Add(1)
-			if c%200 == 0 {
-				rawDiagf("readLoop: прочитано из TUN=%d отправлено=%d дропнуто=%d",
-					c, d.tunSentCount.Load(), d.tunDroppedCount.Load())
-			}
-		}
-
 		if atomic.CompareAndSwapUint32(&d.firstPktUp, 0, 1) {
 			if d.tunFile != nil {
 				log.Printf("[ДИСП] [ДЕБАГ] Получен ПЕРВЫЙ пакет от TUN (%d байт)", n)
@@ -326,7 +315,6 @@ func (d *Dispatcher) readLoop() {
 		// rawtun: мелкий UDP (игры, голос, DNS) держим на одном воркере,
 		// чтобы пакеты одного потока не перемешивались между relay.
 		if d.tunFile != nil && d.pinner.send(d.workers, pkt, now) {
-			d.tunSentCount.Add(1)
 			d.mu.Unlock()
 			continue
 		}
@@ -354,9 +342,6 @@ func (d *Dispatcher) readLoop() {
 				}
 			}
 			if sentPrio {
-				if d.tunFile != nil {
-					d.tunSentCount.Add(1)
-				}
 				d.mu.Unlock()
 				continue
 			}
@@ -407,19 +392,16 @@ func (d *Dispatcher) readLoop() {
 			}
 		}
 
-		if sent {
-			if d.tunFile != nil {
-				d.tunSentCount.Add(1)
-			}
-		} else {
+		if !sent {
 			// Все workers перегружены — сдвигаем указатель, пакет дропается
 			d.rrIndex = (idx + 1) % nw
 			d.rrCount = 0
 			putPktBuf(pkt)
 			if d.tunFile != nil {
-				c := d.tunDroppedCount.Add(1)
-				if c == 1 || c%50 == 0 {
-					rawDiagf("readLoop: пакет из TUN ДРОПНУТ — все воркеры перегружены (дропнуто всего=%d)", c)
+				d.tunDropped++
+				if d.dropLogged == 0 || now-d.dropLogged >= dropLogEveryMS {
+					d.dropLogged = now
+					rawDiagf("readLoop: все потоки заняты, пакеты из TUN пропускаются (всего %d)", d.tunDropped)
 				}
 			}
 		}

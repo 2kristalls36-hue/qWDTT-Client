@@ -56,6 +56,7 @@ class VkLoginActivity : ComponentActivity() {
     // gesture) it is answered with a refusal, so the caller does not wait for the timeout.
     private var loginWaiter: CompletableDeferred<Result<Unit>>? = null
     private var loginHandled = false
+    private var web: WebView? = null
     private var loginFlowAttempt = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,6 +125,7 @@ class VkLoginActivity : ComponentActivity() {
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 page = this
+                                web = this
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -132,7 +134,6 @@ class VkLoginActivity : ComponentActivity() {
                                 webViewClient = object : WebViewClient() {
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                         loading = true
-                                        maybeCaptureDisplayName(view)
                                         maybeComplete(url.orEmpty())
                                     }
 
@@ -142,7 +143,6 @@ class VkLoginActivity : ComponentActivity() {
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         loading = false
-                                        maybeCaptureDisplayName(view)
                                         maybeComplete(url.orEmpty())
                                         injectLoginErrorWatcher(view)
                                         // Login flow fallbacks if stuck on broken VK ID page
@@ -152,7 +152,8 @@ class VkLoginActivity : ComponentActivity() {
                                                 (u.contains("error") || u.contains("blank") ||
                                                     u.contains("blocked"))
                                             ) {
-                                                retryLogin(view, "url=$u")
+                                                // Without the address itself: it carries the keys of the sign-in.
+                                                retryLogin(view, "страница ${android.net.Uri.parse(u).host}")
                                             }
                                         }
                                     }
@@ -162,7 +163,6 @@ class VkLoginActivity : ComponentActivity() {
                                         request: WebResourceRequest?,
                                     ): Boolean {
                                         val u = request?.url?.toString().orEmpty()
-                                        maybeCaptureDisplayName(view)
                                         maybeComplete(u)
                                         return false
                                     }
@@ -194,6 +194,13 @@ class VkLoginActivity : ComponentActivity() {
             loginWaiter?.complete(Result.failure(IllegalStateException("Вход отменён.")))
         }
         super.onDestroy()
+        // Otherwise the page keeps running in the background after the window is closed.
+        web?.let { page ->
+            web = null
+            (page.parent as? ViewGroup)?.removeView(page)
+            page.stopLoading()
+            page.destroy()
+        }
     }
 
     private fun retryLogin(view: WebView?, reason: String) {
@@ -227,27 +234,6 @@ class VkLoginActivity : ComponentActivity() {
             AppLog.i(TAG_ACT, "Login OK remixsid present")
             pendingLogin.getAndSet(null)?.complete(Result.success(Unit))
             finish()
-        }
-    }
-
-    private fun maybeCaptureDisplayName(view: WebView?) {
-        if (!VkSession.hasSessionCookie()) return
-        view ?: return
-        view.evaluateJavascript(CAPTURE_PROFILE_NAME_JS) { raw ->
-            val normalized = raw
-                ?.removePrefix("\"")
-                ?.removeSuffix("\"")
-                ?.replace("\\n", " ")
-                ?.replace("\\t", " ")
-                ?.replace("\\\"", "\"")
-                ?.replace("\\u003C", "<")
-                ?.replace("\\u003E", ">")
-                ?.replace("\\\\", "\\")
-                ?.trim()
-                .orEmpty()
-            if (normalized.isNotBlank()) {
-                VkSession.rememberDisplayName(normalized)
-            }
         }
     }
 
@@ -298,29 +284,6 @@ class VkLoginActivity : ComponentActivity() {
                 }
                 setInterval(check, 1200);
                 check();
-            })();
-        """
-
-        private const val CAPTURE_PROFILE_NAME_JS = """
-            (function() {
-                function text(v){ return (v || '').replace(/\s+/g, ' ').trim(); }
-                var candidates = [
-                    document.querySelector('[data-testid="top_profile_name"]'),
-                    document.querySelector('.top_profile_name'),
-                    document.querySelector('.TopNavBtn__profileName'),
-                    document.querySelector('.owner_name'),
-                    document.querySelector('.ProfileHeader__name'),
-                    document.querySelector('meta[property="og:title"]')
-                ];
-                for (var i = 0; i < candidates.length; i++) {
-                    var el = candidates[i];
-                    if (!el) continue;
-                    var val = el.content ? text(el.content) : text(el.textContent);
-                    if (val && val.toLowerCase() !== 'вконтакте' && val.toLowerCase() !== 'vk') return val;
-                }
-                var title = text(document.title || '');
-                title = title.replace(/\s+\|\s+(ВКонтакте|VK)$/i, '').trim();
-                return title;
             })();
         """
 

@@ -23,7 +23,8 @@ import kotlin.random.Random
  */
 object GoDnsProbe {
     private const val PROBE_HOST = "login.vk.ru"
-    private const val DNS_PORT = 53
+    /** Replaced in tests: port 53 is not theirs to open. */
+    @Volatile internal var dnsPort = 53
     private val dnsMessageType = "application/dns-message".toMediaType()
 
     data class Result(
@@ -227,7 +228,7 @@ object GoDnsProbe {
             DatagramSocket().use { socket ->
                 socket.soTimeout = timeoutMs.coerceIn(500, 5000)
                 val addr = InetAddress.getByName(serverIp)
-                socket.send(DatagramPacket(query, query.size, addr, DNS_PORT))
+                socket.send(DatagramPacket(query, query.size, addr, dnsPort))
 
                 val buf = ByteArray(512)
                 val response = DatagramPacket(buf, buf.size)

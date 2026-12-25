@@ -182,7 +182,6 @@ object VkCallLiveness {
                 else -> State.Unknown("VK $code: $msg")
             }
         }
-        val resp = json.optJSONObject("response") ?: return State.Unknown("нет response")
-        return State.Alive
+        return if (json.optJSONObject("response") != null) State.Alive else State.Unknown("нет response")
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -122,7 +123,8 @@ object ServerPing {
         state.value[host]?.let { if (last != null && now - last < FRESH_MS) return it }
         measuredAt[host] = now
         val r = withContext(Dispatchers.IO) { probe(host, port, network) }
-        state.value = state.value + (host to r)
+        // Several servers are measured at once.
+        state.update { it + (host to r) }
         return r
     }
 

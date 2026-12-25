@@ -256,7 +256,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                         ensureActive(context, settingsStore, store)
                         Toast.makeText(context, "Подписка добавлена.", Toast.LENGTH_SHORT).show()
                     }.onFailure {
-                        Toast.makeText(context, it.message ?: "Не удалось загрузить подписку.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, (it as? com.wdtt.client.SubscriptionError)?.message ?: "Не удалось загрузить подписку.", Toast.LENGTH_LONG).show()
                     }
                 }
             }),
@@ -274,17 +274,17 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             onAdd = { checks ->
                 scope.launch {
                     val single = parsed.profiles.singleOrNull()
-                    if (single != null) {
+                    // The server answers go to the ids the profiles are kept with.
+                    val ids = if (single != null) {
                         store.saveProfile(single)
+                        mapOf(single.id to single.id)
                     } else {
-                        // Same ids as in the preview, so the server answers stay attached to them.
-                        val groupId = store.resolveGroupIdForImport(parsed.suggestedName?.ifBlank { null } ?: "Импорт")
-                        parsed.profiles.forEach { store.saveProfile(it.copy(groupId = groupId)) }
+                        store.importProfiles(parsed.profiles)
                     }
                     // Keep what the server reported, so the profile shows its subscription right away.
                     val lite = LiteSettings(context)
                     checks.forEach { (id, c) ->
-                        if (c is com.wdtt.client.lite.ProfileStatusClient.Check.Ok) lite.saveSubscription(id, c.info)
+                        if (c is com.wdtt.client.lite.ProfileStatusClient.Check.Ok) lite.saveSubscription(ids[id] ?: id, c.info)
                     }
                     pending = null
                     ensureActive(context, settingsStore, store)

@@ -1,10 +1,8 @@
 package com.wdtt.client.ui.components.surface
 
-import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
@@ -74,6 +72,8 @@ internal object EdgeLight {
      */
     private fun paint(shader: Shader) = Paint().apply { isAntiAlias = false; isDither = true; this.shader = shader }
 
+    private fun masked(colours: Shader, keep: Shader) = MaskedLight(colours, keep, antiAlias = false)
+
     private fun alpha(share: Float) = (255 * share.coerceIn(0f, 1f)).toInt()
 
     private fun black(alpha: Float) = Color.Black.copy(alpha = alpha.coerceIn(0f, 1f)).toArgb()
@@ -121,28 +121,28 @@ internal object EdgeLight {
             lineTo(r + run, h - i)
         }
 
-        private fun tailPaint(from: Float, to: Float, look: LevelLook, alpha: Float) = paint(ComposeShader(
+        private fun tailPaint(from: Float, to: Float, look: LevelLook, alpha: Float) = masked(
             LinearGradient(0f, from, 0f, to, colors(look.near, look.left, alpha), AT, Shader.TileMode.CLAMP),
             RadialGradient(r, from, run, intArrayOf(black(TURN), black(TURN * 0.42f), 0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP),
-            PorterDuff.Mode.DST_IN,
-        ))
+        )
 
-        private fun cornerPaint(cy: Float, look: LevelLook, alpha: Float, up: Boolean): Paint {
+        private fun cornerPaint(cy: Float, look: LevelLook, alpha: Float, up: Boolean): MaskedLight {
             // From the left (half a turn) to the top (three quarters) or to the bottom (a quarter).
             val turn = if (up) floatArrayOf(0.5f, 0.75f) else floatArrayOf(0.25f, 0.5f)
             val fade = intArrayOf(black(1f), black(TURN)).let { if (up) it else it.reversedArray() }
-            return paint(ComposeShader(ring(r, cy, r, out, colors(look.near, look.left, alpha)), SweepGradient(r, cy, fade, turn), PorterDuff.Mode.DST_IN))
+            return masked(ring(r, cy, r, out, colors(look.near, look.left, alpha)), SweepGradient(r, cy, fade, turn))
         }
 
         /** [share] of the light round the card; its lit edge is always whole. */
         fun DrawScope.draw(share: Float = 1f) = drawIntoCanvas {
             val c = it.nativeCanvas
-            for (p in arrayOf(side, top, bottom, upper, lower)) p.alpha = alpha(share)
+            side.alpha = alpha(share)
+            for (p in arrayOf(top, bottom, upper, lower)) p.alpha = alpha(share)
             if (h > 2 * r) c.drawRect(-out, r, 0f, h - r, side)
-            c.drawRect(-out, -out, r, r, upper)
-            c.drawRect(-out, h - r, r, h + out, lower)
-            c.drawRect(r, -out, r + run, 0f, top)
-            c.drawRect(r, h, r + run, h + out, bottom)
+            upper.rect(c, -out, -out, r, r)
+            lower.rect(c, -out, h - r, r, h + out)
+            top.rect(c, r, -out, r + run, 0f)
+            bottom.rect(c, r, h, r + run, h + out)
             c.drawPath(contour, edge)
         }
 
@@ -179,13 +179,12 @@ internal object EdgeLight {
             fun colour(share: Float, mask: Float) =
                 lerp(near, wide, share).copy(alpha = alpha * (1f - share) * (1f - share) * mask).toArgb()
 
-            val straight = paint(ComposeShader(
+            val straight = masked(
                 LinearGradient(0f, 0f, 0f, -reach, IntArray(STOPS) { colour(stopAt(it), 1f) }, null, Shader.TileMode.CLAMP),
                 RadialGradient(0f, 0f, rx, IntArray(STOPS) { black(mask(cx + rx * stopAt(it), 0f)) }, null, Shader.TileMode.CLAMP).apply {
                     setLocalMatrix(Matrix().apply { setScale(1f, ry / rx); postTranslate(cx, 0f) })
                 },
-                PorterDuff.Mode.DST_IN,
-            ))
+            )
             val left = corner(r, fromLeft = true)
             val right = corner(half * 2f - r, fromLeft = false)
 
@@ -193,7 +192,7 @@ internal object EdgeLight {
              * Out from the corner — as the light stands where the corner begins, so there is no
              * seam; round it — as it would have gone on along the edge. Null: none reaches it.
              */
-            private fun corner(at: Float, fromLeft: Boolean): Paint? {
+            private fun corner(at: Float, fromLeft: Boolean): MaskedLight? {
                 val start = mask(at, 0f)
                 if (r < 1f || start <= 0.004f) return null
                 val end = r + reach
@@ -212,7 +211,7 @@ internal object EdgeLight {
                 // Nothing where the sweep closes, at the right: before its first stop it repeats that one.
                 val sweep = if (fromLeft) SweepGradient(at, r, round, turn)
                     else SweepGradient(at, r, intArrayOf(0, 0) + round, floatArrayOf(0f, 0.5f) + turn)
-                return paint(ComposeShader(out, sweep, PorterDuff.Mode.DST_IN))
+                return masked(out, sweep)
             }
         }
 
@@ -239,9 +238,9 @@ internal object EdgeLight {
             val strength = (alpha * 255f).toInt().coerceIn(0, 255)
             for (g in glows) {
                 g.straight.alpha = strength
-                c.drawRect(r, -g.reach, half * 2f - r, 0f, g.straight)
-                g.left?.let { it.alpha = strength; c.drawRect(0f, -g.reach, r, r, it) }
-                g.right?.let { it.alpha = strength; c.drawRect(half * 2f - r, -g.reach, half * 2f, r, it) }
+                g.straight.rect(c, r, -g.reach, half * 2f - r, 0f)
+                g.left?.let { it.alpha = strength; it.rect(c, 0f, -g.reach, r, r) }
+                g.right?.let { it.alpha = strength; it.rect(c, half * 2f - r, -g.reach, half * 2f, r) }
             }
             c.restore()
         }

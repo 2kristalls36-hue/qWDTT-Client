@@ -142,7 +142,10 @@ fun LiquidGlassPanel(
     // One compiled lens for every panel: each sets its own values just before making its
     // effect (the effect keeps a copy). Compiling one per panel took a moment on the main
     // thread for every row with a switch scrolled into view, and for the header plate.
-    val shader = if (LiquidGlass.refracts) GlassShader.shared else null
+    // Only whether there is a lens, never the lens itself: a RuntimeShader kept by the drawing
+    // code below is cast to its class before any check of the version, and before Android 13
+    // there is no such class (1.6.0 closed on the first screen there).
+    val lens = LiquidGlass.refracts
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
     Box(modifier.onGloballyPositioned { position = it.positionInRoot() }) {
@@ -150,8 +153,7 @@ fun LiquidGlassPanel(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    val s = shader
-                    if (s == null) {
+                    if (!lens) {
                         // The simpler glass: frosted where the system can, kept to its shape.
                         clip = true
                         this.shape = shape
@@ -163,7 +165,7 @@ fun LiquidGlassPanel(
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         renderEffect = GlassShader.effect(
-                            s, size.width, size.height, radiusPx, density.density, time, tint, dark,
+                            size.width, size.height, radiusPx, density.density, time, tint, dark,
                             bezelPx = with(density) { bezel.toPx() },
                             depthPx = with(density) { depth.toPx() },
                             zoom = zoom,
@@ -180,7 +182,7 @@ fun LiquidGlassPanel(
                 }
                 .drawBehind {
                     if (underlay != null) drawRect(underlay())
-                    if (shader == null) {
+                    if (!lens) {
                         // Without the lens a glass still magnifies a little (the droplet as
                         // much as it asks for).
                         val k = 1f + zoom + 0.03f
@@ -192,7 +194,7 @@ fun LiquidGlassPanel(
                     }
                 },
         )
-        if (shader == null) {
+        if (!lens) {
             // Over the frost, sharp: the veil, the slab's light and shade, the fringe, the rim.
             androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
                 simpleGlass(
@@ -421,15 +423,15 @@ internal object GlassShader {
         }
     """
 
-    /** Compiled once, on first use (the first glass drawn: the tab bar). */
-    val shared: RuntimeShader by lazy { RuntimeShader(SRC) }
+    /** Compiled once, on first use (the first glass drawn: the tab bar). Stays inside this object. */
+    private val shared: RuntimeShader by lazy { RuntimeShader(SRC) }
 
     fun effect(
-        shader: RuntimeShader,
         w: Float, h: Float, radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean,
         bezelPx: Float, depthPx: Float, zoom: Float, blurPx: Float, fringeK: Float, rim: Color?,
         steep: Boolean, dispersion: Float, verticalBend: Float, sideBend: Float, lensing: Float,
     ): RenderEffect {
+        val shader = shared
         shader.setFloatUniform("size", w, h)
         shader.setFloatUniform("radius", radius.coerceAtMost(minOf(w, h) / 2f))
         shader.setFloatUniform("dp", dp)

@@ -131,6 +131,16 @@ jobs:
         if: env.BETA != 'true'
         run: ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
 
+      # 1.5.1 and 1.6.0 closed on the first screen of Android 10: a class of Android 13 in the
+      # code after R8, which no unit test sees.
+      - name: Check the APK for classes older Android does not have
+        shell: bash
+        run: |
+          for apk in app/build/outputs/apk/release/*.apk; do
+            python3 tools/check_old_android.py "$apk" \
+              "$ANDROID_HOME/platforms/android-35/data/api-versions.xml" "$ANDROID_HOME/build-tools/35.0.0/dexdump"
+          done
+
       - name: Verify signatures and name APKs
         shell: bash
         run: |

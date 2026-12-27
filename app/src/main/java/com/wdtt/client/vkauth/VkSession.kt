@@ -9,10 +9,19 @@ import kotlinx.coroutines.withContext
 /** Cookie helpers for VK login WebView → calls.start. */
 object VkSession {
 
+    /**
+     * The cookies of the system's WebView; null when there is none at the moment: removed,
+     * switched off, or being updated by the store. Asking for them throws then, and the app
+     * closed on its first screen. Without a WebView nobody is signed in.
+     */
+    fun cookies(): CookieManager? = runCatching { CookieManager.getInstance() }
+        .onFailure { android.util.Log.w("VkSession", "No WebView: ${it.javaClass.simpleName}") }
+        .getOrNull()
+
     fun hasSessionCookie(): Boolean = remixSid().length >= 8
 
     fun remixSid(): String {
-        val cm = CookieManager.getInstance()
+        val cm = cookies() ?: return ""
         val raw = listOf(
             cm.getCookie("https://vk.com"),
             cm.getCookie("https://vk.ru"),
@@ -30,7 +39,7 @@ object VkSession {
     }
 
     fun cookieHeader(): String {
-        val cm = CookieManager.getInstance()
+        val cm = cookies() ?: return ""
         val domains = listOf(
             "https://vk.com",
             "https://vk.ru",
@@ -55,8 +64,8 @@ object VkSession {
         // The VK API token belongs to the account signed out of.
         com.wdtt.client.VkCallLiveness.forgetToken()
         withContext(Dispatchers.Main) {
+            val cm = cookies() ?: return@withContext
             suspendCancellableCoroutine { cont ->
-                val cm = CookieManager.getInstance()
                 cm.removeAllCookies {
                     cm.flush()
                     if (cont.isActive) cont.resume(Unit)

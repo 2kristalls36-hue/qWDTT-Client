@@ -1,8 +1,6 @@
 package com.wdtt.client.ui.home
 
-import android.graphics.ComposeShader
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
@@ -13,6 +11,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wdtt.client.ui.components.surface.MaskedLight
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -115,7 +114,7 @@ internal class EclipseLight {
 internal class LightRing(private val inner: Dp, private val outer: Dp, private val pow: Float) {
     private val colors = IntArray(EclipseLight.STEPS + 1)
     private val stops = FloatArray(EclipseLight.STEPS + 1) { it / EclipseLight.STEPS.toFloat() }
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+    private val paint = MaskedLight(antiAlias = true)
     private var fade: Shader? = null
     private var fadeFor = Float.NaN
     private var fadeReach = Float.NaN
@@ -145,10 +144,10 @@ internal class LightRing(private val inner: Dp, private val outer: Dp, private v
             val c = if (tint > 0f) EclipseLight.mix(hue[i], -1, tint) else hue[i]
             colors[i] = (c and 0xFFFFFF) or ((at[i] * alpha * 255f).toInt().coerceIn(0, 255) shl 24)
         }
-        paint.shader = ComposeShader(SweepGradient(center.x, center.y, colors, stops), fade!!, PorterDuff.Mode.DST_IN)
+        paint.set(SweepGradient(center.x, center.y, colors, stops), fade!!)
         val c = center
         val r = radius
-        drawIntoCanvas { it.nativeCanvas.drawCircle(c.x, c.y, r, paint) }
+        drawIntoCanvas { paint.circle(it.nativeCanvas, c.x, c.y, r) }
     }
 
     private fun shade(a: Float) = (a * 255f).toInt().coerceIn(0, 255) shl 24

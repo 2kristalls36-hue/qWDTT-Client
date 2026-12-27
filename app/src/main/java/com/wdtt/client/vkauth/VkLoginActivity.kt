@@ -63,7 +63,16 @@ class VkLoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         active = this
         loginWaiter = pendingLogin.get()
-        CookieManager.getInstance().setAcceptCookie(true)
+        val cookies = VkSession.cookies()
+        if (cookies == null) {
+            // No WebView in the system: there is nothing to show the page in.
+            pendingLogin.getAndSet(null)?.complete(
+                Result.failure(IllegalStateException("Не удалось открыть вход в VK.")),
+            )
+            finish()
+            return
+        }
+        cookies.setAcceptCookie(true)
 
         val title = "Вход в VK"
         val startUrl = VkSession.loginStartUrl(0)

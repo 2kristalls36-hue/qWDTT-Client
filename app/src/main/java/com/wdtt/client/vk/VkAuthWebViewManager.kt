@@ -836,9 +836,10 @@ object VkAuthWebViewManager {
     }
 
     fun clearVkAuthCookies() {
-        val cm = CookieManager.getInstance()
-        cm.removeAllCookies(null)
-        cm.flush()
+        VkSession.cookies()?.run {
+            removeAllCookies(null)
+            flush()
+        }
         // The VK API token belongs to the session dropped here.
         VkCallLiveness.forgetToken()
     }
@@ -1054,6 +1055,13 @@ class VkAuthActivity : ComponentActivity() {
         joinHash = joinHashExtra
         if (screenMode == VkAuthScreenMode.JOIN_CALL && joinHash.length < 8) {
             VkAuthWebViewManager.notifyTurnResult(Result.failure(IllegalArgumentException("Некорректный VK-хеш")))
+            finish()
+            return
+        }
+
+        if (VkSession.cookies() == null) {
+            // No WebView in the system: there is nothing to show the page in.
+            VkAuthWebViewManager.notifyTurnResult(Result.failure(IllegalStateException("Не удалось открыть вход в VK.")))
             finish()
             return
         }

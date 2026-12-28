@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,15 +98,16 @@ internal val RecordingFilm = GuideFilm(
 private fun BoxScope.SettingsPicture(at: () -> Float) {
     val scheme = MaterialTheme.colorScheme
     val coffee = if (com.wdtt.client.ui.theme.isDarkSurface()) SupportColors.Night else SupportColors.Day
-    // The end of the list: the last rows of «Обучение», the coffee and the button.
+    // The end of the list: the end of the updates, the coffee and the two buttons.
     Column(
-        Modifier.align(Alignment.TopCenter).offset(y = (-31).dp).wrapContentSize(unbounded = true).size(228.dp, 221.dp).background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(18.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.align(Alignment.TopCenter).offset(y = (-31).dp).size(228.dp, 175.dp).background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
     ) {
-        for (film in listOf(com.wdtt.client.ui.welcome.WelcomeShow.TITLE, UserGuide.Start.film.title, UserGuide.Profiles.film.title, UserGuide.Bypass.film.title, GuideText.TITLE)) OpenRow(film, 33)
+        for (w in listOf(120, 186, 150)) Bar(w.dp, 6.dp)
+        Box(Modifier.fillMaxWidth().height(36.dp)) { GuideButton("Проверить обновления", main = false) }
     }
     Column(
-        Modifier.align(Alignment.TopCenter).offset(y = 204.dp).size(228.dp, 104.dp).background(coffee.container, RoundedCornerShape(18.dp)).padding(12.dp),
+        Modifier.align(Alignment.TopCenter).offset(y = 156.dp).size(228.dp, 104.dp).background(coffee.container, RoundedCornerShape(18.dp)).padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
@@ -119,6 +119,7 @@ private fun BoxScope.SettingsPicture(at: () -> Float) {
         }
         Box(Modifier.fillMaxWidth().height(32.dp).background(coffee.button, RoundedCornerShape(12.dp)), Alignment.Center) { Label(SupportText.ACTION, 12.sp, weight = FontWeight.SemiBold, color = coffee.onButton) }
     }
+    Box(Modifier.align(Alignment.TopCenter).offset(y = 272.dp).size(228.dp, 40.dp)) { GuideButton(TrainingText.TITLE, main = false) }
     Box(Modifier.align(Alignment.TopCenter).offset(y = 322.dp).size(228.dp, 40.dp).graphicsLayer { scaleX = 1 - 0.04f * pressAt(at(), 0.5f); scaleY = scaleX }) { GuideButton(ReportText.ENTRY, main = false) }
 }
 

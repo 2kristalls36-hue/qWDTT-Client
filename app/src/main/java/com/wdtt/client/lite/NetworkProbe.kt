@@ -226,6 +226,14 @@ object Whitelists {
     internal const val BUSY_WAIT_MS = 30 * 60_000L
     /** Whitelists appearing on a network already checked: checked once more after this. */
     internal const val CONFIRM_MS = 2_000L
+    /**
+     * Nothing answered: asked again this many times, [CONFIRM_MS] apart, before «no internet»
+     * is said. Requests can all fail at once for a moment on a network that works (report 5:
+     * the badge stood grey for a minute while the tunnel went on over the same network).
+     */
+    internal const val EMPTY_RETRIES = 2
+    /** With no internet found, the open screen looks again this soon instead of [KEEP_MS]. */
+    internal const val EMPTY_KEEP_MS = 10_000L
     /** On Wi‑Fi the mobile network is brought up for the check: less often. */
     internal const val KEEP_WIFI_MS = 10 * 60_000L
     /** How long the system is given to bring the mobile network up. */
@@ -242,6 +250,10 @@ object Whitelists {
     private var checkedAt = 0L
     /** Whether the system found the internet on the network when it was checked. */
     private var checkedValidated = true
+    /** The last check of [checkedFor] found no internet. */
+    private var checkedEmpty = false
+    /** Why the last request failed (the class of the error only), for the journal. */
+    @Volatile private var lastFailure: String? = null
     private var lastLogged: String? = null
     /** The network the last request was for: the remembered finding is shown once per network. */
     private val seenOn = MutableStateFlow<Network?>(null)
@@ -402,8 +414,12 @@ object Whitelists {
         lock.withLock {
             val now = android.os.SystemClock.elapsedRealtime()
             // A recent check is enough, unless the system's own finding on the network changed.
-            if (checkedFor == info.network && now - checkedAt < KEEP_MS && checkedValidated == info.validated) return
-            var v = probeWhenFree(context) { probe(info.network) } ?: return
+            val known = checkedFor == info.network
+            val keep = if (checkedEmpty) EMPTY_KEEP_MS else KEEP_MS
+            if (known && now - checkedAt < keep && checkedValidated == info.validated) return
+            // Known to have no internet: one look is enough until something answers.
+            val retries = if (known && checkedEmpty) 0 else EMPTY_RETRIES
+            var v = probeWhenFree(context) { ask(info.network, retries) { current(info) } } ?: return
             // Whitelists coming up on a network that had none: a short drop of the network
             // looks the same for a moment, so it is checked once more.
             if (v == Verdict.Detected && !state.value && checkedFor == info.network) {
@@ -411,9 +427,10 @@ object Whitelists {
                 v = probeWhenFree(context) { probe(info.network) } ?: return
             }
             // Still the network checked (it may have changed meanwhile).
-            if (!simulated && (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null)) {
+            if (!simulated && current(info)) {
                 state.value = v == Verdict.Detected
                 checkedFor = info.network
+                checkedEmpty = v == Verdict.NoInternet
                 checkedAt = android.os.SystemClock.elapsedRealtime()
                 checkedValidated = info.validated
                 foundAt = System.currentTimeMillis()
@@ -426,6 +443,21 @@ object Whitelists {
         }
     }
 
+    /** Still the network the check is about. */
+    private fun current(info: DefaultNetwork.Info) =
+        DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null
+
+    /** The services asked; with no answer at all, asked again up to [retries] times while [wanted]. */
+    private suspend fun ask(network: Network?, retries: Int, wanted: () -> Boolean): Verdict {
+        var v = probe(network)
+        var left = retries
+        while (v == Verdict.NoInternet && left-- > 0 && wanted()) {
+            delay(CONFIRM_MS)
+            v = probe(network)
+        }
+        return v
+    }
+
     private suspend fun checkOverWifi(context: Context, info: DefaultNetwork.Info) = lock.withLock {
         val now = android.os.SystemClock.elapsedRealtime()
         if (checkedAt != 0L && now - checkedAt < KEEP_WIFI_MS) return@withLock
@@ -434,7 +466,7 @@ object Whitelists {
             try {
                 overCellular(context) { network ->
                     over = network
-                    probe(network)
+                    ask(network, EMPTY_RETRIES) { current(info) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -445,9 +477,10 @@ object Whitelists {
         // Done (also without a mobile network): not asked again at once.
         checkedAt = android.os.SystemClock.elapsedRealtime()
         // Still on Wi‑Fi (the device may have moved to the mobile network meanwhile).
-        if (!simulated && (DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null)) {
+        if (!simulated && current(info)) {
             state.value = v == Verdict.Detected
             checkedFor = over
+            checkedEmpty = v == Verdict.NoInternet
             if (v != null) {
                 foundAt = System.currentTimeMillis()
                 foundOverWifi = true
@@ -506,7 +539,8 @@ object Whitelists {
         if (line == lastLogged) return
         lastLogged = line
         val s = (android.os.SystemClock.elapsedRealtime() - startedAt) / 100 / 10.0
-        RawLog.add("$line ($s с)")
+        val why = lastFailure?.takeIf { line.endsWith(said(Verdict.NoInternet)) }?.let { "; $it" }.orEmpty()
+        RawLog.add("$line ($s с$why)")
     }
 
     /** The mobile operator (MCC and MNC), blank when unknown: the findings are kept by it. */
@@ -597,7 +631,8 @@ object Whitelists {
                 useCaches = false
             }
             conn.responseCode in 100..599
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            lastFailure = e.javaClass.simpleName
             // Errors too (seen from the system's own HTTP code): a probe never takes the app down.
             false
         } finally {
@@ -621,6 +656,8 @@ object Whitelists {
         checkedFor = null
         checkedAt = 0L
         checkedValidated = true
+        checkedEmpty = false
+        lastFailure = null
         foundAt = 0L
         foundSince = 0L
         foundOverWifi = false
@@ -681,8 +718,15 @@ fun rememberWhitelists(active: Boolean): Whitelists.Notice? {
         if (!checking) return@LaunchedEffect
         // Repeated while the screen stays in view; the check itself skips a recent one.
         visibleCheck.value = Whitelists.request(context, network)
+        var waited = 0L
         while (network.network != null) {
-            delay(if (network.cellular) Whitelists.KEEP_MS else Whitelists.KEEP_WIFI_MS)
+            val step = if (network.cellular) Whitelists.EMPTY_KEEP_MS else Whitelists.KEEP_WIFI_MS
+            delay(step)
+            waited += step
+            // No internet found: looked for again soon, not left grey for the whole minute.
+            val grey = Whitelists.notice.value?.badge == Whitelists.Badge.Unknown
+            if (network.cellular && !grey && waited < Whitelists.KEEP_MS) continue
+            waited = 0L
             Whitelists.request(context, network)
         }
     }

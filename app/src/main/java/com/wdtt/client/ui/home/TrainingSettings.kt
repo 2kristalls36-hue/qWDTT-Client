@@ -25,35 +25,54 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.wdtt.client.ui.components.control.ArdttButton
+import com.wdtt.client.ui.components.control.ArdttButtonVariant
+import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 
 internal object TrainingText {
     const val TITLE = "Обучение"
 }
 
-/** «Обучение»: every film of the application in one list; a tap opens the film at once. [recording]: this build can record the work of the application. */
+/** The key of the list itself, among the keys of the films. */
+private const val LIST = "list"
+
+/**
+ * «Обучение»: one button in the settings; the films are in a list in the window of the training. A film
+ * closed goes back to the list. [recording]: this build can record the work of the application.
+ */
 @Composable
-internal fun TrainingSection(recording: Boolean = com.wdtt.client.report.ReportSender.available) {
-    // The key of the open film: a name survives the rotation of a tablet.
+internal fun TrainingEntry(modifier: Modifier = Modifier, recording: Boolean = com.wdtt.client.report.ReportSender.available) {
+    // The list or the key of the open film: a name survives the rotation of a tablet.
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Section(TrainingText.TITLE) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Simple mode is still and flat: the film is not for it.
-            if (!com.wdtt.client.ui.LocalSimpleMode.current) FilmRow(com.wdtt.client.ui.welcome.WelcomeShow.TITLE) { com.wdtt.client.ui.welcome.WelcomeShow.start() }
-            UserGuide.entries.forEach { guide -> FilmRow(guide.film.title) { open = guide.key } }
-            if (recording) FilmRow(GuideText.TITLE) { open = RECORDING_GUIDE }
-        }
-    }
-    GuideByKey(open) { open = null }
+    ArdttButton(text = TrainingText.TITLE, variant = ArdttButtonVariant.Tonal, onClick = { open = LIST }, modifier = modifier.fillMaxWidth())
+    if (open == LIST) TrainingSheet(recording, onOpen = { open = it }, onDismiss = { open = null })
+    else GuideByKey(open) { open = LIST }
 }
 
 @Composable
-private fun FilmRow(title: String, onOpen: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-        .clickable(role = Role.Button, onClick = onOpen)
-        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
+private fun TrainingSheet(recording: Boolean, onOpen: (String) -> Unit, onDismiss: () -> Unit) = ArdttBottomSheet(
+    onDismissRequest = onDismiss, compact = true, verticalArrangement = Arrangement.spacedBy(12.dp), ground = trainingGround(),
 ) {
-    Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    GuideHeader(null, onDismiss)
+    Column(Modifier.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Simple mode is still and flat: the film is not for it. It plays over the application, not in a window.
+        if (!com.wdtt.client.ui.LocalSimpleMode.current) FilmRow(com.wdtt.client.ui.welcome.WelcomeShow.TITLE) { onDismiss(); com.wdtt.client.ui.welcome.WelcomeShow.start() }
+        UserGuide.entries.forEach { guide -> FilmRow(guide.film.title) { onOpen(guide.key) } }
+        if (recording) FilmRow(GuideText.TITLE) { onOpen(RECORDING_GUIDE) }
+    }
+}
+
+@Composable
+private fun FilmRow(title: String, onOpen: () -> Unit) {
+    val ink = guideInk()
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(ink.copy(alpha = if (com.wdtt.client.ui.LocalSimpleMode.current) 0.06f else 0.12f))
+            .clickable(role = Role.Button, onClick = onOpen)
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = ink, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = ink)
+    }
 }

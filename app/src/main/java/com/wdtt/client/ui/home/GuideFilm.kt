@@ -204,12 +204,19 @@ internal class GuideFinger(val x: Float, val y: Float, val alpha: Float, val pre
 /** Presses closer than this are one visit of the finger: it does not go away between them. */
 private const val ONE_VISIT = 1.6f
 
+/** How much faster than the film the finger goes from one press to another (the owner's choice). */
+private const val FINGER_PACE = 1.5f
+
 internal fun GuideFilm.finger(t: Float): GuideFinger {
     fun stays(i: Int) = i in 0 until taps.lastIndex && taps[i + 1].at - taps[i].until < ONE_VISIT
     val i = taps.indices.firstOrNull { t < taps[it].until + if (stays(it)) 0.3f else 0.6f } ?: return GuideFinger(0f, 0f, 0f, 0f)
     val tap = taps[i]
     val before = if (stays(i - 1)) taps[i - 1] else null
-    val come = part(t, maxOf(tap.at - 1.0f, before?.let { it.until + 0.3f } ?: 0f), tap.at - 0.25f)
+    // The way to the next press is made by the clock on the wall: the slowing of the film does not drag it out.
+    val now = pace.real(t)
+    val there = pace.real(tap.at - 0.25f)
+    val away = there - (there - pace.real(maxOf(tap.at - 1.0f, before?.let { it.until + 0.3f } ?: 0f))) / FINGER_PACE
+    val come = part(now, away, there)
     val led = if (tap.until > tap.at) part(t, tap.at + 0.15f, tap.until - 0.1f) else 0f
     // Comes from inside the screen: at its edge the finger would be cut.
     val fromX = before?.toX ?: minOf(tap.x + 40f, SCREEN_W - 22f)
@@ -217,7 +224,7 @@ internal fun GuideFilm.finger(t: Float): GuideFinger {
     return GuideFinger(
         fromX + (tap.x - fromX) * come + (tap.toX - tap.x) * led,
         fromY + (tap.y - fromY) * come + (tap.toY - tap.y) * led,
-        (if (before != null) 1f else part(t, tap.at - 1.0f, tap.at - 0.6f)) * (if (stays(i)) 1f else 1 - part(t, tap.until + 0.3f, tap.until + 0.55f)),
+        (if (before != null) 1f else part(now, away, away + 0.3f)) * (if (stays(i)) 1f else 1 - part(t, tap.until + 0.3f, tap.until + 0.55f)),
         part(t, tap.at - 0.12f, tap.at) * (1 - part(t, tap.until + 0.12f, tap.until + 0.3f)),
     )
 }
@@ -232,7 +239,7 @@ internal fun GuideFilm.top(t: Float, height: Float): Float {
 
 /** Between a film and the sides of its window. */
 private val FilmSide = 8.dp
-private val WordsSide = 20.dp
+internal val WordsSide = 20.dp
 private val SceneCorner = 20.dp
 
 /** The colours of the training: the same in both themes and at every level, so a window of a film is never taken for one of the application. */
@@ -250,6 +257,11 @@ internal object TrainingColors {
     }
 }
 
+/** The ground of a training window; the simple mode keeps the plain sheet. */
+@Composable
+internal fun trainingGround() = if (LocalSimpleMode.current) null else
+    com.wdtt.client.ui.components.surface.SheetGround(TrainingColors.Ground, TrainingColors.Ink.copy(alpha = 0.5f), TrainingColors.ground)
+
 /** What the words of a film's window are drawn in: white on the blue, or the plain colours of the simple mode. */
 @Composable
 internal fun guideInk(): Color = if (LocalSimpleMode.current) MaterialTheme.colorScheme.onSurface else TrainingColors.Ink
@@ -264,17 +276,17 @@ internal fun GuideAction(text: String, onClick: () -> Unit) {
     )
 }
 
-/** That this is the training, what it is about, and the way out of it. */
+/** That this is the training, what it is about (null — the list of all films), and the way out of it. */
 @Composable
-private fun GuideHeader(title: String, onDismiss: () -> Unit) {
+internal fun GuideHeader(title: String?, onDismiss: () -> Unit) {
     val ink = guideInk()
     // Simple mode: a flat grey band instead of the blue window.
     val band = if (LocalSimpleMode.current) Modifier.padding(horizontal = FilmSide).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(SceneCorner)).padding(start = 12.dp) else Modifier.padding(start = WordsSide, end = FilmSide)
     Row(Modifier.fillMaxWidth().then(band), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         androidx.compose.material3.Icon(Icons.Rounded.School, null, Modifier.size(28.dp), ink)
         Column(Modifier.weight(1f)) {
-            Text(GUIDE_MARK, color = ink, style = MaterialTheme.typography.labelMedium)
-            Text(title, Modifier.semantics { heading() }, ink, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            if (title != null) Text(GUIDE_MARK, color = ink, style = MaterialTheme.typography.labelMedium)
+            Text(title ?: GUIDE_MARK, Modifier.semantics { heading() }, ink, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
         }
         androidx.compose.material3.IconButton(onDismiss, Modifier.size(48.dp)) { androidx.compose.material3.Icon(Icons.Rounded.Close, ReportText.CLOSE, Modifier.size(24.dp), ink) }
     }
@@ -292,7 +304,7 @@ internal fun GuideSheet(film: GuideFilm, onDismiss: () -> Unit, under: @Composab
     val tall = !still && LocalConfiguration.current.screenHeightDp >= 520
     com.wdtt.client.ui.components.surface.ArdttBottomSheet(
         onDismissRequest = onDismiss, scrollable = !tall, compact = true, verticalArrangement = Arrangement.spacedBy(10.dp),
-        ground = if (LocalSimpleMode.current) null else com.wdtt.client.ui.components.surface.SheetGround(TrainingColors.Ground, TrainingColors.Ink.copy(alpha = 0.5f), TrainingColors.ground),
+        ground = trainingGround(),
     ) {
         GuidePlayer(film, if (tall) Modifier.weight(1f, fill = false) else Modifier, still, tall) { GuideHeader(film.title, onDismiss) }
         Column(Modifier.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(12.dp), content = under)

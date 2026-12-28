@@ -105,6 +105,37 @@ class NetworkProbeTest {
         assertEquals(true, Whitelists.detected.value)
     }
 
+    /**
+     * Report 5: all requests failed at once for a moment on a working network, and the badge
+     * stood grey for a minute. Now asked again; only a lasting silence is «no internet».
+     */
+    @Test fun momentOfSilenceDoesNotTurnTheBadgeGrey() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        org.robolectric.Shadows.shadowOf(context.packageManager)
+            .setSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY, true)
+        org.robolectric.Shadows.shadowOf(context.getSystemService(android.telephony.TelephonyManager::class.java))
+            .setSimState(android.telephony.TelephonyManager.SIM_STATE_READY)
+        org.robolectric.Shadows.shadowOf(context.getSystemService(android.telephony.TelephonyManager::class.java))
+            .setDataEnabled(true)
+        val mobile = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(24), cellular = true)
+        DefaultNetwork.override = mobile
+        Whitelists.busy = { false }
+        val answers = ArrayDeque(listOf(Whitelists.Verdict.NoInternet, Whitelists.Verdict.None))
+        Whitelists.probe = { answers.removeFirst() }
+        Whitelists.check(context, mobile)
+        assertTrue(answers.isEmpty())
+        assertEquals(Whitelists.Badge.Clear, Whitelists.notice.value?.badge)
+
+        // A lasting silence: said after the repeats.
+        val lost = mobile.copy(validated = false)
+        DefaultNetwork.override = lost
+        var asked = 0
+        Whitelists.probe = { asked++; Whitelists.Verdict.NoInternet }
+        Whitelists.check(context, lost)
+        assertEquals(1 + Whitelists.EMPTY_RETRIES, asked)
+        assertEquals(Whitelists.Badge.Unknown, Whitelists.notice.value?.badge)
+    }
+
     /** On Wi‑Fi the mobile network is checked over itself, and not again for a while. */
     @Test fun onWifiTheMobileNetworkIsChecked() = kotlinx.coroutines.runBlocking<Unit> {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()

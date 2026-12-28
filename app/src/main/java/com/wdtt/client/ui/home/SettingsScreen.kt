@@ -299,7 +299,6 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                 UpdateSection()
                 }
             }
-            item { Box(Modifier.padding(horizontal = 16.dp)) { TrainingSection() } }
             // Voluntary support: a quiet section at the end, nothing asks for it elsewhere.
             if (AboutLinks.DONATE.isNotBlank()) {
                 item {
@@ -309,7 +308,8 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                 }
             }
             item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TrainingEntry()
                 ArdttButton(
                     text = if (com.wdtt.client.report.ReportSender.available) ReportText.ENTRY else "Журнал подключения",
                     variant = ArdttButtonVariant.Tonal,

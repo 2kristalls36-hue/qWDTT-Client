@@ -3,7 +3,7 @@ package com.wdtt.client
 import android.app.Application
 import kotlinx.coroutines.launch
 
-class WdttApplication : Application() {
+open class WdttApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         com.wdtt.client.lite.CrashLog.install(this)

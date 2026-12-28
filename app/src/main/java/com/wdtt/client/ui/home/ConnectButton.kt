@@ -229,7 +229,9 @@ internal fun ConnectButton(
     val lit by remember { androidx.compose.runtime.derivedStateOf { onState.value > 0f } }
 
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val under by interaction.collectIsPressedAsState()
+    // The welcome film presses it by itself.
+    val pressed = under || com.wdtt.client.ui.welcome.LocalFilmPress.current == com.wdtt.client.ui.welcome.Story.CONNECT_BUTTON
     val press by animateFloatAsState(
         if (pressed) 0.93f else 1f,
         spring(dampingRatio = 0.45f, stiffness = 600f), label = "press",
@@ -250,6 +252,8 @@ internal fun ConnectButton(
     var burstStrong by remember { androidx.compose.runtime.mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     var previous by remember { androidx.compose.runtime.mutableStateOf(state) }
+    // The button of the welcome film: the wave behind the real one is not its business.
+    val inFilm = com.wdtt.client.ui.welcome.LocalScene.current != null
     fun runBurst(strong: Boolean) {
         if (reduced) return
         burstStrong = strong
@@ -266,7 +270,7 @@ internal fun ConnectButton(
         when {
             was == TunnelUiState.Connecting && state == TunnelUiState.On -> {
                 runBurst(strong = true)
-                if (eclipse && !reduced) ConnectWave.run()
+                if (eclipse && !reduced && !inFilm) ConnectWave.run()
             }
             was == TunnelUiState.Connecting && state == TunnelUiState.Off && !cancelled -> {
                 haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
@@ -359,7 +363,7 @@ internal fun ConnectButton(
     Box(
         modifier.size(236.dp)
             .onGloballyPositioned {
-                if (!eclipse) return@onGloballyPositioned
+                if (!eclipse || inFilm) return@onGloballyPositioned
                 // Through the layer that sizes the button, so the wave starts at the disc as drawn.
                 val mid = Offset(it.size.width / 2f, it.size.height / 2f)
                 val center = it.localToRoot(mid)
@@ -664,6 +668,8 @@ internal fun ConnectButton(
                         transitionSpec = {
                             (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 })
                                 .togetherWith(androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 3 })
+                                // Not clipped: a longer word lost its last letter while the place for it grew.
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
                         },
                         label = "connectLabel",
                     ) { text ->

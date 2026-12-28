@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.wdtt.client.lite.StartupSettings
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.wdtt.client.ui.AppRoot
 import com.wdtt.client.ui.theme.ArdttTheme
@@ -111,17 +112,22 @@ class MainActivity : ComponentActivity() {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
         enableEdgeToEdge()
-        checkAndRequestNotifications()
+        NotificationHelper.ensureTunnelChannel(this)
         // A window put together again (a turned tablet, a return from the recent apps after the
         // process was stopped) brings the intent it was first opened with: already carried out.
         val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromHistory) handleIncomingIntent(intent)
 
-        // The first frame waits for the saved theme, power level and glass (at most a second;
+        // The first frame waits for the saved theme, power level and glass (at most three seconds;
         // the window's own background shows meanwhile): the app opens as it was left, without
         // showing the defaults first and jumping to the saved values.
         lifecycleScope.launch {
-            StartupSettings.load(applicationContext)
+            StartupSettings.load(applicationContext, opensPlain = intent?.action == Intent.ACTION_MAIN)
+            // The question about notifications comes after the welcome film, not over it.
+            launch {
+                androidx.compose.runtime.snapshotFlow { com.wdtt.client.ui.welcome.WelcomeShow.open }.first { !it }
+                requestNotifications()
+            }
             // The shapes of the New Year train are worked out aside, not in its first frame.
             val festive = BuildConfig.FESTIVE_PREVIEW ||
                 com.wdtt.client.ui.festive.FestiveCalendar.isActive(java.time.LocalDate.now())
@@ -133,7 +139,7 @@ class MainActivity : ComponentActivity() {
         val content = findViewById<android.view.View>(android.R.id.content)
         content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                val go = StartupSettings.ready || android.os.SystemClock.uptimeMillis() - started > 1000
+                val go = StartupSettings.ready || android.os.SystemClock.uptimeMillis() - started > 3000
                 if (go) content.viewTreeObserver.removeOnPreDrawListener(this)
                 return go
             }
@@ -150,8 +156,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun checkAndRequestNotifications() {
-        NotificationHelper.ensureTunnelChannel(this)
+    private fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

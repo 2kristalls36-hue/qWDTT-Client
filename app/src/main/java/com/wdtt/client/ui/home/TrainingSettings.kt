@@ -37,15 +37,14 @@ internal fun TrainingSection(recording: Boolean = com.wdtt.client.report.ReportS
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     Section(TrainingText.TITLE) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Simple mode is still and flat: the film is not for it.
+            if (!com.wdtt.client.ui.LocalSimpleMode.current) FilmRow(com.wdtt.client.ui.welcome.WelcomeShow.TITLE) { com.wdtt.client.ui.welcome.WelcomeShow.start() }
             UserGuide.entries.forEach { guide -> FilmRow(guide.film.title) { open = guide.key } }
-            if (recording) FilmRow(GuideText.TITLE) { open = RECORDING }
+            if (recording) FilmRow(GuideText.TITLE) { open = RECORDING_GUIDE }
         }
     }
-    UserGuide.entries.firstOrNull { it.key == open }?.let { UserGuideSheet(it) { open = null } }
-    if (open == RECORDING) RecordingGuideSheet(onStart = null, onDismiss = { open = null })
+    GuideByKey(open) { open = null }
 }
-
-private const val RECORDING = "recording"
 
 @Composable
 private fun FilmRow(title: String, onOpen: () -> Unit) = Row(

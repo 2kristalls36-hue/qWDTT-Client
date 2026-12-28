@@ -1,6 +1,7 @@
 package com.wdtt.client.ui.home
 
 import com.wdtt.client.ui.components.control.GrooveRim
+import com.wdtt.client.ui.welcome.lifted
 import com.wdtt.client.ui.components.control.drawGroove
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -278,6 +279,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.lensMarks(p: Float,
     }
 }
 
+/** In the welcome film the lens hangs this much, dp, over its track. */
+private const val LENS_LIFT = 6f
+
 @Composable
 internal fun SliderLens(
     trackGlass: com.wdtt.client.ui.components.surface.GlassBackdrop,
@@ -301,7 +305,7 @@ internal fun SliderLens(
     // does not fold the lines at its top and bottom edges.
     val rim = radius * 2
     Box(
-        modifier.shadow((2f + 5f * (if (growOnPress) lift else 0f)).dp * lens, RoundedCornerShape(radius), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
+        modifier.lifted(LENS_LIFT).shadow((2f + 5f * (if (growOnPress) lift else 0f)).dp * lens, RoundedCornerShape(radius), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)),
     ) {
         com.wdtt.client.ui.components.surface.LiquidGlassPanel(
             backdrop = trackGlass,

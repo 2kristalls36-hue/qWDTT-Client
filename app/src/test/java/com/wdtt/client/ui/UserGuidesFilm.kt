@@ -13,6 +13,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,6 +22,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.home.GuidePlayer
+import com.wdtt.client.ui.home.LEAST_H
+import com.wdtt.client.ui.home.SCREEN_H
+import com.wdtt.client.ui.home.top
 import com.wdtt.client.ui.home.RecordingFilm
 import com.wdtt.client.ui.home.UserGuide
 import com.wdtt.client.ui.home.UserGuideSheet
@@ -48,10 +53,10 @@ class UserGuidesFilm {
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_$name.png")
     }
 
-    @Test fun start() = sheet(UserGuide.Start, "first", "light", 14_300)
+    @Test fun start() = sheet(UserGuide.Start, "first", "light", 16_400)
     /** The code in the film is a real one: read from the picture, it leads to the page of the application. */
     @Test fun profiles() {
-        sheet(UserGuide.Profiles, "profiles", "dark", 18_500)
+        sheet(UserGuide.Profiles, "profiles", "dark", 19_000)
         val image = javax.imageio.ImageIO.read(File("build/outputs/roborazzi/guide_profiles.png"))
         val source = com.google.zxing.RGBLuminanceSource(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
         val read = com.google.zxing.MultiFormatReader().decode(
@@ -59,8 +64,8 @@ class UserGuidesFilm {
         )
         assertEquals("https://github.com/2kristalls36-hue/qWDTT-Client", read.text)
     }
-    @Test fun bypassSimple() = sheet(UserGuide.Bypass, "bypass_simple", "dark", 8_700, simple = true)
-    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet(UserGuide.Bypass, "bypass_small", "light", 14_500)
+    @Test fun bypassSimple() = sheet(UserGuide.Bypass, "bypass_simple", "dark", 9_000, simple = true)
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet(UserGuide.Bypass, "bypass_small", "light", 12_700)
 
     private fun still(guide: UserGuide, theme: String) {
         compose.setContent { ArdttTheme(theme) { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { GuidePlayer(guide.film, still = true) } } }
@@ -77,46 +82,71 @@ class UserGuidesFilm {
         film.stills.forEachIndexed { i, at -> assertTrue("${film.title}: $at", at >= film.starts[i] && at < film.starts.getOrElse(i + 1) { film.seconds }) }
         film.taps.zipWithNext { a, b -> assertTrue("${film.title}: ${b.at}", a.until < b.at) }
         film.tips.zipWithNext { a, b -> assertTrue("${film.title}: ${b.text}", a.to <= b.from) }
-        film.shots.zipWithNext { a, b -> assertTrue("${film.title}: ${b.first}", a.first < b.first) }
-        assertTrue(film.shots.last().first < film.seconds && film.tips.last().to < film.seconds)
+        // The camera stands before it goes again, and stands while the finger is on something.
+        film.moves.zipWithNext { a, b -> assertTrue("${film.title}: ${b.from}", a.from < a.to && a.to <= b.from) }
+        film.taps.forEach { tap -> assertTrue("${film.title}: ${tap.at}", film.moves.none { it.from < tap.until && it.to > tap.at }) }
+        assertTrue(film.moves.last().to < film.seconds && film.tips.last().to < film.seconds)
     }
 
-    /** Offered once on each of the three screens; the film opens from there and from «?». */
-    @Test fun offers() {
+    /** What is pressed and what is said is wholly in the window, on the lowest one too. */
+    @Test fun inView() = (UserGuide.entries.map { it.film } + RecordingFilm).forEach { film ->
+        for (height in listOf(LEAST_H, 365f, 390f, SCREEN_H)) {
+            film.taps.forEach { tap ->
+                val top = film.top(tap.at, height)
+                assertTrue("${film.title}: ${tap.at} of $height", tap.y - 13f >= top && tap.y + 13f <= top + height)
+                if (tap.until > tap.at) assertTrue(film.title, tap.toY - 13f >= top && tap.toY + 13f <= top + height)
+            }
+            film.tips.filterNot { it.pinned }.forEach { tip ->
+                for (at in listOf(tip.from + 0.3f, tip.to - 0.2f)) {
+                    val top = film.top(at, height)
+                    val from = if (tip.under) tip.y else tip.y - 35f
+                    assertTrue("${film.title}: ${tip.text} of $height", from >= top && from + 35f <= top + height)
+                }
+            }
+        }
+    }
+
+    /** Each opens by itself once: without a profile on the main screen, the others on the first tap of their tab. */
+    @Test fun byThemselves() {
         com.wdtt.client.testing.FakeAndroidKeyStore.install()
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val lite = com.wdtt.client.lite.LiteSettings(context)
-        kotlinx.coroutines.runBlocking { lite.saveSimpleMode(false); lite.offerUserGuides(UserGuide.entries.map { it.key }.toSet(), again = true) }
-        compose.mainClock.autoAdvance = false
-        compose.setContent { ArdttTheme("dark") { AppRoot(com.wdtt.client.SettingsStore(context)) } }
-        settle(); shot("home")
-        assertEquals(1, compose.onAllNodes(hasText(UserGuide.Start.offer)).fetchSemanticsNodes().size)
-        val profiles = com.wdtt.client.ProfilesStore(context)
-        val added = com.wdtt.client.lite.ProfileImport.parse("qwdtt://config?name=Home&peer=203.0.113.5%3A56000&hashes=&workers=16&port=9000&pass=x")!!.profiles
-        val ids = kotlinx.coroutines.runBlocking { profiles.importProfiles(added) }
-        settle()
-        for ((tab, guide) in listOf("Профили" to UserGuide.Profiles, "Обход" to UserGuide.Bypass)) {
-            compose.onAllNodes(hasText(tab) and isSelectable())[0].performSemanticsAction(SemanticsActions.OnClick)
-            settle()
-            assertEquals(1, compose.onAllNodes(hasText(guide.offer)).fetchSemanticsNodes().size)
-            shot(guide.key)
-            compose.onNode(hasContentDescription("Закрыть")).performSemanticsAction(SemanticsActions.OnClick)
-            settle()
-            assertEquals(0, compose.onAllNodes(hasText(guide.offer)).fetchSemanticsNodes().size)
-            shot("${guide.key}_closed")
+        kotlinx.coroutines.runBlocking {
+            lite.saveSimpleMode(false); lite.saveWhatsNewSeen(com.wdtt.client.BuildConfig.VERSION_NAME)
+            val profiles = com.wdtt.client.ProfilesStore(context)
+            profiles.profiles.first().forEach { profiles.deleteProfile(it.id) }
         }
-        compose.onNode(hasContentDescription("Как настроить обход")).performSemanticsAction(SemanticsActions.OnClick)
-        settle()
-        assertEquals(1, compose.onAllNodes(hasText(UserGuide.Bypass.film.title)).fetchSemanticsNodes().size)
-        assertEquals(setOf("start"), kotlinx.coroutines.runBlocking { lite.userGuidesOffered.first() })
-        // Who came with a profile is offered nothing, and what was closed does not come back.
-        kotlinx.coroutines.runBlocking { lite.offerUserGuides(setOf("bypass")) }
-        assertEquals(setOf("start"), kotlinx.coroutines.runBlocking { lite.userGuidesOffered.first() })
-        kotlinx.coroutines.runBlocking { lite.offerUserGuides(emptySet(), again = true); ids.values.forEach { profiles.deleteProfile(it) } }
+        com.wdtt.client.lite.StartupSettings.films = true
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent { ArdttTheme("dark") { AppRoot(com.wdtt.client.SettingsStore(context)) } }
+            settle(); settle(); shot("home")
+            assertEquals(1, opened(UserGuide.Start.film))
+            close()
+            val tabs = listOf("Профили" to UserGuide.Profiles.film, "Обход" to UserGuide.Bypass.film) +
+                if (com.wdtt.client.report.ReportSender.available) listOf("Настройки" to RecordingFilm) else emptyList()
+            for ((tab, film) in tabs) {
+                tap(tab); shot(tab)
+                assertEquals(tab, 1, opened(film))
+                close()
+            }
+            for ((tab, film) in tabs) { tap(tab); assertEquals(tab, 0, opened(film)) }
+            tap("Обход")
+            compose.onNode(hasContentDescription("Как настроить обход")).performSemanticsAction(SemanticsActions.OnClick)
+            settle()
+            assertEquals(1, opened(UserGuide.Bypass.film))
+        } finally {
+            com.wdtt.client.lite.StartupSettings.films = false
+        }
     }
 
+    private fun opened(film: com.wdtt.client.ui.home.GuideFilm) =
+        compose.onAllNodes(hasText(film.title) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size
+    private fun tap(tab: String) { compose.onAllNodes(hasText(tab) and isSelectable())[0].performSemanticsAction(SemanticsActions.OnClick); settle() }
+    private fun close() { compose.onNode(hasText("Закрыть") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); settle() }
+
     private fun settle() = repeat(12) { compose.mainClock.advanceTimeBy(150); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(25) }
-    private fun shot(name: String) = com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/offer_$name.png")
+    private fun shot(name: String) = com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/auto_$name.png")
 
     @Test fun startFilm() = film(UserGuide.Start)
     @Test fun profilesFilm() = film(UserGuide.Profiles)
@@ -128,8 +158,8 @@ class UserGuidesFilm {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { UserGuideSheet(guide) {} } }
         compose.mainClock.advanceTimeBy(48)
-        for (i in 0 until (guide.film.seconds * 12.5f).toInt()) {
-            compose.mainClock.advanceTimeBy(80, ignoreFrameDuration = true)
+        for (i in 0 until ((guide.film.seconds + 0.5f) * 25).toInt()) {
+            compose.mainClock.advanceTimeBy(40, ignoreFrameDuration = true)
             compose.onNode(isDialog()).captureRoboImage(File(dir, "%04d.png".format(i)).path)
         }
     }

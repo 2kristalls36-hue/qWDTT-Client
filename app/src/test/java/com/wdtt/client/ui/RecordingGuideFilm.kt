@@ -39,32 +39,20 @@ class RecordingGuideFilm {
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_$name.png")
     }
 
-    @Test fun start() = sheet("start", "dark", 2_100)
-    @Test fun problem() = sheet("problem", "light", 7_000)
-    @Test fun simple() = sheet("simple", "dark", 12_300, simple = true)
-    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet("small", "light", 13_800)
+    @Test fun start() = sheet("start", "dark", 4_500)
+    @Test fun problem() = sheet("problem", "light", 11_200)
+    @Test fun simple() = sheet("simple", "dark", 15_200, simple = true)
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet("small", "light", 18_000)
 
     @Test fun toLookAt() {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { RecordingGuideSheet(null, {}) } }
-        compose.mainClock.advanceTimeBy(8_600)
+        compose.mainClock.advanceTimeBy(12_700)
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_look.png")
     }
 
-    @Test fun whatsNew() {
-        compose.mainClock.autoAdvance = false
-        val notes = com.wdtt.client.lite.ReleaseNotes.sections(com.wdtt.client.lite.WhatsNew.notes(androidx.test.core.app.ApplicationProvider.getApplicationContext())!!)
-        compose.setContent { ArdttTheme("light") { com.wdtt.client.ui.home.WhatsNewSheet("1.6.1", notes, guide = true) {} } }
-        compose.mainClock.advanceTimeBy(3_400)
-        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_whatsnew.png")
-    }
-
-    /** After one update only. */
-    @Test fun newsOnce() = kotlinx.coroutines.runBlocking {
-        val lite = com.wdtt.client.lite.LiteSettings(androidx.test.core.app.ApplicationProvider.getApplicationContext())
-        lite.takeRecordingGuideNews()
-        org.junit.Assert.assertFalse(lite.takeRecordingGuideNews())
-    }
+    @Test fun settings() = sheet("settings", "light", 900)
+    @Test fun journal() = sheet("journal", "dark", 2_200)
 
     @Test fun still() {
         compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { GuidePlayer(RecordingFilm, still = true) } } }
@@ -77,7 +65,7 @@ class RecordingGuideFilm {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { RecordingGuideSheet({}, {}) } }
         compose.mainClock.advanceTimeBy(48)
-        for (i in 0 until (RecordingFilm.seconds * 25).toInt()) {
+        for (i in 0 until ((RecordingFilm.seconds + 0.5f) * 25).toInt()) {
             compose.mainClock.advanceTimeBy(40, ignoreFrameDuration = true)
             compose.onNode(isDialog()).captureRoboImage(File(dir, "%04d.png".format(i)).path)
         }

@@ -25,10 +25,10 @@ import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 /**
  * «Что нового в версии X»: the parts of the description of the installed version
  * («Новое», «Улучшения», «Исправления») with their items. Comes once after an update
- * (with [guide], after one update only, how the recording works) and from «О приложении»; goes with a swipe or a tap beside it.
+ * and from «О приложении»; goes with a swipe or a tap beside it.
  */
 @Composable
-fun WhatsNewSheet(version: String, sections: List<ReleaseNotes.Section>, guide: Boolean = false, onDismiss: () -> Unit) {
+fun WhatsNewSheet(version: String, sections: List<ReleaseNotes.Section>, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     ArdttBottomSheet(onDismissRequest = onDismiss, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
@@ -36,13 +36,6 @@ fun WhatsNewSheet(version: String, sections: List<ReleaseNotes.Section>, guide: 
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.semantics { heading() },
         )
-        if (guide) {
-            Text(
-                GuideText.TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = com.wdtt.client.ui.theme.mainColor(), modifier = Modifier.semantics { heading() },
-            )
-            GuidePlayer(RecordingFilm)
-        }
         sections.forEach { section ->
             Column(
                 Modifier

@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import kotlinx.coroutines.flow.first
 import com.wdtt.client.ui.motion.everyWhileVisible
 import com.wdtt.client.lite.Whitelists
 import androidx.compose.ui.graphics.luminance
@@ -301,9 +302,12 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     value = if (profile == null) null else subView.short,
                     tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
                     daysLeft = if (profile == null) null else subView.daysLeft,
-                    // With one profile there is nothing to choose from: no arrow.
-                    onChoose = if (profile != null && profiles.size > 1) ({ menuOpen = true }) else null,
-                    onClick = { if (profile == null) onOpenProfiles() else sheetOpen = true },
+                    // With one profile there is nothing to choose from: no arrow, and one button.
+                    onChoose = if (profile != null && profiles.size > 1) ({ haptics.perform(com.wdtt.client.ui.motion.Haptic.Click); menuOpen = true }) else null,
+                    onClick = {
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                        if (profile == null) onOpenProfiles() else sheetOpen = true
+                    },
                 )
                 ProfileMenu(
                     open = menuOpen, profiles = profiles, activeId = profileId,
@@ -371,7 +375,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
             sinceMs = since,
             traffic = Traffic(downMb, upMb, downActive, upActive),
             arrowColor = arrowColor,
-            onOpen = { statSheet = it },
+            onOpen = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Click); statSheet = it },
             ping = if (state == TunnelUiState.Paused) 0L else ping,
             modifier = Modifier.onGloballyPositioned {
                 SheetAnchor.bottomPx = it.boundsInWindow().bottom
@@ -405,20 +409,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         com.wdtt.client.lite.WhatsNew.notes(context)?.let(com.wdtt.client.lite.ReleaseNotes::sections).orEmpty()
     }
     var whatsNewOpen by remember { mutableStateOf(false) }
-    var whatsNewGuide by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val lite = com.wdtt.client.lite.LiteSettings(context)
-        val current = com.wdtt.client.BuildConfig.VERSION_NAME
-        val seen = lite.whatsNewSeen()
-        val due = com.wdtt.client.lite.WhatsNew.due(seen, current, com.wdtt.client.lite.WhatsNew.wasUpdated(context))
-        if (seen != current) lite.saveWhatsNewSeen(current)
-        if (due && releaseSections.isNotEmpty()) {
-            whatsNewGuide = com.wdtt.client.report.ReportSender.available && lite.takeRecordingGuideNews()
-            kotlinx.coroutines.delay(600)
-            whatsNewOpen = true
-        }
-    }
-
     // A long press on the logo: about the app. The journal is in the settings.
     if (aboutOpen) AboutDialog(
         onDismiss = { aboutOpen = false },
@@ -456,8 +446,25 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         }
     }
 
+    // One thing after another: the welcome film, «Что нового» after an update, and for whoever
+    // has no profile yet — how to connect for the first time.
+    val inView by androidx.compose.runtime.rememberUpdatedState(screenShown)
+    LaunchedEffect(Unit) {
+        com.wdtt.client.ui.welcome.welcomeOver()
+        val current = com.wdtt.client.BuildConfig.VERSION_NAME
+        val seen = lite.whatsNewSeen()
+        val due = com.wdtt.client.lite.WhatsNew.due(seen, current, com.wdtt.client.lite.WhatsNew.wasUpdated(context))
+        if (seen != current) lite.saveWhatsNewSeen(current)
+        kotlinx.coroutines.delay(600)
+        whatsNewOpen = due && releaseSections.isNotEmpty()
+        if (!com.wdtt.client.lite.StartupSettings.films) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { inView && !whatsNewOpen && crash == null && !crashOffered }.first { it }
+        val none = com.wdtt.client.ProfilesStore(context).profiles.first().isEmpty()
+        if (none && lite.takeGuide(UserGuide.Start.key)) guideOpen = true
+    }
+
     if (whatsNewOpen && crash == null && !crashOffered) {
-        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, whatsNewGuide, onDismiss = { whatsNewOpen = false; whatsNewGuide = false })
+        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, onDismiss = { whatsNewOpen = false })
     }
 
     if (sheetOpen && profile != null) {
@@ -471,7 +478,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     }
 }
 
-/** The chip itself opens the profile's card, the arrow in it — the list of profiles (the owner's decision). */
+/** Two buttons in one chip: the name opens the profile's card, the term with the arrow — the list of profiles (the owner's decision). */
 @Composable
 internal fun ProfileChip(
     name: String,
@@ -480,15 +487,15 @@ internal fun ProfileChip(
     /** Colours the dot; null — no end date. */
     daysLeft: Long?,
     modifier: Modifier = Modifier,
-    /** The arrow; null — the chip has none. */
+    /** The term and the arrow; null — there is no arrow and the whole chip opens the card. */
     onChoose: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val arrowInteractions = remember { MutableInteractionSource() }
-    val press = rememberPress(interactions)
-    val arrowPress = rememberPress(arrowInteractions)
+    val press = rememberPress(interactions, "chip")
+    val arrowPress = rememberPress(arrowInteractions, "arrow")
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
         SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
@@ -502,11 +509,14 @@ internal fun ProfileChip(
     // The drawing shrinks as one, about the middle of the chip; the two places to tap stay as they are.
     val still = reducedMotion()
     var width by remember { mutableIntStateOf(0) }
-    /** [left]: where the part begins in the chip, px. */
-    fun Modifier.shrinkWithChip(left: Density.() -> Float = { 0f }) = graphicsLayer {
+    /** [atRight]: the part ends with the chip, otherwise it begins with it. */
+    fun Modifier.shrinkWithChip(atRight: Boolean = false) = graphicsLayer {
         scaleX = PressMotion.scale(maxOf(press.value, arrowPress.value), still)
         scaleY = scaleX
-        if (size.width > 0f) transformOrigin = TransformOrigin((width / 2f - left()) / size.width, 0.5f)
+        if (size.width > 0f) transformOrigin = TransformOrigin((width / 2f - if (atRight) width - size.width else 0f) / size.width, 0.5f)
+    }
+    val term: @Composable () -> Unit = {
+        if (value != null) Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
     }
     Box(
         modifier
@@ -521,10 +531,10 @@ internal fun ProfileChip(
                 // 48 dp to tap, 36 dp to see.
                 .padding(vertical = 6.dp)
                 .clip(RoundedCornerShape(50))
-                .background(bg)
-                .tintWhilePressed(press),
+                .background(bg),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val whole = onChoose == null
             Row(
                 Modifier
                     .weight(1f, fill = false)
@@ -534,7 +544,11 @@ internal fun ProfileChip(
                     )
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .shrinkWithChip()
-                    .padding(start = 14.dp, end = if (onChoose == null) 14.dp else 0.dp, top = 14.dp, bottom = 14.dp),
+                    // Under a finger each button is marked by itself, up to the other.
+                    .padding(vertical = 6.dp)
+                    .clip(if (whole) RoundedCornerShape(50) else RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                    .tintWhilePressed(press)
+                    .padding(start = 14.dp, end = if (whole) 14.dp else 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -544,26 +558,25 @@ internal fun ProfileChip(
                     color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).widthIn(max = 140.dp),
                 )
-                if (value != null) {
-                    Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
-                }
+                if (whole) term()
             }
-            if (onChoose != null) {
-                Box(
-                    Modifier
-                        .clickable(
-                            interactionSource = arrowInteractions, indication = PressMotion.indication,
-                            role = Role.Button, onClick = onChoose,
-                        )
-                        .size(48.dp)
-                        .shrinkWithChip { width - 48.dp.toPx() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Under a finger the arrow alone is marked: it is a button of its own.
-                    Box(Modifier.size(32.dp).clip(CircleShape).tintWhilePressed(arrowPress), Alignment.Center) {
-                        Icon(Icons.Filled.KeyboardArrowDown, "Выбрать профиль", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
-                    }
-                }
+            if (onChoose != null) Row(
+                Modifier
+                    .clickable(
+                        interactionSource = arrowInteractions, indication = PressMotion.indication,
+                        role = Role.Button, onClick = onChoose,
+                    )
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .shrinkWithChip(atRight = true)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                    .tintWhilePressed(arrowPress)
+                    .padding(start = 4.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            ) {
+                term()
+                Icon(Icons.Filled.KeyboardArrowDown, "Выбрать профиль", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
             }
         }
     }
@@ -581,9 +594,11 @@ internal object PressMotion {
 
 /** 0 at rest, 1 under a finger. Read while drawing: a press does not compose anything again. */
 @Composable
-private fun rememberPress(interactions: MutableInteractionSource): androidx.compose.runtime.State<Float> {
+private fun rememberPress(interactions: MutableInteractionSource, name: String): androidx.compose.runtime.State<Float> {
     val pressed by interactions.collectIsPressedAsState()
-    return animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 1f), label = "press")
+    // The welcome film presses the same buttons by itself.
+    val shown = com.wdtt.client.ui.welcome.LocalFilmPress.current == name
+    return animateFloatAsState(if (pressed || shown) 1f else 0f, spring(dampingRatio = 1f), label = "press")
 }
 
 @Composable
@@ -602,14 +617,14 @@ private fun Modifier.tintWhilePressed(press: androidx.compose.runtime.State<Floa
 }
 
 /** Tags for [HomeColumn] children that are not always there. */
-private enum class HomeSlot { Badge }
+internal enum class HomeSlot { Badge }
 
 /** The whitelists badge: its circle and the place to tap around it. */
-private val BADGE_SIZE = 43.dp
-private val BADGE_TOUCH = 52.dp
+internal val BADGE_SIZE = 43.dp
+internal val BADGE_TOUCH = 52.dp
 
 @Composable
-private fun StatusLine(
+internal fun StatusLine(
     state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, notice: String? = null,
 ) {
     val failed = stage?.failed == true
@@ -691,7 +706,7 @@ internal fun StatusWords(
  * the neon of its card flows through the letters.
  */
 @Composable
-private fun BrandTitle(blend: () -> Float, modifier: Modifier = Modifier) {
+internal fun BrandTitle(blend: () -> Float, modifier: Modifier = Modifier) {
     // The position is read while drawing: a drag repaints the logo without composing it.
     val stable = levelColors(PowerLevel.Stable).accent
     val balanced = levelColors(PowerLevel.Balanced).accent
@@ -788,9 +803,15 @@ internal fun StatsRow(
     LaunchedEffect(visible, sinceMs, lifecycle) {
         if (visible) lifecycle.everyWhileVisible({ toNextSecond(homeTimeMillis() - sinceMs) }) { now = homeTimeMillis() }
     }
-    val uptime = if (visible && sinceMs > 0) {
-        sessionDuration(now - sinceMs)
-    } else "00:00"
+    // While the row fades out, the last figures stay in it: the clock used to run through «00:00».
+    val figures = Triple(
+        if (sinceMs > 0) sessionDuration(now - sinceMs) else "00:00",
+        traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }?.let { formatMb(it) } ?: "—",
+        ping,
+    )
+    val last = remember { arrayOf(Triple("00:00", "—", 0L)) }
+    if (visible) last[0] = figures
+    val (uptime, total, pingNow) = last[0]
     Box(
         modifier
             .widthIn(max = 340.dp)
@@ -800,12 +821,11 @@ internal fun StatsRow(
                 translationY = (1f - alpha) * 10.dp.toPx()
             },
     ) {
-        val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }?.let { formatMb(it) } ?: "—"
-        val pingText = if (ping > 0) "$ping мс" else "—"
+        val pingText = if (pingNow > 0) "$pingNow мс" else "—"
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val scale = tileScale(maxWidth, uptime, total, pingText)
             Row(Modifier.fillMaxWidth().tileDividers(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
-                StatTile("Пинг", pingText, PingColors.of(ping), scale, Modifier.weight(1f), open(StatKind.Ping))
+                StatTile("Пинг", pingText, PingColors.of(pingNow), scale, Modifier.weight(1f), open(StatKind.Ping))
                 StatTile("Время", uptime, null, scale, Modifier.weight(1f), open(StatKind.Time))
                 TrafficTile(traffic, total, arrowColor, scale, Modifier.weight(1f), open(StatKind.Traffic))
             }
@@ -1038,7 +1058,7 @@ private fun Tile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
-    val press = rememberPress(interactions)
+    val press = rememberPress(interactions, label)
     Column(
         modifier
             .heightIn(min = 48.dp)
@@ -1102,7 +1122,7 @@ private fun tileValueStyle() = TextStyle(
 )
 
 /** How much the power card is drawn up into the gap above it. */
-private val PowerCardLift = 16.dp
+internal val PowerCardLift = 16.dp
 
 /**
  * How large the connect button is drawn and how much height is kept for it, before scaling.
@@ -1155,7 +1175,7 @@ private const val SideBySideRatio = 1.15f
  * left and the power card on the right, both in the middle of the height.
  */
 @Composable
-private fun HomeColumn(
+internal fun HomeColumn(
     modifier: Modifier, sizes: ButtonSizes,
     wide: Boolean = false, stats: Boolean = false, content: @Composable () -> Unit,
 ) {

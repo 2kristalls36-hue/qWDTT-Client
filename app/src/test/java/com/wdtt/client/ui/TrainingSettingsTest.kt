@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.ui.home.TrainingSection
 import com.wdtt.client.ui.theme.ArdttTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +66,15 @@ class TrainingSettingsTest {
         compose.onNode(hasText("Как работает запись")).assertDoesNotExist()
         compose.onNode(hasText("Настройка обхода")).assertExists()
     }
+
+    /** The welcome film covers the whole application, so it only starts here; simple mode has none. */
+    @Test fun welcome() {
+        show()
+        compose.onNode(hasText("Приветствие") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        assertTrue(com.wdtt.client.ui.welcome.WelcomeShow.open)
+        com.wdtt.client.ui.welcome.WelcomeShow.end()
+    }
+    @Test fun noWelcomeInSimpleMode() { show(simple = true); compose.onNode(hasText("Приветствие")).assertDoesNotExist() }
 
     private fun picture(name: String) { compose.onNodeWithTag("list").captureRoboImage("build/outputs/roborazzi/training_$name.png") }
     @Test fun dark() { show("dark"); picture("dark") }

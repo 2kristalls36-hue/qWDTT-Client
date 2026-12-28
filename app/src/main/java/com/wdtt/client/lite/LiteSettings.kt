@@ -40,8 +40,8 @@ class LiteSettings(context: Context) {
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val REPORT_AGREEMENT = androidx.datastore.preferences.core.intPreferencesKey("report_agreement")
         private val GUIDE_HIDDEN = booleanPreferencesKey("recording_guide_hidden")
-        private val GUIDE_NEWS = booleanPreferencesKey("recording_guide_news")
-        private val GUIDES_OFFERED = androidx.datastore.preferences.core.stringSetPreferencesKey("user_guides_offered")
+        private val WELCOME_SEEN = booleanPreferencesKey("welcome_film_seen")
+        private val GUIDES_SHOWN = androidx.datastore.preferences.core.stringSetPreferencesKey("guides_shown")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
@@ -256,20 +256,19 @@ class LiteSettings(context: Context) {
     val recordingGuideHidden: Flow<Boolean> = store.data.map { it[GUIDE_HIDDEN] ?: false }
     suspend fun saveRecordingGuideHidden(hidden: Boolean) = store.edit { it[GUIDE_HIDDEN] = hidden }
 
-    /** True once: «Что нового» shows how the recording works after one update only. */
-    suspend fun takeRecordingGuideNews(): Boolean {
+    /** True once: the welcome film comes by itself the first time this version or a later one is opened. */
+    suspend fun takeWelcome(): Boolean {
         var first = false
-        store.edit { first = it[GUIDE_NEWS] != true; it[GUIDE_NEWS] = true }
+        store.edit { first = it[WELCOME_SEEN] != true; it[WELCOME_SEEN] = true }
         return first
     }
 
-    /**
-     * The films for newcomers still to be offered, by key; none until [offerUserGuides].
-     * Who has a profile already when they come needs none of them.
-     */
-    val userGuidesOffered: Flow<Set<String>> = store.data.map { it[GUIDES_OFFERED] ?: emptySet() }
-    suspend fun offerUserGuides(keys: Set<String>, again: Boolean = false) = store.edit { if (again || it[GUIDES_OFFERED] == null) it[GUIDES_OFFERED] = keys }
-    suspend fun closeUserGuideOffer(key: String) = store.edit { it[GUIDES_OFFERED] = (it[GUIDES_OFFERED] ?: emptySet()) - key }
+    /** True once for each film that opens by itself: on the main screen without a profile and on the first tap of a tab. */
+    suspend fun takeGuide(key: String): Boolean {
+        var first = false
+        store.edit { val shown = it[GUIDES_SHOWN] ?: emptySet(); first = key !in shown; it[GUIDES_SHOWN] = shown + key }
+        return first
+    }
 
     /** Pause on trusted Wi‑Fi networks, and the networks (names). */
     val trustedWifi: Flow<Boolean> = store.data.map { it[TRUSTED_WIFI] ?: false }

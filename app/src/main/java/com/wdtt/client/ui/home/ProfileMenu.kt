@@ -43,7 +43,7 @@ import com.wdtt.client.ui.theme.mainColor
 internal const val MENU_PROFILES = 3
 
 /** Compact, as the owner asked: a name of a dozen letters and the term fit in. */
-private val MenuWidth = 212.dp
+internal val MenuWidth = 212.dp
 
 /**
  * The list of profiles under the chip (variant C, the owner's decision): one tap makes a profile
@@ -83,6 +83,11 @@ private fun ProfileLine(profile: ConnectionProfile, active: Boolean, onClick: ()
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
     val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
+    ProfileLine(profile.name, view.short.takeIf { sub != null }, TermColors.of(view.tone, view.daysLeft), active, onClick)
+}
+
+@Composable
+internal fun ProfileLine(name: String, term: String?, dot: Color?, active: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val main = mainColor()
     Row(
@@ -96,14 +101,14 @@ private fun ProfileLine(profile: ConnectionProfile, active: Boolean, onClick: ()
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(8.dp).background(TermColors.of(view.tone, view.daysLeft) ?: scheme.outline.copy(alpha = 0.5f), CircleShape))
+        Box(Modifier.size(8.dp).background(dot ?: scheme.outline.copy(alpha = 0.5f), CircleShape))
         Text(
-            profile.name.ifBlank { "Профиль" },
+            name.ifBlank { "Профиль" },
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (sub != null) Text(view.short, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+        if (term != null) Text(term, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
         Box(Modifier.size(16.dp)) { if (active) Icon(Icons.Rounded.Check, null, tint = main) }
     }
 }

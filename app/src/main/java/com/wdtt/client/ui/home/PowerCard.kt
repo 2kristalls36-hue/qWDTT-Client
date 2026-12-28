@@ -124,10 +124,12 @@ internal fun PowerCard(
     // blue → green on the first half, green → neon night panel on the second.
     // Hoisted so the connect button can blend with it.
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D> = remember { Animatable(level.ordinal / 2f) },
+    /** The thumb as under a finger (the welcome film moves it). */
+    held: Boolean = false,
 ) {
     // A larger font would push the card under the tab bar on small screens (the owner's decision).
     com.wdtt.client.ui.components.control.CappedFont(if (com.wdtt.client.ui.LocalSimpleMode.current) Float.MAX_VALUE else CARD_FONT_MAX) {
-        PowerCardBody(level, locked, onLevelChange, modifier, pos)
+        PowerCardBody(level, locked, onLevelChange, modifier, pos, held)
     }
 }
 
@@ -137,7 +139,7 @@ private const val CARD_FONT_MAX = 1.3f
 @Composable
 private fun PowerCardBody(
     level: PowerLevel, locked: Boolean, onLevelChange: (PowerLevel) -> Unit, modifier: Modifier,
-    pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, held: Boolean,
 ) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
@@ -208,8 +210,10 @@ private fun PowerCardBody(
                     AnimatedContent(
                         targetState = level,
                         transitionSpec = {
-                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 3 }) togetherWith
-                                (fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 3 })
+                            // Not clipped: a longer name lost its last letter while the place for it grew.
+                            ((fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 3 }) togetherWith
+                                (fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 3 }))
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
                         },
                         label = "title",
                     ) { l ->
@@ -227,6 +231,7 @@ private fun PowerCardBody(
                 locked = locked,
                 trackColor = trackColor,
                 panel = if (simple) night.panel else plain,
+                held = held,
                 onLevelChange = onLevelChange,
             )
             if (!simple) {
@@ -575,6 +580,7 @@ private fun PowerSlider(
     trackColor: () -> Color,
     /** The card colour the maximum level turns to (the lens bends the track over it). */
     panel: Color,
+    held: Boolean,
     onLevelChange: (PowerLevel) -> Unit,
 ) {
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -668,7 +674,7 @@ private fun PowerSlider(
     }
 
     GlassSlider(
-        fraction = { pos.value }, held = !locked && (pressed || dragging),
+        fraction = { pos.value }, held = held || (!locked && (pressed || dragging)),
         trackColor = trackColor, surface = surface, panel = panel,
         stable = stable, balanced = balanced, neon = neon, flow = { flow.value }, halo = { halo.value },
         modifier = Modifier

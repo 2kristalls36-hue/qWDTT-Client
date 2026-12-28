@@ -87,7 +87,7 @@ class PressMotionTest {
         assertEquals(4, opened.size)
     }
 
-    /** The chip opens the card, its arrow the list; without a choice there is no arrow. */
+    /** The name opens the card, the term with the arrow the list; without a choice there is one button. */
     @Test fun theArrowIsAButtonOfItsOwn() {
         compose.mainClock.autoAdvance = false
         val more = mutableStateOf(true)
@@ -114,6 +114,10 @@ class PressMotionTest {
         chip.performTouchInput { click() }
         compose.mainClock.advanceTimeBy(600)
         assertEquals(listOf("list", "card"), opened)
+        // The term belongs to the arrow.
+        compose.onNode(hasText("· 23 дня") and hasClickAction()).performTouchInput { down(centerLeft.copy(x = left + 6f)); up() }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(listOf("list", "card", "list"), opened)
         more.value = false
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(600)

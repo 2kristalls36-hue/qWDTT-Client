@@ -1,5 +1,8 @@
 package com.wdtt.client.ui
 
+import com.wdtt.client.ui.welcome.WelcomeShow
+import com.wdtt.client.ui.welcome.underWelcome
+import com.wdtt.client.ui.welcome.welcomeOver
 import androidx.compose.foundation.layout.ime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -59,6 +62,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     // one more every few frames until all are (see the pager below).
     var keptPages by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Nothing heavy is made while the welcome film runs.
+        welcomeOver()
         kotlinx.coroutines.delay(KEEP_PAGES_AFTER_MS)
         while (keptPages < pageOrder.size - 1) {
             keptPages++
@@ -106,7 +111,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         } ?: return@LaunchedEffect
         if (com.wdtt.client.lite.AppUpdate.LaunchOffer.claim()) updateOffer = found
     }
-    updateOffer?.let { release ->
+    updateOffer?.takeIf { !WelcomeShow.open }?.let { release ->
         com.wdtt.client.ui.components.surface.ArdttDialog(
             title = "Доступно обновление",
             onDismissRequest = { updateOffer = null },
@@ -134,6 +139,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     // The installed apps read in the background once the first screen is up, so «Обход»
     // shows its list at once.
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        welcomeOver()
         kotlinx.coroutines.delay(1500)
         com.wdtt.client.ui.apps.InstalledApps.refresh(context)
     }
@@ -226,9 +232,9 @@ fun AppRoot(settingsStore: SettingsStore) {
     ) {
     Box(Modifier.fillMaxSize().recordTaps()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
-        Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
+        Box(Modifier.fillMaxSize().underWelcome().glassBackdropSource(backdrop)) {
         ArdttBackdrop(
-            Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave,
+            Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave && !WelcomeShow.covers,
             lit = glassOn && tunnelOn && !tunnelConnecting && tunnelPaused == null,
         )
         // From the button: only where it is.
@@ -265,7 +271,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 }
             }
             androidx.compose.runtime.CompositionLocalProvider(
-                com.wdtt.client.ui.motion.LocalScreenShown provides shown,
+                com.wdtt.client.ui.motion.LocalScreenShown provides (shown && !WelcomeShow.covers),
                 com.wdtt.client.ui.components.surface.LocalPagePresence provides presence,
             ) {
             com.wdtt.client.ui.components.control.LevelAccent(levelAccent, shown) {
@@ -306,15 +312,17 @@ fun AppRoot(settingsStore: SettingsStore) {
         }
         val level = power
         val levelColors = com.wdtt.client.ui.home.levelColors(level)
+        // The tab chosen by hand, not by a link or a notification.
+        var tapped by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
         // The tab bar's height, for the notice that floats just above it.
         var barHeight by androidx.compose.runtime.remember { mutableStateOf(0) }
         ArdttNavigationBar(
             items = items,
             selectedRoute = route,
-            onSelect = { route = it },
+            onSelect = { route = it; tapped = it },
             onPosition = { dropletPos = it },
             onJump = { jumpTo = it },
-            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height },
+            modifier = Modifier.align(Alignment.BottomCenter).underWelcome().onSizeChanged { barHeight = it.height },
             accent = when (level) {
                 com.wdtt.client.lite.PowerLevel.Stable -> com.wdtt.client.ui.components.layout.NavAccent.Plain
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
@@ -341,40 +349,17 @@ fun AppRoot(settingsStore: SettingsStore) {
                     .padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() } + 8.dp),
             )
         }
-        // The films for newcomers: each offered once, on the screen it is about.
-        val profilesStore = androidx.compose.runtime.remember { com.wdtt.client.ProfilesStore(context) }
-        val anyProfile by androidx.compose.runtime.remember { profilesStore.profiles.map { it.isNotEmpty() } }.collectAsState(false)
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            val none = profilesStore.profiles.first().isEmpty()
-            lite.offerUserGuides(if (none) com.wdtt.client.ui.home.UserGuide.entries.map { it.key }.toSet() else emptySet())
+        // The film about a tab opens by itself on the first tap of it, once the screen has come.
+        var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        androidx.compose.runtime.LaunchedEffect(tapped) {
+            val key = com.wdtt.client.ui.home.guideOfTab(tapped) ?: return@LaunchedEffect
+            if (!com.wdtt.client.lite.StartupSettings.films) return@LaunchedEffect
+            kotlinx.coroutines.delay(600)
+            if (route == tapped && lite.takeGuide(key)) guideOpen = key
         }
-        val guidesOffered by lite.userGuidesOffered.collectAsState(emptySet())
-        var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<com.wdtt.client.ui.home.UserGuide?>(null) }
-        val guide = when (route) {
-            Routes.HOME -> com.wdtt.client.ui.home.UserGuide.Start
-            // How to add the first one is in the film of the main screen.
-            Routes.PROFILES -> com.wdtt.client.ui.home.UserGuide.Profiles.takeIf { anyProfile }
-            Routes.APPS -> com.wdtt.client.ui.home.UserGuide.Bypass
-            else -> null
-        }?.takeIf { it.key in guidesOffered && !(noticePending && !glassOn && route == Routes.HOME) }
-        // Not over the keyboard and the field that rides on it.
-        val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-        if (guide != null && !typing) com.wdtt.client.ui.home.GuideOffer(
-            guide,
-            onOpen = { noticeScope.launch { lite.closeUserGuideOffer(guide.key) }; guideOpen = guide },
-            onClose = { noticeScope.launch { lite.closeUserGuideOffer(guide.key) } },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 460.dp)
-                .padding(horizontal = 16.dp)
-                // Over the button or the field above the tab bar on the lists.
-                .padding(
-                    bottom = 8.dp + if (route == Routes.HOME) with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() }
-                    else com.wdtt.client.ui.components.layout.ArdttBottomChrome.scrollContentPadding(extra = 0.dp),
-                ),
-        )
-        guideOpen?.let { com.wdtt.client.ui.home.UserGuideSheet(it) { guideOpen = null } }
+        com.wdtt.client.ui.home.GuideByKey(guideOpen) { guideOpen = null }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
+        if (WelcomeShow.open) WelcomeShow.scene?.let { it.home = power.ordinal / 2f; com.wdtt.client.ui.welcome.WelcomeFilm(it) { WelcomeShow.end() } }
         // The recording for the developer: its island, the report, the offer after a crash.
         com.wdtt.client.ui.home.ReportLayer(items.first { it.route == route }.label)
     }

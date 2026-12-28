@@ -1,6 +1,8 @@
 package com.wdtt.client.ui
 
+import androidx.compose.foundation.layout.ime
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -339,6 +341,39 @@ fun AppRoot(settingsStore: SettingsStore) {
                     .padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() } + 8.dp),
             )
         }
+        // The films for newcomers: each offered once, on the screen it is about.
+        val profilesStore = androidx.compose.runtime.remember { com.wdtt.client.ProfilesStore(context) }
+        val anyProfile by androidx.compose.runtime.remember { profilesStore.profiles.map { it.isNotEmpty() } }.collectAsState(false)
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            val none = profilesStore.profiles.first().isEmpty()
+            lite.offerUserGuides(if (none) com.wdtt.client.ui.home.UserGuide.entries.map { it.key }.toSet() else emptySet())
+        }
+        val guidesOffered by lite.userGuidesOffered.collectAsState(emptySet())
+        var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<com.wdtt.client.ui.home.UserGuide?>(null) }
+        val guide = when (route) {
+            Routes.HOME -> com.wdtt.client.ui.home.UserGuide.Start
+            // How to add the first one is in the film of the main screen.
+            Routes.PROFILES -> com.wdtt.client.ui.home.UserGuide.Profiles.takeIf { anyProfile }
+            Routes.APPS -> com.wdtt.client.ui.home.UserGuide.Bypass
+            else -> null
+        }?.takeIf { it.key in guidesOffered && !(noticePending && !glassOn && route == Routes.HOME) }
+        // Not over the keyboard and the field that rides on it.
+        val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        if (guide != null && !typing) com.wdtt.client.ui.home.GuideOffer(
+            guide,
+            onOpen = { noticeScope.launch { lite.closeUserGuideOffer(guide.key) }; guideOpen = guide },
+            onClose = { noticeScope.launch { lite.closeUserGuideOffer(guide.key) } },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp)
+                // Over the button or the field above the tab bar on the lists.
+                .padding(
+                    bottom = 8.dp + if (route == Routes.HOME) with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() }
+                    else com.wdtt.client.ui.components.layout.ArdttBottomChrome.scrollContentPadding(extra = 0.dp),
+                ),
+        )
+        guideOpen?.let { com.wdtt.client.ui.home.UserGuideSheet(it) { guideOpen = null } }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
         // The recording for the developer: its island, the report, the offer after a crash.
         com.wdtt.client.ui.home.ReportLayer(items.first { it.route == route }.label)

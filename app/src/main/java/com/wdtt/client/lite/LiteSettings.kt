@@ -39,6 +39,9 @@ class LiteSettings(context: Context) {
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val REPORT_AGREEMENT = androidx.datastore.preferences.core.intPreferencesKey("report_agreement")
+        private val GUIDE_HIDDEN = booleanPreferencesKey("recording_guide_hidden")
+        private val GUIDE_NEWS = booleanPreferencesKey("recording_guide_news")
+        private val GUIDES_OFFERED = androidx.datastore.preferences.core.stringSetPreferencesKey("user_guides_offered")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
@@ -248,6 +251,25 @@ class LiteSettings(context: Context) {
     /** The user has seen what a report for the developer holds (before the first recording). */
     val reportConsent: Flow<Boolean> = store.data.map { (it[REPORT_AGREEMENT] ?: 0) >= com.wdtt.client.report.RecordingAgreement.VERSION }
     suspend fun saveReportConsent(given: Boolean = true) = store.edit { it[REPORT_AGREEMENT] = if (given) com.wdtt.client.report.RecordingAgreement.VERSION else 0 }
+
+    /** «Больше не показывать»: a recording starts without «Как работает запись» before it. */
+    val recordingGuideHidden: Flow<Boolean> = store.data.map { it[GUIDE_HIDDEN] ?: false }
+    suspend fun saveRecordingGuideHidden(hidden: Boolean) = store.edit { it[GUIDE_HIDDEN] = hidden }
+
+    /** True once: «Что нового» shows how the recording works after one update only. */
+    suspend fun takeRecordingGuideNews(): Boolean {
+        var first = false
+        store.edit { first = it[GUIDE_NEWS] != true; it[GUIDE_NEWS] = true }
+        return first
+    }
+
+    /**
+     * The films for newcomers still to be offered, by key; none until [offerUserGuides].
+     * Who has a profile already when they come needs none of them.
+     */
+    val userGuidesOffered: Flow<Set<String>> = store.data.map { it[GUIDES_OFFERED] ?: emptySet() }
+    suspend fun offerUserGuides(keys: Set<String>, again: Boolean = false) = store.edit { if (again || it[GUIDES_OFFERED] == null) it[GUIDES_OFFERED] = keys }
+    suspend fun closeUserGuideOffer(key: String) = store.edit { it[GUIDES_OFFERED] = (it[GUIDES_OFFERED] ?: emptySet()) - key }
 
     /** Pause on trusted Wi‑Fi networks, and the networks (names). */
     val trustedWifi: Flow<Boolean> = store.data.map { it[TRUSTED_WIFI] ?: false }

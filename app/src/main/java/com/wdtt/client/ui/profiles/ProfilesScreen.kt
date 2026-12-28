@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.profiles
 
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import com.wdtt.client.ui.festive.frost
 import com.wdtt.client.ui.festive.snowCap
 import android.content.ClipboardManager
@@ -102,6 +103,11 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
 
     var addOpen by remember { mutableStateOf(false) }
+    var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Without a profile the first question is how to connect at all.
+    if (guideOpen) com.wdtt.client.ui.home.UserGuideSheet(
+        if (profiles.isEmpty()) com.wdtt.client.ui.home.UserGuide.Start else com.wdtt.client.ui.home.UserGuide.Profiles,
+    ) { guideOpen = false }
     var subscriptionInput by remember { mutableStateOf<String?>(null) }
     var callLinkOffered by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ParsedImport?>(null) }
@@ -148,6 +154,14 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
         title = "Профили",
         listState = listState.takeIf { profiles.isNotEmpty() },
         backdrop = screenGlass,
+        actions = {
+            ArdttButton(
+                icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                contentDescription = "Как работать с профилями",
+                variant = ArdttButtonVariant.Icon,
+                onClick = { guideOpen = true },
+            )
+        },
         overlay = {
             // Where «Обход» has its search field: the bottom edge stays put between tabs.
             androidx.compose.runtime.CompositionLocalProvider(com.wdtt.client.ui.components.surface.LocalGlassBackdrop provides screenGlass) {

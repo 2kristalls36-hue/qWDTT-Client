@@ -452,7 +452,7 @@ class ReadmeScreenshots {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         com.wdtt.client.report.ReportSender.available = true
         com.wdtt.client.report.ReportRecorder.clear(ctx)
-        runBlocking { LiteSettings(ctx).saveReportConsent() }
+        runBlocking { LiteSettings(ctx).run { saveReportConsent(); saveRecordingGuideHidden(true) } }
         @Suppress("UNCHECKED_CAST")
         val state = com.wdtt.client.report.ReportRecorder::class.java.getDeclaredField("_state").apply { isAccessible = true }
             .get(com.wdtt.client.report.ReportRecorder) as kotlinx.coroutines.flow.MutableStateFlow<com.wdtt.client.report.ReportRecorder.State>

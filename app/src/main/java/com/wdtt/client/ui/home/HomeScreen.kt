@@ -196,6 +196,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     var sheetOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (guideOpen) UserGuideSheet(UserGuide.Start) { guideOpen = false }
 
     // A failed start ends quietly in the engine; show its reason once.
     val fatal by TunnelManager.lastFatalError.collectAsStateWithLifecycle()
@@ -405,6 +407,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         com.wdtt.client.lite.WhatsNew.notes(context)?.let(com.wdtt.client.lite.ReleaseNotes::sections).orEmpty()
     }
     var whatsNewOpen by remember { mutableStateOf(false) }
+    var whatsNewGuide by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val lite = com.wdtt.client.lite.LiteSettings(context)
         val current = com.wdtt.client.BuildConfig.VERSION_NAME
@@ -412,6 +415,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
         val due = com.wdtt.client.lite.WhatsNew.due(seen, current, com.wdtt.client.lite.WhatsNew.wasUpdated(context))
         if (seen != current) lite.saveWhatsNewSeen(current)
         if (due && releaseSections.isNotEmpty()) {
+            whatsNewGuide = com.wdtt.client.report.ReportSender.available && lite.takeRecordingGuideNews()
             kotlinx.coroutines.delay(600)
             whatsNewOpen = true
         }
@@ -421,6 +425,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     if (aboutOpen) AboutDialog(
         onDismiss = { aboutOpen = false },
         onWhatsNew = if (releaseSections.isEmpty()) null else ({ aboutOpen = false; whatsNewOpen = true }),
+        onGuide = { aboutOpen = false; guideOpen = true },
     )
 
 
@@ -454,7 +459,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     }
 
     if (whatsNewOpen && crash == null && !crashOffered) {
-        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, onDismiss = { whatsNewOpen = false })
+        WhatsNewSheet(com.wdtt.client.BuildConfig.VERSION_NAME, releaseSections, whatsNewGuide, onDismiss = { whatsNewOpen = false; whatsNewGuide = false })
     }
 
     if (sheetOpen && profile != null) {

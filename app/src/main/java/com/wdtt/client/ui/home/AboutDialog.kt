@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.NewReleases
@@ -78,7 +79,7 @@ internal object AboutLinks {
  * code and licence. It comes in with a short rise and goes with a tap beside it or «Назад».
  */
 @Composable
-fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
+fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null, onGuide: (() -> Unit)? = null) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -143,6 +144,13 @@ fun AboutDialog(onDismiss: () -> Unit, onWhatsNew: (() -> Unit)? = null) {
                         AboutLink(Icons.Outlined.NewReleases, "Что нового", "Изменения в версии ${BuildConfig.VERSION_NAME}", external = false) {
                             haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
                             onWhatsNew()
+                        }
+                        AboutDivider()
+                    }
+                    if (onGuide != null) {
+                        AboutLink(Icons.AutoMirrored.Outlined.HelpOutline, UserGuide.Start.film.title, "Четыре шага от профиля до подключения", external = false) {
+                            haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                            onGuide()
                         }
                         AboutDivider()
                     }

@@ -59,7 +59,7 @@ class ReportScreenshots {
     @Before fun on() {
         ReportSender.available = true
         // The settings outlive a test.
-        kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).saveReportConsent(false) }
+        kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).run { saveReportConsent(false); saveRecordingGuideHidden(false) } }
     }
     @After fun off() { ReportSender.available = false; com.wdtt.client.ui.home.ReportWindows.run { open.value = null; crash.value = false }; com.wdtt.client.ui.home.cutoutOverride = null; ReportRecorder.clear(context); CrashLog.clear(context); RawLog.clear(); kotlinx.coroutines.runBlocking { com.wdtt.client.report.SentReports.clear(context) } }
 
@@ -108,7 +108,27 @@ class ReportScreenshots {
         compose.onNodeWithText(RecordingAgreement.READ).performClick()
         settle()
         compose.onNodeWithText(ReportText.AGREE).performClick()
+        // Then how it works; «Больше не показывать» is on already.
+        val never = hasText(com.wdtt.client.ui.home.GuideText.NEVER)
+        compose.mainClock.autoAdvance = false
+        repeat(40) { if (compose.onAllNodes(never).fetchSemanticsNodes().isEmpty()) { compose.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(20) } }
+        assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
+        compose.onAllNodes(hasText(ReportText.START)).let { all -> all[all.fetchSemanticsNodes().size - 1] }
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitUntil(5000) { ReportRecorder.state.value is ReportRecorder.State.On }
+    }
+
+    /** Seen once with the mark on: the next recording starts at once; from its row it can be seen again. */
+    @Test fun theGuideIsNotShownAgain() {
+        agree()
+        kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).saveRecordingGuideHidden(true) }
+        journal("light")
+        compose.onNodeWithText(ReportText.TAB_RECORDS).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(com.wdtt.client.ui.home.GuideText.TITLE).assertIsDisplayed()
+        compose.onNodeWithText(ReportText.START).performClick()
+        compose.waitUntil(5000) { ReportRecorder.state.value is ReportRecorder.State.On }
+        compose.onNodeWithText(com.wdtt.client.ui.home.GuideText.NEVER).assertDoesNotExist()
     }
 
     private fun agreement(theme: String, name: String, accepted: Boolean = false) {

@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.apps
 
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.Icons
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -212,6 +214,8 @@ fun AppsScreen(settingsStore: SettingsStore) {
         newSite = ""
     }
 
+    var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (guideOpen) com.wdtt.client.ui.home.UserGuideSheet(com.wdtt.client.ui.home.UserGuide.Bypass) { guideOpen = false }
     var transferOpen by remember { mutableStateOf(false) }
     if (transferOpen) BypassTransferSheet(onDismiss = { transferOpen = false })
     val screenGlass = com.wdtt.client.ui.components.surface.rememberScreenGlass()
@@ -223,6 +227,12 @@ fun AppsScreen(settingsStore: SettingsStore) {
         listState = listState,
         backdrop = screenGlass,
         actions = {
+            ArdttButton(
+                icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                contentDescription = "Как настроить обход",
+                variant = ArdttButtonVariant.Icon,
+                onClick = { guideOpen = true },
+            )
             ArdttButton(
                 icon = com.wdtt.client.ui.components.icons.TransferIcon,
                 contentDescription = "Экспорт и импорт",

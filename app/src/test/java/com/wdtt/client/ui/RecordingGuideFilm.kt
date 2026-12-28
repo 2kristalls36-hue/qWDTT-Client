@@ -13,8 +13,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.wdtt.client.ui.home.GUIDE_SECONDS
-import com.wdtt.client.ui.home.RecordingGuide
+import com.wdtt.client.ui.home.RecordingFilm
+import com.wdtt.client.ui.home.GuidePlayer
 import com.wdtt.client.ui.home.RecordingGuideSheet
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Rule
@@ -44,8 +44,30 @@ class RecordingGuideFilm {
     @Test fun simple() = sheet("simple", "dark", 12_300, simple = true)
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet("small", "light", 13_800)
 
+    @Test fun toLookAt() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ArdttTheme("dark") { RecordingGuideSheet(null, {}) } }
+        compose.mainClock.advanceTimeBy(8_600)
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_look.png")
+    }
+
+    @Test fun whatsNew() {
+        compose.mainClock.autoAdvance = false
+        val notes = com.wdtt.client.lite.ReleaseNotes.sections(com.wdtt.client.lite.WhatsNew.notes(androidx.test.core.app.ApplicationProvider.getApplicationContext())!!)
+        compose.setContent { ArdttTheme("light") { com.wdtt.client.ui.home.WhatsNewSheet("1.6.1", notes, guide = true) {} } }
+        compose.mainClock.advanceTimeBy(3_400)
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_whatsnew.png")
+    }
+
+    /** After one update only. */
+    @Test fun newsOnce() = kotlinx.coroutines.runBlocking {
+        val lite = com.wdtt.client.lite.LiteSettings(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        lite.takeRecordingGuideNews()
+        org.junit.Assert.assertFalse(lite.takeRecordingGuideNews())
+    }
+
     @Test fun still() {
-        compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { RecordingGuide(still = true) } } }
+        compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { GuidePlayer(RecordingFilm, still = true) } } }
         compose.onNodeWithTag("still").captureRoboImage("build/outputs/roborazzi/guide_still.png")
     }
 
@@ -55,7 +77,7 @@ class RecordingGuideFilm {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { RecordingGuideSheet({}, {}) } }
         compose.mainClock.advanceTimeBy(48)
-        for (i in 0 until (GUIDE_SECONDS * 25).toInt()) {
+        for (i in 0 until (RecordingFilm.seconds * 25).toInt()) {
             compose.mainClock.advanceTimeBy(40, ignoreFrameDuration = true)
             compose.onNode(isDialog()).captureRoboImage(File(dir, "%04d.png".format(i)).path)
         }

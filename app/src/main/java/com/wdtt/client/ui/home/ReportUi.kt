@@ -166,6 +166,10 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
     val state by ReportRecorder.state.collectAsStateWithLifecycle()
     val saved by ReportRecorder.saved.collectAsStateWithLifecycle()
     val agreed by lite.reportConsent.collectAsState(null)
+    val guideHidden by lite.recordingGuideHidden.collectAsState(null)
+    /** «Как работает запись» is open: before a recording or just to be looked at. */
+    var guide by rememberSaveable { mutableStateOf(false) }
+    var guideStarts by rememberSaveable { mutableStateOf(false) }
     var rules by rememberSaveable { mutableStateOf(false) }
     var begin by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
@@ -178,12 +182,17 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
 
     fun open(it: ReportRecorder.Saved) { onLeave(); ReportWindows.open.value = ReportSource.Recording(it) }
     // The window gives way: what is being recorded is behind it.
-    fun start() { if (ReportRecorder.start(context)) onLeave() }
+    fun record() { if (ReportRecorder.start(context)) onLeave() }
+    fun start() { if (guideHidden == true) record() else { guideStarts = true; guide = true } }
 
     // All the height the buttons leave: the window is as tall as with the journal.
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Muted(if (on != null) ReportText.ON_HINT else ReportText.HINT)
         if (on != null) RunningRow(on.since)
+        else RowPlate(Modifier.clickable(role = Role.Button) { guideStarts = false; guide = true }.padding(horizontal = 14.dp)) {
+            Text(GuideText.TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         saved.forEach { SavedRow(it, words[it].orEmpty(), onComment = { commenting = it }, onOpen = { open(it) }, onRemove = { removing = it }) }
         if (saved.isEmpty() && on == null) Muted(ReportText.NONE)
         if (saved.size >= ReportRecorder.MAX_SAVED && on == null) Muted(ReportText.FULL)
@@ -211,7 +220,7 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
         ArdttButton(text = ReportText.STOP, onClick = { ReportRecorder.stop(context)?.let(::open) }, modifier = Modifier.fillMaxWidth())
     } else {
         ArdttButton(
-            text = ReportText.START, enabled = agreed != null && saved.size < ReportRecorder.MAX_SAVED, modifier = Modifier.fillMaxWidth(),
+            text = ReportText.START, enabled = agreed != null && guideHidden != null && saved.size < ReportRecorder.MAX_SAVED, modifier = Modifier.fillMaxWidth(),
             onClick = { if (agreed == true) start() else { begin = true; rules = true } },
         )
     }
@@ -222,6 +231,10 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
         onAccept = { scope.launch { lite.saveReportConsent(); rules = false; if (begin) start() } },
         onRevoke = { scope.launch { lite.saveReportConsent(false); rules = false } },
         onDismiss = { rules = false },
+    )
+    if (guide) RecordingGuideSheet(
+        onStart = if (guideStarts) ({ never -> scope.launch { lite.saveRecordingGuideHidden(never); guide = false; record() } }) else null,
+        onDismiss = { guide = false },
     )
     if (clearing) com.wdtt.client.ui.components.surface.ArdttDialog(
         title = ReportText.HISTORY_TITLE,

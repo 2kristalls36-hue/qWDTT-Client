@@ -74,8 +74,7 @@ class WelcomeFilmPictures {
         }
         repeat(40) { step(); Thread.sleep(20) }
         WelcomeShow.start()
-        val scene = WelcomeShow.scene!!
-        while (scene.time == 0f) step()
+        while (WelcomeShow.time == 0f) step()
         var i = 0; var after = 25
         while (after > 0 && i < 1000) {
             step()

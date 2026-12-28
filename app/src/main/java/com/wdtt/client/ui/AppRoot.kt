@@ -359,7 +359,11 @@ fun AppRoot(settingsStore: SettingsStore) {
         }
         com.wdtt.client.ui.home.GuideByKey(guideOpen) { guideOpen = null }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())
-        if (WelcomeShow.open) WelcomeShow.scene?.let { it.home = power.ordinal / 2f; com.wdtt.client.ui.welcome.WelcomeFilm(it) { WelcomeShow.end() } }
+        if (WelcomeShow.open) {
+            val scene = WelcomeShow.scene()
+            scene.home = power.ordinal / 2f
+            com.wdtt.client.ui.welcome.WelcomeFilm(scene, onTime = WelcomeShow::keep) { WelcomeShow.end() }
+        }
         // The recording for the developer: its island, the report, the offer after a crash.
         com.wdtt.client.ui.home.ReportLayer(items.first { it.route == route }.label)
     }

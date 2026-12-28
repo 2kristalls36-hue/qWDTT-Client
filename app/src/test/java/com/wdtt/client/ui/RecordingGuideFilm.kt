@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,7 +34,7 @@ class RecordingGuideFilm {
     private fun sheet(name: String, theme: String, at: Long, simple: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme(theme) { CompositionLocalProvider(LocalSimpleMode provides simple) { RecordingGuideSheet({}, {}) } } }
-        compose.mainClock.advanceTimeBy(at)
+        compose.mainClock.advanceTimeBy(RecordingFilm.shownAt(at))
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_$name.png")
     }
 
@@ -47,7 +46,7 @@ class RecordingGuideFilm {
     @Test fun toLookAt() {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { RecordingGuideSheet(null, {}) } }
-        compose.mainClock.advanceTimeBy(12_700)
+        compose.mainClock.advanceTimeBy(RecordingFilm.shownAt(12_700))
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_look.png")
     }
 
@@ -55,7 +54,7 @@ class RecordingGuideFilm {
     @Test fun journal() = sheet("journal", "dark", 2_200)
 
     @Test fun still() {
-        compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { GuidePlayer(RecordingFilm, still = true) } } }
+        compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(com.wdtt.client.ui.home.TrainingColors.Ground).testTag("still").padding(20.dp)) { GuidePlayer(RecordingFilm, still = true) } } }
         compose.onNodeWithTag("still").captureRoboImage("build/outputs/roborazzi/guide_still.png")
     }
 
@@ -65,8 +64,8 @@ class RecordingGuideFilm {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { RecordingGuideSheet({}, {}) } }
         compose.mainClock.advanceTimeBy(48)
-        for (i in 0 until ((RecordingFilm.seconds + 0.5f) * 25).toInt()) {
-            compose.mainClock.advanceTimeBy(40, ignoreFrameDuration = true)
+        for (i in 0 until ((RecordingFilm.pace.seconds + 0.5f) * GUIDE_FPS).toInt()) {
+            compose.mainClock.advanceTimeBy(1000L / GUIDE_FPS, ignoreFrameDuration = true)
             compose.onNode(isDialog()).captureRoboImage(File(dir, "%04d.png".format(i)).path)
         }
     }

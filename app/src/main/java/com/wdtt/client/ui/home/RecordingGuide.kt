@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.theme.mainColor
 
 /** The film of the recording among the keys of [UserGuide]. */
@@ -83,6 +82,7 @@ internal val RecordingFilm = GuideFilm(
         GuideTip(15.1f, 16.1f, 374f, false, "Отправьте отчёт"),
     ),
     moves = listOf(GuideMove(0f, 0.01f, GuidePlace.BOTTOM), GuideMove(6.7f, 7.3f, GuidePlace.TOP), GuideMove(12.7f, 13.3f, GuidePlace.BOTTOM)),
+    focus = listOf(16.4f..17.7f),
     over = { at, corner -> RecordingPicture(at, corner) },
 ) { at ->
     // From the settings, scrolled to their end, to the main screen where the problem is.
@@ -190,7 +190,7 @@ private fun ColumnScope.ReportPicture(at: () -> Float) {
 @Composable
 private fun BoxScope.RecordingPicture(at: () -> Float, corner: Dp) {
     val red = Color(0xFFFF453A)
-    val clock by remember { derivedStateOf { ReportText.clock(((at() - 4.6f).coerceAtLeast(0f) * 1000).toLong()) } }
+    val clock by remember { derivedStateOf { ReportText.clock(((RecordingFilm.pace.real(at()) - RecordingFilm.pace.real(4.6f)).coerceAtLeast(0f) * 1000).toLong()) } }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = recording(at()) }.border(3.dp, red, RoundedCornerShape(corner)))
     Row(
         Modifier.align(Alignment.TopCenter).offset(y = 12.dp).graphicsLayer { recording(at()).let { alpha = it; scaleX = 0.6f + 0.4f * it; scaleY = scaleX } }
@@ -211,14 +211,16 @@ private fun BoxScope.RecordingPicture(at: () -> Float, corner: Dp) {
 internal fun RecordingGuideSheet(onStart: ((never: Boolean) -> Unit)?, onDismiss: () -> Unit) {
     var never by rememberSaveable { mutableStateOf(true) }
     GuideSheet(RecordingFilm, onDismiss) {
-        if (onStart == null) {
-            ArdttButton(text = ReportText.CLOSE, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-            return@GuideSheet
-        }
+        if (onStart == null) return@GuideSheet
+        val ink = guideInk()
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(never, role = Role.Checkbox) { never = it }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = never, onCheckedChange = null)
-            Text(GuideText.NEVER, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
+            Checkbox(
+                checked = never, onCheckedChange = null,
+                colors = if (com.wdtt.client.ui.LocalSimpleMode.current) androidx.compose.material3.CheckboxDefaults.colors()
+                else androidx.compose.material3.CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink, checkmarkColor = TrainingColors.Ground),
+            )
+            Text(GuideText.NEVER, color = ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
         }
-        ArdttButton(text = ReportText.START, onClick = { onStart(never) }, modifier = Modifier.fillMaxWidth())
+        GuideAction(ReportText.START) { onStart(never) }
     }
 }

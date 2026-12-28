@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.theme.mainColor
 
 /** The films for those who are new to the application; [key] marks in the settings that the film has opened by itself. */
@@ -81,8 +80,7 @@ internal fun GuideByKey(key: String?, onDismiss: () -> Unit) {
 @Composable
 internal fun UserGuideSheet(guide: UserGuide, onDismiss: () -> Unit) =
     GuideSheet(guide.film, onDismiss) {
-        guide.film.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        ArdttButton(text = ReportText.CLOSE, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        guide.film.note?.let { Text(it, Modifier.fillMaxWidth(), guideInk().copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
 
 // ——— «Первое подключение» ———
@@ -109,6 +107,7 @@ private val StartFilm: GuideFilm by lazy {
         moves = listOf(
             GuideMove(0f, 0.01f, GuidePlace.LIST), GuideMove(1.7f, 2.3f, GuidePlace.BOTTOM), GuideMove(6.95f, 7.55f, GuidePlace.TABS), GuideMove(9.1f, 9.7f, GuidePlace.HOME),
         ),
+        focus = listOf(13.1f..14.4f),
         note = "Приложение не выдаёт профили: ссылку или QR-код предоставляет владелец сервера.",
     ) { at ->
         GuideTurn(at, 9.0f, 1, home = {
@@ -216,6 +215,8 @@ private val ProfilesFilm: GuideFilm by lazy {
             GuideMove(6.4f, 7.0f, GuidePlace.BOTTOM), GuideMove(9.1f, 9.7f, GuidePlace.LIST), GuideMove(15.5f, 16.1f, GuidePlace.BOTTOM),
             GuideMove(26.0f, 26.6f, GuidePlace.LIST),
         ),
+        // The scan and what came of it.
+        focus = listOf(9.7f..10.2f, 20.0f..21.7f, 22.3f..23.6f),
         note = "Срок действия профиля и число устройств задаёт владелец сервера.",
     ) { at ->
         val work by remember { derivedStateOf { at() >= 8.95f } }
@@ -392,6 +393,8 @@ private val BypassFilm: GuideFilm by lazy {
             GuideTip(20.3f, 22.0f, 252f, true, "Изменения применены"),
         ),
         moves = listOf(GuideMove(0f, 0.01f, GuidePlace.LIST), GuideMove(15.3f, 15.9f, GuidePlace.TABS), GuideMove(16.4f, 17.0f, GuidePlace.HOME)),
+        // The words under the choice.
+        focus = listOf(0f..1.1f, 5.8f..6.7f),
         note = "Приложения из списка работают вне туннеля, но могут определять, что на устройстве включён VPN.",
     ) { at ->
         GuideTurn(at, 16.3f, 2, home = {

@@ -40,7 +40,7 @@ class LiteSettings(context: Context) {
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val REPORT_AGREEMENT = androidx.datastore.preferences.core.intPreferencesKey("report_agreement")
         private val GUIDE_HIDDEN = booleanPreferencesKey("recording_guide_hidden")
-        private val WELCOME_SEEN = booleanPreferencesKey("welcome_film_seen")
+        private val WELCOME_SEEN = booleanPreferencesKey("welcome_film_shown")
         private val GUIDES_SHOWN = androidx.datastore.preferences.core.stringSetPreferencesKey("guides_shown")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")

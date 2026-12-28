@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -81,6 +82,17 @@ internal class Scene {
     /** Where the slider of the real main screen stands, 0..1: at the end the film has the same colours. */
     var home = 1f
     var root: LayoutCoordinates? = null
+
+    /**
+     * Where [c] stands in the film, px without the camera; null — it cannot be told now. One is
+     * measured from another only within one window: a measure across two closes the application.
+     */
+    fun find(c: LayoutCoordinates): Rect? {
+        val root = root?.takeIf { it.isAttached && c.isAttached && it.findRootCoordinates() === c.findRootCoordinates() } ?: return null
+        val a = root.localPositionOf(c, Offset.Zero)
+        val b = root.localPositionOf(c, Offset(c.size.width.toFloat(), c.size.height.toFloat()))
+        return Rect(a, b)
+    }
     var width = 0f; var height = 0f; var density = 1f
 
     /** How far the interface stands apart: 0 — flat, 1 — in full. */
@@ -114,10 +126,7 @@ internal val LocalFilmPress = compositionLocalOf<String?> { null }
 
 /** Keeps where this piece stands in the window without the camera. */
 internal fun Modifier.spot(scene: Scene, name: String) = onPlaced { c ->
-    val root = scene.root ?: return@onPlaced
-    val a = root.localPositionOf(c, Offset.Zero)
-    val b = root.localPositionOf(c, Offset(c.size.width.toFloat(), c.size.height.toFloat()))
-    scene.spots[name] = Rect(a.x, a.y, b.x, b.y)
+    scene.find(c)?.let { scene.spots[name] = it }
 }
 
 /** Draws this piece on its [plane] of the scene. */
@@ -143,11 +152,11 @@ private class PlaneNode(var plane: Plane?, var raise: Float) : Modifier.Node(),
     override fun ContentDrawScope.draw() {
         val scene = currentValueOf(LocalScene)
         val base = plane ?: currentValueOf(LocalPlane)
-        val at = here?.takeIf { it.isAttached }
-        val root = scene?.root?.takeIf { it.isAttached }
-        if (scene == null || base == null || at == null || root == null) { drawContent(); return }
-        val o = root.localPositionOf(at, Offset.Zero)
-        val k = (root.localPositionOf(at, Offset(100f, 0f)).x - o.x) / 100f
+        val at = here
+        val seen = at?.let { scene?.find(it) }
+        if (scene == null || base == null || at == null || seen == null) { drawContent(); return }
+        val o = seen.topLeft
+        val k = if (at.size.width > 0) seen.width / at.size.width else 1f
         if (k <= 0f) { drawContent(); return }
         place.reset()
         base.at(scene, place)

@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,17 +130,28 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** The welcome film over the whole application: whether it is on, and its time, which a turned tablet keeps. */
+/**
+ * The welcome film over the whole application: whether it is on, and its time, which a window made
+ * again keeps. Only the time: the [Scene] itself holds the places of one window, and shared by two
+ * of them it closed the application (1.6.1b №27).
+ */
 internal object WelcomeShow {
     var open by mutableStateOf(false)
         private set
     /** Nothing under the film is seen, so nothing under it is drawn. */
     var covers by mutableStateOf(false)
-    /** Null once the film starts anew. */
-    var scene: Scene? = null
+    var time = 0f
+        private set
+    /** Counts the starts: each one is a new film. */
+    private var run by mutableIntStateOf(0)
 
-    fun start() { scene = Scene(); covers = false; open = true }
-    fun end() { open = false; covers = false; scene = null }
+    fun start() { time = 0f; run++; covers = false; open = true }
+    fun end() { open = false; covers = false }
+    fun keep(at: Float) { time = at }
+
+    /** The scene of this window, at the time the film has come to. */
+    @Composable
+    fun scene(): Scene = remember(run) { Scene().also { it.time = time } }
 
     const val TITLE = "Приветствие"
 }
@@ -161,6 +173,7 @@ internal fun WelcomeFilm(
     scene: Scene,
     /** false — the time is set from outside (pictures). */
     running: Boolean = true,
+    onTime: (Float) -> Unit = {},
     onEnd: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -183,6 +196,7 @@ internal fun WelcomeFilm(
                 scene.time += ((now - last) / 1e9f).coerceIn(0f, 0.1f)
                 last = now
             }
+            onTime(scene.time)
             feel(was, scene.time, haptics, beat)
             if (scene.time >= Story.MELT) WelcomeShow.covers = false
         }
@@ -357,7 +371,7 @@ private fun BoxScope.FilmHome(scene: Scene, wander: LightWander, beat: ButtonBea
                 BrandTitle({ pos.value }, Modifier.padding(start = 6.dp, end = 8.dp).wrapContentHeight())
                 Box(
                     Modifier.weight(1f, fill = false).onPlaced { c ->
-                        scene.root?.let { onChip(Rect(it.localPositionOf(c, Offset.Zero), Size(c.size.width.toFloat(), c.size.height.toFloat()))) }
+                        scene.find(c)?.let(onChip)
                     },
                 ) {
                     // The chip is seen 36 dp high of the 48 that can be pressed.
@@ -371,12 +385,10 @@ private fun BoxScope.FilmHome(scene: Scene, wander: LightWander, beat: ButtonBea
             ConnectButton(
                 state, { pos.value }, {},
                 Modifier.on(button).onPlaced { c ->
-                    val root = scene.root ?: return@onPlaced
-                    val a = root.localPositionOf(c, Offset.Zero)
-                    val b = root.localPositionOf(c, Offset(c.size.width.toFloat(), c.size.height.toFloat()))
-                    scene.spots[Story.CONNECT_BUTTON] = Rect(a, b)
+                    val at = scene.find(c) ?: return@onPlaced
+                    scene.spots[Story.CONNECT_BUTTON] = at
                     // The button is scaled to its place: so is its disc.
-                    scene.spots[Story.CONNECT_BUTTON + ".core"] = Rect(Offset.Zero, Size(core * (b.x - a.x) / c.size.width, 1f))
+                    scene.spots[Story.CONNECT_BUTTON + ".core"] = Rect(Offset.Zero, Size(core * at.width / c.size.width.coerceAtLeast(1), 1f))
                 },
                 stages = stageView(state, stage), wander = wander, beat = beat,
             )

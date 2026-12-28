@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -49,7 +48,7 @@ class UserGuidesFilm {
     private fun sheet(guide: UserGuide, name: String, theme: String, at: Long, simple: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme(theme) { CompositionLocalProvider(LocalSimpleMode provides simple) { UserGuideSheet(guide) {} } } }
-        compose.mainClock.advanceTimeBy(at)
+        compose.mainClock.advanceTimeBy(guide.film.shownAt(at))
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/guide_$name.png")
     }
 
@@ -68,7 +67,7 @@ class UserGuidesFilm {
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun small() = sheet(UserGuide.Bypass, "bypass_small", "light", 12_700)
 
     private fun still(guide: UserGuide, theme: String) {
-        compose.setContent { ArdttTheme(theme) { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("still").padding(20.dp)) { GuidePlayer(guide.film, still = true) } } }
+        compose.setContent { ArdttTheme(theme) { Box(Modifier.fillMaxWidth().background(com.wdtt.client.ui.home.TrainingColors.Ground).testTag("still").padding(20.dp)) { GuidePlayer(guide.film, still = true) } } }
         compose.onNodeWithTag("still").captureRoboImage("build/outputs/roborazzi/guide_still_${guide.key}.png")
     }
 
@@ -86,6 +85,19 @@ class UserGuidesFilm {
         film.moves.zipWithNext { a, b -> assertTrue("${film.title}: ${b.from}", a.from < a.to && a.to <= b.from) }
         film.taps.forEach { tap -> assertTrue("${film.title}: ${tap.at}", film.moves.none { it.from < tap.until && it.to > tap.at }) }
         assertTrue(film.moves.last().to < film.seconds && film.tips.last().to < film.seconds)
+    }
+
+    /** Every note and every step stays long enough to be read, and nothing drags on. */
+    @Test fun pace() = (UserGuide.entries.map { it.film } + RecordingFilm).forEach { film ->
+        val pace = film.pace
+        println("${film.title}: ${film.seconds} → ${pace.seconds} s")
+        film.tips.forEach { assertTrue("${film.title}: ${it.text}", pace.real(it.to) - pace.real(it.from) >= com.wdtt.client.ui.home.readingTime(it.text) - 0.25f) }
+        film.starts.forEachIndexed { i, from ->
+            val lasts = pace.real(film.starts.getOrElse(i + 1) { film.seconds }) - pace.real(from)
+            assertTrue("${film.title}: ${film.steps[i]} $lasts", lasts >= 1f + 0.06f * film.steps[i].length)
+        }
+        assertTrue(pace.seconds in film.seconds * 1.4f..film.seconds * 2f)
+        for (t in listOf(0f, 3.3f, film.seconds / 2, film.seconds - 0.1f)) assertEquals(t, pace.at(pace.real(t)), 0.01f)
     }
 
     /** What is pressed and what is said is wholly in the window, on the lowest one too. */
@@ -143,7 +155,7 @@ class UserGuidesFilm {
     private fun opened(film: com.wdtt.client.ui.home.GuideFilm) =
         compose.onAllNodes(hasText(film.title) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size
     private fun tap(tab: String) { compose.onAllNodes(hasText(tab) and isSelectable())[0].performSemanticsAction(SemanticsActions.OnClick); settle() }
-    private fun close() { compose.onNode(hasText("Закрыть") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); settle() }
+    private fun close() { compose.onNode(hasContentDescription("Закрыть") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); settle() }
 
     private fun settle() = repeat(12) { compose.mainClock.advanceTimeBy(150); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(25) }
     private fun shot(name: String) = com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/auto_$name.png")
@@ -158,9 +170,14 @@ class UserGuidesFilm {
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { UserGuideSheet(guide) {} } }
         compose.mainClock.advanceTimeBy(48)
-        for (i in 0 until ((guide.film.seconds + 0.5f) * 25).toInt()) {
-            compose.mainClock.advanceTimeBy(40, ignoreFrameDuration = true)
+        for (i in 0 until ((guide.film.pace.seconds + 0.5f) * GUIDE_FPS).toInt()) {
+            compose.mainClock.advanceTimeBy(1000L / GUIDE_FPS, ignoreFrameDuration = true)
             compose.onNode(isDialog()).captureRoboImage(File(dir, "%04d.png".format(i)).path)
         }
     }
 }
+
+internal const val GUIDE_FPS = 20
+
+/** Milliseconds from the opening of the window to about the moment [at] of the film. */
+internal fun com.wdtt.client.ui.home.GuideFilm.shownAt(at: Long) = 450 + (pace.real((at - 450).coerceAtLeast(0) / 1000f) * 1000).toLong()

@@ -29,8 +29,10 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,12 +119,71 @@ internal class GuideFilm(
     val taps: List<GuideTap>,
     val tips: List<GuideTip>,
     val moves: List<GuideMove>,
+    /** What is to be looked at or read without a note at it, from and to. */
+    val focus: List<ClosedFloatingPointRange<Float>> = emptyList(),
     /** Under the film: what a picture cannot say. */
     val note: String? = null,
     /** What lies on the window and not on the screen in it: the frame and the island of the recording. */
     val over: (@Composable BoxScope.(at: () -> Float, corner: Dp) -> Unit)? = null,
     val screen: @Composable BoxScope.(at: () -> Float) -> Unit,
-)
+) {
+    val pace: GuidePace by lazy { GuidePace(this) }
+}
+
+/** Seconds it takes to see that there are words, to read them and to look at what they are about. */
+internal fun readingTime(text: String) = 1.2f + 0.06f * text.length
+
+/**
+ * How long the moments of a film last on the screen. A film is written in its own time, brisk
+ * enough for its motion; where something is pressed, read or looked at it goes at half of that
+ * speed or slower, and the scrolls, the passages and the waiting between keep theirs.
+ */
+internal class GuidePace(film: GuideFilm) {
+    private val step = 0.02f
+    private val passed: FloatArray
+
+    init {
+        val count = (film.seconds / step).roundToInt()
+        fun speed(t: Float): Float {
+            val tip = film.tips.filter { t in it.from..it.to }.minOfOrNull { minOf(SHORT, (it.to - it.from) / readingTime(it.text)) }
+            val pressing = film.taps.any { t > it.at - 0.45f && t < it.until + 0.2f }
+            val shown = if (pressing || film.focus.any { t in it }) SLOW else 1f
+            return tip?.let { minOf(it, shown) } ?: if (shown < 1f) shown else if (film.moves.any { t in it.from..it.to }) PASSING else 1f
+        }
+        val speeds = FloatArray(count) { speed((it + 0.5f) * step) }
+        // The change of speed is not a jerk.
+        val soft = 6
+        passed = FloatArray(count + 1)
+        for (i in 0 until count) {
+            val near = maxOf(0, i - soft)..minOf(count - 1, i + soft)
+            passed[i + 1] = passed[i] + step / (near.sumOf { speeds[it].toDouble() }.toFloat() / near.count())
+        }
+    }
+
+    /** The whole film on the screen, seconds. */
+    val seconds: Float get() = passed.last()
+
+    /** When the moment [t] of the film comes on the screen. */
+    fun real(t: Float): Float {
+        val x = (t / step).coerceIn(0f, passed.lastIndex.toFloat()); val i = minOf(x.toInt(), passed.lastIndex - 1)
+        return passed[i] + (passed[i + 1] - passed[i]) * (x - i)
+    }
+
+    /** The moment of the film [real] seconds after its beginning. */
+    fun at(real: Float): Float {
+        val found = passed.binarySearch(real)
+        if (found >= 0) return found * step
+        val i = (-found - 2).coerceIn(0, passed.lastIndex - 1)
+        return (i + ((real - passed[i]) / (passed[i + 1] - passed[i])).coerceIn(0f, 1f)) * step
+    }
+
+    companion object {
+        const val SLOW = 0.5f
+        /** A short note does not hang about for twice as long as it is read. */
+        const val SHORT = 0.65f
+        const val PASSING = 0.8f
+    }
+}
 
 internal const val SCREEN_W = 260f
 internal const val SCREEN_H = 440f
@@ -174,6 +235,53 @@ private val FilmSide = 8.dp
 private val WordsSide = 20.dp
 private val SceneCorner = 20.dp
 
+/** The colours of the training: the same in both themes and at every level, so a window of a film is never taken for one of the application. */
+internal object TrainingColors {
+    val Ground = Color(0xFF1746A8)
+    val Light = Color(0xFF2F6FE0)
+    val Low = Color(0xFF2557C8)
+    val Ink = Color.White
+
+    /** The deep blue with a light from the upper left and a weaker one from below. */
+    val ground = Modifier.drawBehind {
+        drawRect(Ground)
+        drawRect(Brush.radialGradient(listOf(Light, Light.copy(alpha = 0f)), Offset.Zero, size.maxDimension * 0.62f))
+        drawRect(Brush.radialGradient(listOf(Low, Low.copy(alpha = 0f)), Offset(size.width, size.height), size.maxDimension * 0.55f))
+    }
+}
+
+/** What the words of a film's window are drawn in: white on the blue, or the plain colours of the simple mode. */
+@Composable
+internal fun guideInk(): Color = if (LocalSimpleMode.current) MaterialTheme.colorScheme.onSurface else TrainingColors.Ink
+
+/** The button under a film. */
+@Composable
+internal fun GuideAction(text: String, onClick: () -> Unit) {
+    val simple = LocalSimpleMode.current
+    com.wdtt.client.ui.components.control.ArdttButton(
+        text = text, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        containerColor = if (simple) null else TrainingColors.Ink, contentColor = if (simple) null else TrainingColors.Ground,
+    )
+}
+
+/** That this is the training, what it is about, and the way out of it. */
+@Composable
+private fun GuideHeader(title: String, onDismiss: () -> Unit) {
+    val ink = guideInk()
+    // Simple mode: a flat grey band instead of the blue window.
+    val band = if (LocalSimpleMode.current) Modifier.padding(horizontal = FilmSide).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(SceneCorner)).padding(start = 12.dp) else Modifier.padding(start = WordsSide, end = FilmSide)
+    Row(Modifier.fillMaxWidth().then(band), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(Icons.Rounded.School, null, Modifier.size(28.dp), ink)
+        Column(Modifier.weight(1f)) {
+            Text(GUIDE_MARK, color = ink, style = MaterialTheme.typography.labelMedium)
+            Text(title, Modifier.semantics { heading() }, ink, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        }
+        androidx.compose.material3.IconButton(onDismiss, Modifier.size(48.dp)) { androidx.compose.material3.Icon(Icons.Rounded.Close, ReportText.CLOSE, Modifier.size(24.dp), ink) }
+    }
+}
+
+internal const val GUIDE_MARK = "Обучение"
+
 /**
  * The window of a film: as high as the screen lets it be, the film takes all the height the
  * words and the button under it leave. Still pictures and a very low window scroll instead.
@@ -182,24 +290,36 @@ private val SceneCorner = 20.dp
 internal fun GuideSheet(film: GuideFilm, onDismiss: () -> Unit, under: @Composable ColumnScope.() -> Unit) {
     val still = reducedMotion() || com.wdtt.client.ui.motion.powerSaveOn()
     val tall = !still && LocalConfiguration.current.screenHeightDp >= 520
-    com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = !tall, compact = true, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(film.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(horizontal = WordsSide).semantics { heading() })
-        GuidePlayer(film, if (tall) Modifier.weight(1f, fill = false) else Modifier, still, tall)
+    com.wdtt.client.ui.components.surface.ArdttBottomSheet(
+        onDismissRequest = onDismiss, scrollable = !tall, compact = true, verticalArrangement = Arrangement.spacedBy(10.dp),
+        ground = if (LocalSimpleMode.current) null else com.wdtt.client.ui.components.surface.SheetGround(TrainingColors.Ground, TrainingColors.Ink.copy(alpha = 0.5f), TrainingColors.ground),
+    ) {
+        GuidePlayer(film, if (tall) Modifier.weight(1f, fill = false) else Modifier, still, tall) { GuideHeader(film.title, onDismiss) }
         Column(Modifier.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(12.dp), content = under)
     }
 }
 
-/** The film with the steps under it, the film nearly from side to side; [tall] — in all the height given; without animations — the four steps as still pictures. */
+/**
+ * The film between the lines of its steps with [header] under them and the words of the step, nearly
+ * from side to side; [tall] — in all the height given; without animations — the four steps as still pictures.
+ */
 @Composable
-internal fun GuidePlayer(film: GuideFilm, modifier: Modifier = Modifier, still: Boolean = reducedMotion() || com.wdtt.client.ui.motion.powerSaveOn(), tall: Boolean = false) {
+internal fun GuidePlayer(
+    film: GuideFilm, modifier: Modifier = Modifier, still: Boolean = reducedMotion() || com.wdtt.client.ui.motion.powerSaveOn(), tall: Boolean = false,
+    header: @Composable () -> Unit = {},
+) {
+    val ink = guideInk()
     val said = film.steps.mapIndexed { i, s -> "${i + 1}. $s." }.joinToString(" ")
-    val spoken = modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${film.title}. $said" }
+    val spoken = Modifier.clearAndSetSemantics { contentDescription = "${film.title}. $said" }
     if (still) {
-        Column(spoken.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                for (i in row * 2..row * 2 + 1) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Scene(film, { film.stills[i] }, Modifier.fillMaxWidth().aspectRatio(SCREEN_W / LEAST_H))
-                    Text("${i + 1}. ${film.steps[i]}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            header()
+            Column(spoken.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    for (i in row * 2..row * 2 + 1) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Scene(film, { film.stills[i] }, Modifier.fillMaxWidth().aspectRatio(SCREEN_W / LEAST_H))
+                        Text("${i + 1}. ${film.steps[i]}", style = MaterialTheme.typography.bodySmall, color = ink, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }
@@ -209,36 +329,36 @@ internal fun GuidePlayer(film: GuideFilm, modifier: Modifier = Modifier, still: 
     var up by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); up = true }
     // Leaving the application changes the clock: what is remembered in the film must read the new one.
-    val clock by rememberUpdatedState(com.wdtt.client.ui.motion.loopWhileShown((film.seconds * 1000).toInt(), "guide", to = film.seconds, active = up))
-    val at = remember { { clock.value } }
+    val clock by rememberUpdatedState(com.wdtt.client.ui.motion.loopWhileShown((film.pace.seconds * 1000).toInt(), "guide", to = film.pace.seconds, active = up))
+    val at = remember(film) { { film.pace.at(clock.value) } }
     var again by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { snapshotFlow { at() > film.seconds - 0.3f }.first { it }; again = true }
     val step by remember { derivedStateOf { film.starts.indexOfLast { at() >= it } } }
-    Column(spoken, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (tall) BoxWithConstraints(Modifier.weight(1f, fill = false).padding(horizontal = FilmSide)) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = WordsSide), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(4) { i ->
+                Canvas(Modifier.weight(1f).height(4.dp)) {
+                    val from = film.pace.real(film.starts[i])
+                    val to = film.pace.real(film.starts.getOrElse(i + 1) { film.seconds })
+                    val done = ((clock.value - from) / (to - from)).coerceIn(0f, 1f)
+                    drawLine(ink.copy(alpha = 0.28f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
+                    if (done > 0f) drawLine(ink, Offset(0f, size.height / 2), Offset(size.width * done, size.height / 2), size.height, StrokeCap.Round)
+                }
+            }
+        }
+        header()
+        if (tall) BoxWithConstraints(spoken.weight(1f, fill = false).padding(horizontal = FilmSide)) {
             // Never higher than the whole screen in the film.
             val height = minOf(maxHeight, maxWidth * (SCREEN_H / SCREEN_W))
             Scene(film, at, Modifier.size(minOf(maxWidth, height * (SCREEN_W / LEAST_H)), height)) { again }
         } else {
             val height = (LocalConfiguration.current.screenHeightDp * 0.5f).coerceIn(230f, 310f).dp
-            Scene(film, at, Modifier.size(height * (SCREEN_W / LEAST_H), height)) { again }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = WordsSide), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            val color = mainColor()
-            val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-            repeat(4) { i ->
-                Canvas(Modifier.weight(1f).height(3.dp)) {
-                    val to = film.starts.getOrElse(i + 1) { film.seconds }
-                    val done = ((at() - film.starts[i]) / (to - film.starts[i])).coerceIn(0f, 1f)
-                    drawLine(rest, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
-                    if (done > 0f) drawLine(color, Offset(0f, size.height / 2), Offset(size.width * done, size.height / 2), size.height, StrokeCap.Round)
-                }
-            }
+            Scene(film, at, spoken.size(height * (SCREEN_W / LEAST_H), height)) { again }
         }
         // The place of the longest step always: the film keeps its size.
-        Box(Modifier.padding(horizontal = WordsSide), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.padding(horizontal = WordsSide).clearAndSetSemantics {}, contentAlignment = Alignment.TopCenter) {
             film.steps.forEachIndexed { i, s ->
-                Text("${i + 1}. $s", Modifier.graphicsLayer { alpha = if (i == step) 1f else 0f }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
+                Text("${i + 1}. $s", Modifier.graphicsLayer { alpha = if (i == step) 1f else 0f }, ink, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
             }
         }
     }

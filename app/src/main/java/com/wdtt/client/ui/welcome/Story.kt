@@ -32,8 +32,8 @@ internal object Story {
     const val LISTS = 5.1f
     /** The interface is there. */
     const val HOME = 7.8f
-    /** The rings go out from the button of the tower. */
-    const val RINGS = 11.1f
+    /** The rings go out from the button of the tower as the camera leaves it. */
+    const val RINGS = 8.35f
     const val SLIDE = 12.9f
     /** The list of profiles under the chip. */
     const val MENU = 16.15f

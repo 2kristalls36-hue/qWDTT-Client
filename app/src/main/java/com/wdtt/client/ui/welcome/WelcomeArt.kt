@@ -309,7 +309,7 @@ internal class WelcomeArt(
         for (i in 0..2) {
             val k = cl((t - Story.RINGS - i * 0.17f) / 0.8f)
             if (k <= 0f || k >= 1f) continue
-            onPlane(26f * scene.depth) {
+            onPlane(z) {
                 translate(home.x, home.y); scale(scene.density, scene.density)
                 val r = 85f * mix(0.26f, 1f, out3(k)); val a = (1f - k) * (1f - k * 0.4f) * floatArrayOf(1f, 0.7f, 0.45f)[i]
                 line.color = amber.at(0.22f * a); line.strokeWidth = 11f; drawCircle(0f, 0f, r, line)

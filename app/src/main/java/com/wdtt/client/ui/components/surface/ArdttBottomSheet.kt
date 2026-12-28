@@ -25,6 +25,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import com.wdtt.client.report.recordTaps
 import androidx.compose.ui.unit.dp
@@ -59,9 +60,12 @@ object ArdttSheetDefaults {
 
 /** The bar of Material's handle (32×4 dp), closer to the edge and to the content. */
 @Composable
-private fun CompactHandle() = Box(Modifier.height(ArdttSheetDefaults.CompactHandle), contentAlignment = Alignment.Center) {
-    Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+private fun CompactHandle(color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Box(modifier.height(ArdttSheetDefaults.CompactHandle), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(32.dp, 4.dp).background(color, CircleShape))
 }
+
+/** The fill of a sheet: [color], over it what [modifier] draws, and the bar of the handle in [handle]. */
+class SheetGround(val color: Color, val handle: Color, val modifier: Modifier = Modifier)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,24 +77,27 @@ fun ArdttBottomSheet(
     maxHeightFraction: Float? = null,
     /** A smaller handle and bottom margin, for a sheet short of height. */
     compact: Boolean = false,
+    /** A sheet unlike the others: its own ground from edge to edge, under the handle and the navigation bar too. */
+    ground: SheetGround? = null,
     bottomPadding: Dp = if (compact) ArdttSheetDefaults.CompactBottomPadding else ArdttSheetDefaults.BottomPadding,
     verticalArrangement: Arrangement.Vertical =
         Arrangement.spacedBy(ArdttSheetDefaults.ItemSpacing),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dawn = rememberDawn(sheetState)
+    val dawn = if (ground == null) rememberDawn(sheetState) else null
     val ceiling = sheetCeiling()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = dawn?.over() ?: Modifier,
         sheetState = sheetState,
         shape = sheetShape(),
-        containerColor = sheetContainerColor(),
-        dragHandle = {
+        containerColor = ground?.color ?: sheetContainerColor(),
+        contentWindowInsets = { if (ground != null) WindowInsets(0, 0, 0, 0) else BottomSheetDefaults.windowInsets },
+        dragHandle = if (ground != null) null else ({
             val handle: @Composable () -> Unit = { if (compact) CompactHandle() else BottomSheetDefaults.DragHandle() }
             if (dawn != null) dawn.Handle(handle) else handle()
-        },
+        }),
     ) { LevelTheme {
         com.wdtt.client.ui.home.RecordingEdge()
         Column(
@@ -103,12 +110,15 @@ fun ArdttBottomSheet(
                         Modifier.heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp)
                     } else Modifier
                 )
+                .then(ground?.modifier ?: Modifier)
                 .navigationBarsPadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(bottom = bottomPadding),
             verticalArrangement = verticalArrangement,
-            content = content,
-        )
+        ) {
+            ground?.let { CompactHandle(it.handle, Modifier.align(Alignment.CenterHorizontally)) }
+            content()
+        }
     } }
 }
 

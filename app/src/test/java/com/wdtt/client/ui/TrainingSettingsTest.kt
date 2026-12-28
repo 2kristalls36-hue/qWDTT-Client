@@ -51,7 +51,7 @@ class TrainingSettingsTest {
         settle()
         compose.onNode(hasText(title) and hasAnyAncestor(isDialog())).assertExists()
         // Only looked at: nothing starts from here.
-        compose.onNode(hasText("Закрыть") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Закрыть") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
         settle()
         compose.onNode(isDialog()).assertDoesNotExist()
     }

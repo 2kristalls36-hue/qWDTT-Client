@@ -1,9 +1,12 @@
 package com.wdtt.client.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.wdtt.client.lite.LiteSettings
 import com.wdtt.client.lite.PowerLevel
@@ -101,6 +104,46 @@ class WelcomeFilmTest {
         compose.onNodeWithText("Пропустить").performSemanticsAction(SemanticsActions.OnClick)
         repeat(60) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(1, ended)
+    }
+
+    /** Two windows of the application at once, or one made again: 1.6.1b №27 closed here. */
+    @Test fun twoWindowsDoNotMeasureOneAnother() {
+        com.wdtt.client.ui.welcome.WelcomeShow.start()
+        val scenes = arrayOfNulls<Scene>(2)
+        val wide = androidx.compose.runtime.mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.foundation.layout.Row {
+                for (i in 0..1) androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { context ->
+                        androidx.compose.ui.platform.ComposeView(context).apply {
+                            setContent {
+                                ArdttTheme("dark") {
+                                    val scene = com.wdtt.client.ui.welcome.WelcomeShow.scene().also { scenes[i] = it }
+                                    WelcomeFilm(scene, onTime = com.wdtt.client.ui.welcome.WelcomeShow::keep) {}
+                                }
+                            }
+                        }
+                    },
+                    // Laid out anew while the film runs: every piece is measured again.
+                    modifier = androidx.compose.ui.Modifier.width(if (wide.value) 190.dp else 170.dp).fillMaxHeight(),
+                )
+            }
+        }
+        fun run(frames: Int) = repeat(frames) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+        run(30)
+        val (a, b) = scenes.map { it!! }
+        assertTrue(a !== b)
+        a.time = Story.HOME + 1f; b.time = Story.HOME + 1f
+        run(10)
+        wide.value = true
+        run(10)
+        // What one window measured is never looked for in the other.
+        val inA = a.root!!; val inB = b.root!!
+        assertEquals(null, a.find(inB)); assertEquals(null, b.find(inA))
+        assertTrue(a.find(inA) != null)
+        assertTrue(a.spots.containsKey("badge") && b.spots.containsKey("badge"))
+        com.wdtt.client.ui.welcome.WelcomeShow.end()
     }
 
     @Test fun onlyTheFirstOpeningAndNotInSimpleMode() = runBlocking {

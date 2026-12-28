@@ -59,6 +59,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.runtime.mutableIntStateOf
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
@@ -297,15 +301,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     value = if (profile == null) null else subView.short,
                     tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
                     daysLeft = if (profile == null) null else subView.daysLeft,
-                    action = if (profiles.size > 1) "Выбрать профиль" else "Открыть сведения о профиле",
-                    // Nothing to choose from: straight to the card.
-                    onClick = {
-                        when {
-                            profile == null -> onOpenProfiles()
-                            profiles.size > 1 -> menuOpen = true
-                            else -> sheetOpen = true
-                        }
-                    },
+                    // With one profile there is nothing to choose from: no arrow.
+                    onChoose = if (profile != null && profiles.size > 1) ({ menuOpen = true }) else null,
+                    onClick = { if (profile == null) onOpenProfiles() else sheetOpen = true },
                 )
                 ProfileMenu(
                     open = menuOpen, profiles = profiles, activeId = profileId,
@@ -473,6 +471,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
     }
 }
 
+/** The chip itself opens the profile's card, the arrow in it — the list of profiles (the owner's decision). */
 @Composable
 internal fun ProfileChip(
     name: String,
@@ -481,12 +480,15 @@ internal fun ProfileChip(
     /** Colours the dot; null — no end date. */
     daysLeft: Long?,
     modifier: Modifier = Modifier,
-    action: String = "Открыть сведения о профиле",
+    /** The arrow; null — the chip has none. */
+    onChoose: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
+    val arrowInteractions = remember { MutableInteractionSource() }
     val press = rememberPress(interactions)
+    val arrowPress = rememberPress(arrowInteractions)
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
         SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
@@ -497,34 +499,73 @@ internal fun ProfileChip(
         tween(300), label = "chip",
     )
     val dot by animateColorAsState(TermColors.of(tone, daysLeft) ?: scheme.outline.copy(alpha = 0.5f), tween(600), label = "dot")
-    Row(
+    // The drawing shrinks as one, about the middle of the chip; the two places to tap stay as they are.
+    val still = reducedMotion()
+    var width by remember { mutableIntStateOf(0) }
+    /** [left]: where the part begins in the chip, px. */
+    fun Modifier.shrinkWithChip(left: Density.() -> Float = { 0f }) = graphicsLayer {
+        scaleX = PressMotion.scale(maxOf(press.value, arrowPress.value), still)
+        scaleY = scaleX
+        if (size.width > 0f) transformOrigin = TransformOrigin((width / 2f - left()) / size.width, 0.5f)
+    }
+    Box(
         modifier
             // Another profile or a new term: the chip eases to its new width.
             .animateContentSize(tween(260))
-            .clickable(
-                interactionSource = interactions, indication = PressMotion.indication,
-                role = Role.Button, onClickLabel = action, onClick = onClick,
-            )
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .wrapContentHeight()
-            .shrinkWhilePressed(press)
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .tintWhilePressed(press)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .onSizeChanged { width = it.width },
     ) {
-        Box(Modifier.size(8.dp).background(dot, CircleShape))
-        Text(
-            name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).widthIn(max = 140.dp),
+        Box(
+            Modifier
+                .matchParentSize()
+                .shrinkWithChip()
+                // 48 dp to tap, 36 dp to see.
+                .padding(vertical = 6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(bg)
+                .tintWhilePressed(press),
         )
-        if (value != null) {
-            Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .weight(1f, fill = false)
+                    .clickable(
+                        interactionSource = interactions, indication = PressMotion.indication,
+                        role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick,
+                    )
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .shrinkWithChip()
+                    .padding(start = 14.dp, end = if (onChoose == null) 14.dp else 0.dp, top = 14.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(8.dp).background(dot, CircleShape))
+                Text(
+                    name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).widthIn(max = 140.dp),
+                )
+                if (value != null) {
+                    Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            if (onChoose != null) {
+                Box(
+                    Modifier
+                        .clickable(
+                            interactionSource = arrowInteractions, indication = PressMotion.indication,
+                            role = Role.Button, onClick = onChoose,
+                        )
+                        .size(48.dp)
+                        .shrinkWithChip { width - 48.dp.toPx() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Under a finger the arrow alone is marked: it is a button of its own.
+                    Box(Modifier.size(32.dp).clip(CircleShape).tintWhilePressed(arrowPress), Alignment.Center) {
+                        Icon(Icons.Filled.KeyboardArrowDown, "Выбрать профиль", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
-        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
     }
 }
 

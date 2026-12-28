@@ -19,6 +19,12 @@ import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +85,39 @@ class PressMotionTest {
         show()
         for (text in listOf("Home", "Время", "Трафик", "Пинг")) assertEquals(text, 1f, pressed(text), 0.0001f)
         assertEquals(4, opened.size)
+    }
+
+    /** The chip opens the card, its arrow the list; without a choice there is no arrow. */
+    @Test fun theArrowIsAButtonOfItsOwn() {
+        compose.mainClock.autoAdvance = false
+        val more = mutableStateOf(true)
+        compose.setContent {
+            ArdttTheme(themeMode = "light") {
+                ProfileChip(
+                    "Home", "23 дня", SubscriptionTone.Normal, 23L,
+                    onChoose = if (more.value) ({ opened += "list" }) else null,
+                ) { opened += "card" }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        val arrow = compose.onNode(hasContentDescription("Выбрать профиль") and hasClickAction())
+        val chip = compose.onNode(hasText("Home") and hasClickAction())
+        for (node in listOf(arrow, chip)) node.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        // Held at its very edge the arrow keeps the finger, and the whole chip shrinks with it.
+        val rest = words("Home").boundsInRoot.width
+        arrow.performTouchInput { down(centerRight.copy(x = right - 1f)) }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(0.96f, words("Home").boundsInRoot.width / rest, 0.01f)
+        arrow.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(listOf("list"), opened)
+        chip.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(listOf("list", "card"), opened)
+        more.value = false
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(600)
+        arrow.assertDoesNotExist()
     }
 
     @Test fun hiddenTilesAreNotButtons() {

@@ -299,6 +299,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                 UpdateSection()
                 }
             }
+            item { Box(Modifier.padding(horizontal = 16.dp)) { TrainingSection() } }
             // Voluntary support: a quiet section at the end, nothing asks for it elsewhere.
             if (AboutLinks.DONATE.isNotBlank()) {
                 item {

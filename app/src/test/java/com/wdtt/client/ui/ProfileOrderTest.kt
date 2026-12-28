@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -82,7 +83,7 @@ class ProfileOrderTest {
     @Test fun chosenOnTheHomeScreen() {
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
-            compose.onAllNodes(hasText("Дом") and hasClickAction()).onFirst().performClick()
+            compose.onNodeWithContentDescription("Выбрать профиль").performClick()
             settle()
             captureScreenRoboImage("build/outputs/roborazzi/profile_menu.png")
             // The first three, and nothing else.
@@ -92,6 +93,41 @@ class ProfileOrderTest {
             settle()
             assertEquals("p1", active())
             compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasText("Дача")).assertCountEquals(0)
+        }
+    }
+
+    /** A long name makes the chip wider than the list, which then stood under its left edge. */
+    @Test fun theListEndsWithTheChip() {
+        for (name in listOf("Дом", "Очень длинное имя профиля")) {
+            runBlocking { ProfilesStore(ctx).saveProfile(ConnectionProfile("p0", name, "", "", 18, 9000, "")); SettingsStore(ctx).saveCurrentProfile("p0", name) }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                settle()
+                val arrow = compose.onNodeWithContentDescription("Выбрать профиль")
+                val chip = arrow.fetchSemanticsNode().boundsInRoot
+                arrow.performClick()
+                settle()
+                val picture = java.io.File("build/outputs/roborazzi/profile_menu_${name.length}.png")
+                captureScreenRoboImage(picture.path)
+                // The menu is a window without a place on the screen here: its edge is found in the picture.
+                val shot = android.graphics.BitmapFactory.decodeFile(picture.path)
+                val dp = ctx.resources.displayMetrics.density
+                val y = (chip.bottom + 118 * dp).toInt()
+                val from = (chip.right - 12 * dp).toInt()
+                val right = (from until shot.width).first { shot.getPixel(it, y) != shot.getPixel(from, y) }
+                assertEquals(name, chip.right, right.toFloat(), 2f)
+            }
+        }
+    }
+
+    /** The chip beside its arrow opens the card of the profile, not the list. */
+    @Test fun theChipOpensTheCard() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            compose.onAllNodes(hasText("Дом") and hasClickAction()).onFirst().performClick()
+            settle()
+            captureScreenRoboImage("build/outputs/roborazzi/profile_card_from_home.png")
+            compose.onAllNodes(menuLine and hasText("Работа")).assertCountEquals(0)
+            compose.onNodeWithText("Перенести на другое устройство").assertExists()
         }
     }
 

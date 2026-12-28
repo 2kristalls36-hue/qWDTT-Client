@@ -573,7 +573,10 @@ internal fun ReportLayer(screen: String) {
                 ReportWindows.crash.value = false
                 CrashLog.clear(context)
             }),
-        ) { Text(ReportText.CRASH_BODY, style = MaterialTheme.typography.bodyMedium) }
+        ) {
+            val told = remember { CrashLog.read(context)?.let { CrashLog.told(it) } }
+            Text((told?.let { it + "\n" } ?: "") + ReportText.CRASH_BODY, style = MaterialTheme.typography.bodyMedium)
+        }
     }
     val open by ReportWindows.open.collectAsStateWithLifecycle()
     open?.let { source -> androidx.compose.runtime.key(source) { ReportSheet(source, onDismiss = { ReportWindows.open.value = null }) } }

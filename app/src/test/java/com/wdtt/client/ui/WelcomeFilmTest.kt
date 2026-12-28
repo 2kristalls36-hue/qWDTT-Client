@@ -146,11 +146,21 @@ class WelcomeFilmTest {
         com.wdtt.client.ui.welcome.WelcomeShow.end()
     }
 
+    /** A test build shows it once for each build; the version for everyone once and for all. */
+    @Test fun onceForEachTestBuild() = runBlocking {
+        val lite = LiteSettings(ApplicationProvider.getApplicationContext<android.app.Application>())
+        lite.takeWelcome(beta = true, build = 1)
+        assertFalse(lite.takeWelcome(beta = true, build = 1))
+        assertTrue(lite.takeWelcome(beta = true, build = 2))
+        assertFalse(lite.takeWelcome(beta = false, build = 3))
+        Unit
+    }
+
     @Test fun onlyTheFirstOpeningAndNotInSimpleMode() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val lite = LiteSettings(context)
-        lite.takeWelcome()
-        assertFalse(lite.takeWelcome())
+        lite.takeWelcome(beta = false)
+        assertFalse(lite.takeWelcome(beta = false))
         assertTrue(StartupSettings.welcomes(context, simple = false))
         assertFalse(StartupSettings.welcomes(context, simple = true))
         android.provider.Settings.Global.putFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)

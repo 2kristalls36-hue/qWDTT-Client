@@ -24,6 +24,9 @@ import com.wdtt.client.ui.home.GuidePlayer
 import com.wdtt.client.ui.home.LEAST_H
 import com.wdtt.client.ui.home.SCREEN_H
 import com.wdtt.client.ui.home.top
+import com.wdtt.client.ui.home.turned
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import com.wdtt.client.ui.home.RecordingFilm
 import com.wdtt.client.ui.home.UserGuide
 import com.wdtt.client.ui.home.UserGuideSheet
@@ -85,6 +88,44 @@ class UserGuidesFilm {
         film.moves.zipWithNext { a, b -> assertTrue("${film.title}: ${b.from}", a.from < a.to && a.to <= b.from) }
         film.taps.forEach { tap -> assertTrue("${film.title}: ${tap.at}", film.moves.none { it.from < tap.until && it.to > tap.at }) }
         assertTrue(film.moves.last().to < film.seconds && film.tips.last().to < film.seconds)
+    }
+
+    /** The lines on top promise stories: a tap at the right goes on a step, at the left back, a hold stops. */
+    @Test fun turning() {
+        val film = UserGuide.Profiles.film
+        val begins = film.starts.map { film.pace.real(it) }
+        assertEquals(begins[1], film.turned(begins[0] + 1f, true), 0.01f)
+        assertEquals(0f, film.turned(begins[3] + 1f, true), 0.01f)
+        assertEquals(begins[2], film.turned(begins[2] + 3f, false), 0.01f)
+        assertEquals(begins[1], film.turned(begins[2] + 0.5f, false), 0.01f)
+        assertEquals(0f, film.turned(0.5f, false), 0.01f)
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ArdttTheme("light") { UserGuideSheet(UserGuide.Profiles) {} } }
+        compose.mainClock.advanceTimeBy(1_500)
+        val picture = compose.onNode(androidx.compose.ui.test.hasContentDescription(film.title, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        fun look(name: String): java.awt.image.BufferedImage {
+            picture.captureRoboImage("build/outputs/roborazzi/guide_turn_$name.png")
+            return javax.imageio.ImageIO.read(File("build/outputs/roborazzi/guide_turn_$name.png"))
+        }
+        fun same(a: java.awt.image.BufferedImage, b: java.awt.image.BufferedImage): Boolean {
+            var far = 0
+            for (y in 0 until a.height step 4) for (x in 0 until a.width step 4) if (a.getRGB(x, y) != b.getRGB(x, y)) far++
+            return far < 30
+        }
+        fun tapAt(share: Float) { picture.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * share, height / 2f)) }; compose.mainClock.advanceTimeBy(700) }
+        val first = look("first")
+        tapAt(0.8f); val second = look("second")
+        assertTrue(!same(first, second))
+        tapAt(0.8f); assertTrue(!same(second, look("third")))
+        // Back at once: to the step before, at the same moment of it.
+        tapAt(0.1f); assertTrue(same(second, look("back")))
+        // Held: the picture stands however long.
+        picture.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200); val stands = look("held")
+        compose.mainClock.advanceTimeBy(3_000); assertTrue(same(stands, look("held_on")))
+        picture.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2_000); assertTrue(!same(stands, look("goes_on")))
     }
 
     /** Every note and every step stays long enough to be read, and nothing drags on. */

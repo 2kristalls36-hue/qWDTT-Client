@@ -41,6 +41,7 @@ class LiteSettings(context: Context) {
         private val REPORT_AGREEMENT = androidx.datastore.preferences.core.intPreferencesKey("report_agreement")
         private val GUIDE_HIDDEN = booleanPreferencesKey("recording_guide_hidden")
         private val WELCOME_SEEN = booleanPreferencesKey("welcome_film_shown")
+        private val WELCOME_BUILD = androidx.datastore.preferences.core.intPreferencesKey("welcome_film_build")
         private val GUIDES_SHOWN = androidx.datastore.preferences.core.stringSetPreferencesKey("guides_shown")
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
@@ -256,10 +257,18 @@ class LiteSettings(context: Context) {
     val recordingGuideHidden: Flow<Boolean> = store.data.map { it[GUIDE_HIDDEN] ?: false }
     suspend fun saveRecordingGuideHidden(hidden: Boolean) = store.edit { it[GUIDE_HIDDEN] = hidden }
 
-    /** True once: the welcome film comes by itself the first time this version or a later one is opened. */
-    suspend fun takeWelcome(): Boolean {
+    /**
+     * True once: the welcome film comes by itself the first time this version or a later one is
+     * opened. In a test build ([beta]) once for each [build]: the first opening after an update
+     * can be tried on the phone again without losing the profiles.
+     */
+    suspend fun takeWelcome(beta: Boolean = com.wdtt.client.BuildConfig.BETA, build: Int = com.wdtt.client.BuildConfig.VERSION_CODE): Boolean {
         var first = false
-        store.edit { first = it[WELCOME_SEEN] != true; it[WELCOME_SEEN] = true }
+        store.edit {
+            first = if (beta) it[WELCOME_BUILD] != build else it[WELCOME_SEEN] != true
+            it[WELCOME_SEEN] = true
+            if (beta) it[WELCOME_BUILD] = build
+        }
         return first
     }
 

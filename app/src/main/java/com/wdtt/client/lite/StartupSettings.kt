@@ -61,10 +61,11 @@ object StartupSettings {
     internal fun welcomes(context: Context, simple: Boolean): Boolean {
         if (simple) return false
         val scale = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        val saver = context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
         val spoken = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-        return scale > 0f && !saver && !spoken
+        return scale > 0f && !saving(context) && !spoken
     }
+
+    private fun saving(context: Context) = context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
 
     /** [opensPlain]: opened by its icon, not by a link, a file or a notification. */
     suspend fun load(context: Context, opensPlain: Boolean = false) {
@@ -81,8 +82,8 @@ object StartupSettings {
             runCatching {
                 // Once for everyone, after an update too. Opened by a link or a notification, the
                 // application goes where it was asked to, and after a crash it offers the report:
-                // the film waits for the next time.
-                val clear = opensPlain && CrashLog.read(context) == null
+                // the film waits for the next time. So it does in battery saver.
+                val clear = opensPlain && CrashLog.read(context) == null && !saving(context)
                 if (films && clear && lite.takeWelcome() && welcomes(context, simpleMode == true)) com.wdtt.client.ui.welcome.WelcomeShow.start()
             }
         } finally {

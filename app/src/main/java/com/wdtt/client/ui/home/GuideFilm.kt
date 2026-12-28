@@ -42,7 +42,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -63,6 +62,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -182,6 +186,22 @@ internal class GuidePace(film: GuideFilm) {
         /** A short note does not hang about for twice as long as it is read. */
         const val SHORT = 0.65f
         const val PASSING = 0.8f
+    }
+}
+
+/** This long into a step a tap at the left begins it again; sooner — goes to the step before. */
+private const val AGAIN_AFTER = 1.5f
+internal const val NEXT_STEP = "Следующий шаг"
+internal const val PREVIOUS_STEP = "Предыдущий шаг"
+
+/** Where a tap leads from the moment [now] on the screen, as in stories; after the last step — to the beginning. */
+internal fun GuideFilm.turned(now: Float, forward: Boolean): Float {
+    val begins = starts.map { pace.real(it) }
+    val step = begins.indexOfLast { now >= it - 0.001f }.coerceAtLeast(0)
+    return when {
+        forward -> begins.getOrElse(step + 1) { 0f }
+        now - begins[step] > AGAIN_AFTER -> begins[step]
+        else -> begins[maxOf(0, step - 1)]
     }
 }
 
@@ -340,9 +360,31 @@ internal fun GuidePlayer(
     // The window comes up with the first picture in it; the film goes once it is there.
     var up by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); up = true }
-    // Leaving the application changes the clock: what is remembered in the film must read the new one.
-    val clock by rememberUpdatedState(com.wdtt.client.ui.motion.loopWhileShown((film.pace.seconds * 1000).toInt(), "guide", to = film.pace.seconds, active = up))
-    val at = remember(film) { { film.pace.at(clock.value) } }
+    // The film's own clock and not an endless animation: a tap turns to another step, a hold stops it.
+    val clock = remember(film) { mutableFloatStateOf(0f) }
+    var held by remember { mutableStateOf(false) }
+    if (up && !held && com.wdtt.client.ui.motion.LocalScreenShown.current) LaunchedEffect(film) {
+        // Not the speed of animations set in the system: reading takes as long whatever it is.
+        var last = androidx.compose.runtime.withFrameNanos { it }
+        while (true) androidx.compose.runtime.withFrameNanos { now ->
+            clock.floatValue = (clock.floatValue + minOf((now - last) / 1e9f, 0.1f)) % film.pace.seconds
+            last = now
+        }
+    }
+    val at = remember(film) { { film.pace.at(clock.floatValue) } }
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    fun turn(forward: Boolean) {
+        haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
+        clock.floatValue = film.turned(clock.floatValue, forward)
+    }
+    val turns = Modifier.pointerInput(film) {
+        detectTapGestures(
+            onPress = { held = true; try { tryAwaitRelease() } finally { held = false } },
+            // Held to look at the picture: letting go only starts the film again.
+            onLongPress = {},
+            onTap = { turn(forward = it.x > size.width / 3f) },
+        )
+    }
     var again by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { snapshotFlow { at() > film.seconds - 0.3f }.first { it }; again = true }
     val step by remember { derivedStateOf { film.starts.indexOfLast { at() >= it } } }
@@ -352,20 +394,27 @@ internal fun GuidePlayer(
                 Canvas(Modifier.weight(1f).height(4.dp)) {
                     val from = film.pace.real(film.starts[i])
                     val to = film.pace.real(film.starts.getOrElse(i + 1) { film.seconds })
-                    val done = ((clock.value - from) / (to - from)).coerceIn(0f, 1f)
+                    val done = ((clock.floatValue - from) / (to - from)).coerceIn(0f, 1f)
                     drawLine(ink.copy(alpha = 0.28f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
                     if (done > 0f) drawLine(ink, Offset(0f, size.height / 2), Offset(size.width * done, size.height / 2), size.height, StrokeCap.Round)
                 }
             }
         }
         header()
-        if (tall) BoxWithConstraints(spoken.weight(1f, fill = false).padding(horizontal = FilmSide)) {
+        val picture = Modifier.clearAndSetSemantics {
+            contentDescription = "${film.title}. $said"
+            customActions = listOf(
+                CustomAccessibilityAction(NEXT_STEP) { turn(forward = true); true },
+                CustomAccessibilityAction(PREVIOUS_STEP) { turn(forward = false); true },
+            )
+        }
+        if (tall) BoxWithConstraints(picture.weight(1f, fill = false).padding(horizontal = FilmSide).then(turns)) {
             // Never higher than the whole screen in the film.
             val height = minOf(maxHeight, maxWidth * (SCREEN_H / SCREEN_W))
             Scene(film, at, Modifier.size(minOf(maxWidth, height * (SCREEN_W / LEAST_H)), height)) { again }
         } else {
             val height = (LocalConfiguration.current.screenHeightDp * 0.5f).coerceIn(230f, 310f).dp
-            Scene(film, at, spoken.size(height * (SCREEN_W / LEAST_H), height)) { again }
+            Scene(film, at, picture.then(turns).size(height * (SCREEN_W / LEAST_H), height)) { again }
         }
         // The place of the longest step always: the film keeps its size.
         Box(Modifier.padding(horizontal = WordsSide).clearAndSetSemantics {}, contentAlignment = Alignment.TopCenter) {

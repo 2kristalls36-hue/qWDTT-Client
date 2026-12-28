@@ -24,7 +24,7 @@ object CrashLog {
                 val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
                 val header = buildString {
                     appendLine(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
-                    appendLine("Версия: ${app.packageManager.getPackageInfo(app.packageName, 0).versionName}")
+                    appendLine(version())
                     appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine("Поток: ${thread.name}")
                 }
@@ -65,6 +65,30 @@ object CrashLog {
 
     fun read(context: Context): String? =
         File(context.filesDir, FILE).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+
+    /** The version with the number of the build: test builds of one version differ only by it. */
+    internal fun version(name: String = com.wdtt.client.BuildConfig.VERSION_NAME, build: Int = com.wdtt.client.BuildConfig.VERSION_CODE) = "Версия: $name ($build)"
+
+    /**
+     * When the crash [text] tells of happened, and whether that was before an update: it is kept
+     * until sent or declined, and after an update the old one looked like a crash of the new
+     * version (report 6). Null when the time cannot be read. Without a number of the build the
+     * record was made by an older version, which did not write it.
+     */
+    internal fun told(text: String, current: String = version()): String? {
+        val lines = text.lines()
+        val at = runCatching {
+            java.time.LocalDateTime.parse(lines[0].trim(), java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US))
+        }.getOrNull() ?: return null
+        val made = lines.firstOrNull { it.startsWith("Версия: ") }?.trim()
+        val date = "${at.dayOfMonth} ${MONTHS[at.monthValue - 1]} в ${at.hour}:%02d".format(Locale.US, at.minute)
+        return "Сбой произошёл $date" + if (made != null && made != current) ", до обновления приложения." else "."
+    }
+
+    private val MONTHS = listOf(
+        "января", "февраля", "марта", "апреля", "мая", "июня",
+        "июля", "августа", "сентября", "октября", "ноября", "декабря",
+    )
 
     /** When it happened; 0 without one. */
     fun at(context: Context): Long = File(context.filesDir, FILE).lastModified()

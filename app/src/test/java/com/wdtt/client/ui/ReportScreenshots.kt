@@ -426,14 +426,23 @@ class ReportScreenshots {
         assertEquals(com.wdtt.client.ui.home.IslandPlace(540f, 106f, null), place())
     }
 
+    /** The crash of this very build is not put down to the one before. */
+    @Test fun whenTheCrashWas() {
+        val now = CrashLog.version("1.6.1b", 200)
+        assertEquals("Сбой произошёл 3 января в 9:05.", CrashLog.told("2027-01-03 09:05:00\n$now\n\nboom", now))
+        assertEquals("Сбой произошёл 3 января в 9:05, до обновления приложения.", CrashLog.told("2027-01-03 09:05:00\n${CrashLog.version("1.6.1b", 199)}\n", now))
+        assertEquals(null, CrashLog.told("boom", now))
+    }
+
     @Test fun theLastCrashIsOffered() {
-        java.io.File(context.filesDir, "last_crash.txt").writeText("java.lang.IllegalStateException: boom")
+        java.io.File(context.filesDir, "last_crash.txt").writeText("2026-12-28 21:24:13\nВерсия: 1.6.1b\n\njava.lang.IllegalStateException: boom")
         compose.mainClock.autoAdvance = false
         compose.setContent { ArdttTheme("dark") { AppRoot(SettingsStore(context)) } }
         // The window comes up on a clock of its own: some frames after the app's first ones.
         repeat(6) { compose.mainClock.advanceTimeBy(500); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         shot("crash")
         compose.onNodeWithText(ReportText.CRASH).assertIsDisplayed()
+        compose.onNodeWithText("Сбой произошёл 28 декабря в 21:24, до обновления приложения.\n" + ReportText.CRASH_BODY).assertIsDisplayed()
         compose.onNodeWithText(ReportText.CRASH_NO).performClick()
         compose.mainClock.advanceTimeBy(1000)
         assertEquals(null, CrashLog.read(context))

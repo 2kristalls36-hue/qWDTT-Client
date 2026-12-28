@@ -193,6 +193,51 @@ class ReportScreenshots {
         assertEquals(ReportSource.Recording(ReportRecorder.saved.value.first()), com.wdtt.client.ui.home.ReportWindows.open.value)
     }
 
+    /** Pressed, written and seen in the same place; the report takes it from there. */
+    @Test fun aCommentIsWrittenInTheList() {
+        three()
+        journal()
+        val top = { compose.onNodeWithText(ReportText.ENTRY).fetchSemanticsNode().positionInRoot.y }
+        compose.waitForIdle()
+        val journalTop = top()
+        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START)).fetchSemanticsNodes().isNotEmpty() }
+        settle()
+        assertEquals("one height for both tabs", journalTop, top(), 1f)
+        val one = ReportRecorder.saved.value.first()
+        val field = "${ReportText.COMMENT_TITLE} ${ReportText.day(one.since)}"
+        compose.onNodeWithContentDescription(field).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("После поворота экрана панель вкладок не отвечает")) }
+        settle()
+        compose.onNodeWithText(ReportText.SAVE).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        assertEquals("После поворота экрана панель вкладок не отвечает", ReportRecorder.words.value[one])
+        shot("records_comment")
+    }
+
+    /** Alone: the pictures put the older window over the newer one. */
+    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    fun theWindowOfTheComment() {
+        var saved: String? = null
+        compose.setContent {
+            ArdttTheme("light") { com.wdtt.client.ui.home.CommentDialog("После поворота экрана панель вкладок не отвечает", onSave = { saved = it }, onCancel = {}) }
+        }
+        settle()
+        shot("comment_dialog")
+        compose.onNodeWithText(ReportText.SAVE).performClick()
+        assertEquals("После поворота экрана панель вкладок не отвечает", saved)
+    }
+
+    @Test fun theReportOpensWithTheCommentOfTheList() {
+        three()
+        val one = ReportRecorder.saved.value.first()
+        ReportRecorder.saveWords(context, one, "Панель пропала")
+        sheet("light", ReportSource.Recording(one))
+        compose.waitForIdle()
+        compose.onNodeWithText("Панель пропала").assertIsDisplayed()
+    }
+
     /** What cannot be prepared is not sent, and the app stays open. */
     @Test fun aReportThatFailsDoesNotCloseTheApp() {
         compose.setContent {

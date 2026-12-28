@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -72,7 +73,9 @@ fun LogsSheet(onDismiss: () -> Unit) {
     LaunchedEffect(version) { if (follow && rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
 
     val journal = if (com.wdtt.client.ui.LocalSimpleMode.current || com.wdtt.client.ui.theme.isDarkSurface()) JournalColors.Night else JournalColors.Day
-    ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp)) {
+    // One height for both tabs: the lists in them take what the rest leaves.
+    val tall = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f, JOURNAL_SHEET_DP).dp
+    ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, modifier = Modifier.padding(horizontal = 20.dp).height(tall)) {
         val reports = com.wdtt.client.report.ReportSender.available
         Text(if (reports) ReportText.ENTRY else "Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
         // Opens on the recording while one goes on.
@@ -109,15 +112,14 @@ fun LogsSheet(onDismiss: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // 420 dp, less on a short screen: the buttons stay on it.
         // The weight on a box of its own: SelectionContainer does not hand it to the column, and
         // on a screen below 800 dp the lower buttons went off the sheet.
-        Box(Modifier.weight(1f, fill = false)) { SelectionContainer {
+        Box(Modifier.weight(1f)) { SelectionContainer {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(16.dp))
                     .background(journal.ground)
                     .padding(10.dp),
@@ -185,6 +187,9 @@ fun LogsSheet(onDismiss: () -> Unit) {
         }
     }
 }
+
+/** On a tablet the window is not the whole screen. */
+private const val JOURNAL_SHEET_DP = 820f
 
 /** The window of the journal: dark, on the light theme of the normal mode light (1.6.0). */
 internal data class JournalColors(

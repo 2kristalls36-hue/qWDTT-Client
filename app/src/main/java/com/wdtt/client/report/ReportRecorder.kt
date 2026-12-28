@@ -29,6 +29,7 @@ object ReportRecorder {
     /** A finished recording: from when to when. */
     data class Saved(val since: Long, val until: Long) {
         internal val name get() = "$since-$until.txt"
+        internal val words get() = "$since-$until.words"
 
         internal companion object {
             private val NAME = Regex("""(\d+)-(\d+)\.txt""")
@@ -52,6 +53,10 @@ object ReportRecorder {
     /** Newest first. */
     val saved: StateFlow<List<Saved>> = _saved
 
+    private val _words = MutableStateFlow<Map<Saved, String>>(emptyMap())
+    /** What the user has written about a recording; kept with it until it is sent or deleted. */
+    val words: StateFlow<Map<Saved, String>> = _words
+
     private val io = Executors.newSingleThreadExecutor { Thread(it, "report").apply { isDaemon = true } }
     @Volatile private var file: File? = null
     private var hangs: HangWatch? = null
@@ -61,6 +66,7 @@ object ReportRecorder {
 
     /** At the start of the app: what the last run left. */
     fun load(context: Context, now: Long = System.currentTimeMillis()) {
+        _words.value = emptyMap()
         list(context)
         val on = File(context.filesDir, RUNNING)
         if (!on.exists()) return
@@ -99,8 +105,15 @@ object ReportRecorder {
 
     /** Sent or not needed any more. */
     fun delete(context: Context, saved: Saved) {
-        onDisk { File(dir(context), saved.name).delete() }
+        onDisk { File(dir(context), saved.name).delete(); File(dir(context), saved.words).delete() }
         list(context)
+    }
+
+    fun saveWords(context: Context, saved: Saved, text: String) {
+        if (saved !in _saved.value) return
+        _words.value = if (text.isBlank()) _words.value - saved else _words.value + (saved to text)
+        val to = File(dir(context), saved.words)
+        io.execute { runCatching { if (text.isBlank()) to.delete() else to.writeText(text) } }
     }
 
     /** Ends what is going on and deletes everything. */
@@ -162,6 +175,10 @@ object ReportRecorder {
 
     private fun list(context: Context) {
         _saved.value = File(context.filesDir, DIR).list().orEmpty().mapNotNull { Saved.of(it) }.sortedByDescending { it.since }
+        val known = _words.value
+        _words.value = _saved.value.mapNotNull { one ->
+            (known[one] ?: runCatching { File(File(context.filesDir, DIR), one.words).readText() }.getOrNull())?.let { one to it }
+        }.toMap()
     }
 
     /** After the lines still being written. */

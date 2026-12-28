@@ -1,6 +1,9 @@
 package com.wdtt.client.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +99,10 @@ internal object ReportText {
     const val REMOVE = "Удалить запись"
     const val REMOVE_BODY = "Запись не отправлена. Восстановить её после удаления нельзя."
     const val CANCEL = "Отмена"
+    const val COMMENT = "Комментарий"
+    const val COMMENT_TITLE = "Комментарий к записи"
+    const val COMMENT_BODY = "Комментарий хранится вместе с записью и входит в отчёт."
+    const val SAVE = "Сохранить"
 
     const val SHEET = "Отчёт разработчику"
     const val WORDS = "Что произошло"
@@ -162,6 +169,8 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
     var rules by rememberSaveable { mutableStateOf(false) }
     var begin by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
+    var commenting by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
+    val words by ReportRecorder.words.collectAsStateWithLifecycle()
     var clearing by rememberSaveable { mutableStateOf(false) }
     val sent by SentReports.list.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { SentReports.load(context) }
@@ -171,10 +180,11 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
     // The window gives way: what is being recorded is behind it.
     fun start() { if (ReportRecorder.start(context)) onLeave() }
 
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // All the height the buttons leave: the window is as tall as with the journal.
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Muted(if (on != null) ReportText.ON_HINT else ReportText.HINT)
         if (on != null) RunningRow(on.since)
-        saved.forEach { SavedRow(it, onOpen = { open(it) }, onRemove = { removing = it }) }
+        saved.forEach { SavedRow(it, words[it].orEmpty(), onComment = { commenting = it }, onOpen = { open(it) }, onRemove = { removing = it }) }
         if (saved.isEmpty() && on == null) Muted(ReportText.NONE)
         if (saved.size >= ReportRecorder.MAX_SAVED && on == null) Muted(ReportText.FULL)
         if (sent.isNotEmpty()) {
@@ -219,6 +229,7 @@ internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
         confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.HISTORY_CLEAR, onClick = { clearing = false; scope.launch { SentReports.clear(context) } }),
         dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = { clearing = false }),
     ) { Text(ReportText.HISTORY_BODY, style = MaterialTheme.typography.bodyMedium) }
+    commenting?.let { one -> CommentDialog(words[one].orEmpty(), onSave = { ReportRecorder.saveWords(context, one, it); commenting = null }, onCancel = { commenting = null }) }
     removing?.let { gone ->
         com.wdtt.client.ui.components.surface.ArdttDialog(
             title = ReportText.REMOVE,
@@ -250,10 +261,68 @@ private fun RunningRow(since: Long) {
     }
 }
 
-/** The row and «Отправить» both open the report: it goes out only from there. */
+/** A recording with the user's comment under it. The row and «Отправить» both open the report: it goes out only from there. */
 @Composable
-private fun SavedRow(saved: ReportRecorder.Saved, onOpen: () -> Unit, onRemove: () -> Unit) = RowPlate {
+private fun SavedRow(
+    saved: ReportRecorder.Saved, words: String, onComment: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit,
+) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))) {
     val day = ReportText.day(saved.since)
+    Row(verticalAlignment = Alignment.CenterVertically) { SavedLine(saved, day, onOpen) }
+    // Deleting is kept away from «Отправить»: on the line of the comment.
+    Row(Modifier.padding(start = 10.dp, end = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        CommentField(words, day, onComment, Modifier.weight(1f))
+        androidx.compose.material3.IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Outlined.Delete, contentDescription = ReportText.REMOVE + " " + day,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** Looks like a field and shows what has been written; a press opens it for writing (as in ARDTT). */
+@Composable
+private fun CommentField(words: String, day: String, onOpen: () -> Unit, modifier: Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier.clip(shape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
+            .clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+            // The words are the state: a recording going on writes down the name of what is pressed.
+            .semantics { contentDescription = "${ReportText.COMMENT_TITLE} $day"; if (words.isNotBlank()) stateDescription = words },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            words.trim().ifEmpty { ReportText.COMMENT }, style = MaterialTheme.typography.bodySmall,
+            color = if (words.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+/** A press beside the window keeps what has been typed; only «Отмена» gives it up. */
+@Composable
+internal fun CommentDialog(before: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(before) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    com.wdtt.client.ui.components.surface.ArdttDialog(
+        title = ReportText.COMMENT_TITLE,
+        onDismissRequest = { onSave(text) },
+        confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.SAVE, onClick = { onSave(text) }),
+        dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = onCancel),
+    ) {
+        Text(ReportText.COMMENT_BODY, style = MaterialTheme.typography.bodyMedium)
+        ArdttTextField(
+            value = text, onValueChange = { text = it.take(Report.MAX_COMMENT) }, label = ReportText.WORDS,
+            singleLine = false, minLines = 3, maxLines = 6, modifier = Modifier.focusRequester(focus),
+        )
+    }
+}
+
+@Composable
+private fun RowScope.SavedLine(saved: ReportRecorder.Saved, day: String, onOpen: () -> Unit) {
     Column(
         Modifier.weight(1f)
             .clickable(role = Role.Button, onClick = onOpen)
@@ -264,19 +333,13 @@ private fun SavedRow(saved: ReportRecorder.Saved, onOpen: () -> Unit, onRemove: 
         Muted("в ${ReportText.hour(saved.since)} · ${ReportText.length(saved.until - saved.since)}")
     }
     Box(
-        Modifier.heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 10.dp)
+        Modifier.heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onOpen).padding(start = 10.dp, end = 14.dp)
             .semantics { contentDescription = "${ReportText.SEND} $day" },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             ReportText.SEND, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = com.wdtt.client.ui.theme.mainColor(), maxLines = 1, modifier = Modifier.clearAndSetSemantics {},
-        )
-    }
-    androidx.compose.material3.IconButton(onClick = onRemove, modifier = Modifier.size(48.dp, 52.dp)) {
-        androidx.compose.material3.Icon(
-            androidx.compose.material.icons.Icons.Outlined.Delete, contentDescription = ReportText.REMOVE + " " + day,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp),
         )
     }
 }
@@ -345,7 +408,9 @@ internal fun ReportSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
-    var words by rememberSaveable { mutableStateOf("") }
+    val recording = (source as? ReportSource.Recording)?.saved
+    // Written in the list already, or here: the same words.
+    var words by rememberSaveable { mutableStateOf(recording?.let { ReportRecorder.words.value[it] }.orEmpty()) }
     var report by remember { mutableStateOf<Report?>(null) }
     var sending by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -357,7 +422,6 @@ internal fun ReportSheet(
             problem = ReportText.NOT_READY + if (source is ReportSource.Recording) ReportText.KEPT else ""
         }
     }
-    val recording = (source as? ReportSource.Recording)?.saved
     var whole by rememberSaveable { mutableStateOf(false) }
 
     ArdttBottomSheet(
@@ -399,7 +463,7 @@ internal fun ReportSheet(
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ArdttTextField(
-                value = words, onValueChange = { words = it.take(Report.MAX_COMMENT) }, label = ReportText.WORDS,
+                value = words, onValueChange = { words = it.take(Report.MAX_COMMENT); recording?.let { one -> ReportRecorder.saveWords(context, one, words) } }, label = ReportText.WORDS,
                 singleLine = false, minLines = 3, maxLines = 5, enabled = !sending,
             )
             Muted(if (source == ReportSource.Journal) ReportText.JOURNAL_HINT else ReportText.NO_PICTURE)

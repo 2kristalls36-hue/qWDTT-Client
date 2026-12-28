@@ -71,6 +71,23 @@ class ReportFlowTest {
         assertTrue(ReportRecorder.start(context, now + 9_000_000))
     }
 
+    @Test fun theCommentIsKeptWithItsRecording() {
+        ReportRecorder.start(context, 1_800_000_000_000L)
+        val one = ReportRecorder.stop(context, 1_800_000_009_000L)!!
+        ReportRecorder.saveWords(context, one, "Панель пропала\nпосле поворота")
+        ReportRecorder.flush()
+        // After the app has been closed.
+        ReportRecorder.load(context)
+        assertEquals(mapOf(one to "Панель пропала\nпосле поворота"), ReportRecorder.words.value)
+        assertEquals(listOf(one), ReportRecorder.saved.value)
+        ReportRecorder.delete(context, one)
+        assertEquals(emptyMap<ReportRecorder.Saved, String>(), ReportRecorder.words.value)
+        // Not brought back by a late word.
+        ReportRecorder.saveWords(context, one, "поздно")
+        ReportRecorder.flush()
+        assertEquals(0, java.io.File(context.filesDir, "reports").list().orEmpty().size)
+    }
+
     @Test fun aHungInterfaceIsToldWithWhatItIsBusyWith() {
         val told = java.util.concurrent.LinkedBlockingQueue<String>()
         val watch = HangWatch(limitMs = 100, stepMs = 20) { told.add(it) }

@@ -24,6 +24,8 @@ data class SubscriptionView(
     val endDate: LocalDate? = null,
     /** The days left in years, months and days («11 месяцев 14 дней»); empty under a month. */
     val period: String = "",
+    /** There is no end date and there will be none. */
+    val endless: Boolean = false,
 )
 
 object SubscriptionText {
@@ -75,7 +77,7 @@ object SubscriptionText {
             )
         }
         if (info.expiresAt <= 0L) {
-            return SubscriptionView(SubscriptionTone.Normal, "бессрочно", "", "Подписка бессрочная.")
+            return SubscriptionView(SubscriptionTone.Normal, "бессрочно", "", "Подписка бессрочная.", endless = true)
         }
         val end = Instant.ofEpochSecond(info.expiresAt).atZone(zone).toLocalDate()
         val until = "до " + end.format(dateFormat)

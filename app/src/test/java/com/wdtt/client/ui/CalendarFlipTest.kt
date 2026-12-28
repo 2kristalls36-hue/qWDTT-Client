@@ -90,4 +90,23 @@ class CalendarFlipTest {
         org.junit.Assert.assertTrue(CalendarFlip.countAt(today, prev, end, 0.5f) < 30)
         org.junit.Assert.assertEquals(30, CalendarFlip.countAt(today, prev, end, 1f))
     }
+
+    /** Without an end: each leaf further and never slower than the one before, the last one «∞». */
+    @Test fun foreverRunsAwayFaster() {
+        val steps = CalendarFlip.forever(today)
+        assertEquals(CalendarFlip.FOREVER, steps.last().date)
+        steps.zipWithNext().forEach { (a, b) ->
+            assertTrue(b.date > a.date)
+            assertEquals(a.startMs + a.flipMs, b.startMs)
+        }
+        val turns = steps.dropLast(1)
+        turns.zipWithNext().forEach { (a, b) -> assertTrue(b.flipMs <= a.flipMs) }
+        turns.zipWithNext().zipWithNext().forEach { (x, y) ->
+            val first = java.time.temporal.ChronoUnit.DAYS.between(x.first.date, x.second.date)
+            assertTrue(java.time.temporal.ChronoUnit.DAYS.between(y.first.date, y.second.date) >= first)
+        }
+        assertTrue("four digits of a year fit the leaf", turns.last().date.year < 10000)
+        assertTrue(steps.last().startMs + steps.last().flipMs in 1000..1800)
+        assertTrue(steps.last().shouldTick)
+    }
 }

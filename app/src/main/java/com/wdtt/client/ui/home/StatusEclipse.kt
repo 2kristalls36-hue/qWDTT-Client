@@ -26,7 +26,7 @@ import com.wdtt.client.ui.theme.isDarkSurface
 /**
  * How much of the ring by the status is lit, 0..1: as many parts as the counter says («4 из 7»),
  * all of it once connected, paused or waiting ([notice]: a limit of VK). A stage that failed keeps
- * the light where it stopped. Off — nothing: only a thin crescent, as at the button.
+ * the light where it stopped. Off — nothing.
  */
 internal fun statusReach(state: TunnelUiState, stage: StageView?, notice: Boolean = false): Float = when {
     stage != null -> ((stage.index + 1f) / stage.total.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -38,7 +38,8 @@ internal fun statusReach(state: TunnelUiState, stage: StageView?, notice: Boolea
 
 /**
  * The connect button in small by the words of the status, in the normal look (1.6.0, the owner's
- * choice): a disc with light from behind it. Off — a thin crescent; connecting — the light goes
+ * choice): a disc with light from behind it. Off — an empty ring (a crescent there was taken for
+ * the ring already filling up); connecting — the light goes
  * round by the stages; connected — all round, on a light ground the disc is filled; weak in a
  * pause, red where a stage failed. It moves only when the state changes.
  */
@@ -52,7 +53,6 @@ internal fun StatusEclipse(look: LevelLook, state: TunnelUiState, stage: StageVi
 
     val target = statusReach(state, stage, notice)
     val reach = animateFloatAsState(target, move(if (target == 0f) 350 else 600), label = "statusReach")
-    val crescent = animateFloatAsState(if (target == 0f) 1f else 0f, move(350), label = "statusCrescent")
     // Weak where nothing goes through: a pause, waiting out a limit of VK.
     val waiting = state == TunnelUiState.Paused || (notice && stage == null)
     val strength = animateFloatAsState(if (waiting) 0.5f else 1f, move(300), label = "statusStrength")
@@ -67,23 +67,21 @@ internal fun StatusEclipse(look: LevelLook, state: TunnelUiState, stage: StageVi
         eclipse(
             // The same colour at both ends: no seam where the circle closes.
             Brush.sweepGradient(listOf(right.value, near.value, left.value, near.value, right.value), center),
-            reach.value, crescent.value, strength.value, faint, lerp(disc, core, full.value),
+            reach.value, strength.value, faint, lerp(disc, core, full.value),
         )
     }
 }
 
-private fun DrawScope.eclipse(light: Brush, reach: Float, crescent: Float, strength: Float, faint: Color, disc: Color) {
+private fun DrawScope.eclipse(light: Brush, reach: Float, strength: Float, faint: Color, disc: Color) {
     val r = 5.dp.toPx()
     val at = Offset(center.x - r, center.y - r)
     val box = Size(r * 2, r * 2)
     fun arc(from: Float, sweep: Float, width: Float, alpha: Float) =
         drawArc(light, from, sweep, false, at, box, alpha, Stroke(width.dp.toPx(), cap = if (sweep < 359f) StrokeCap.Round else StrokeCap.Butt))
     if (reach > 0.001f) for ((width, alpha) in HALO) arc(-90f, 360f * reach, width, alpha * strength)
-    if (crescent > 0f) for ((width, alpha) in HALO) arc(-80f, 100f, width, alpha * 0.5f * crescent)
     // The disc hides the light behind it.
     drawCircle(disc, r)
     if (reach < 1f) drawCircle(faint.copy(alpha = 0.35f), r, style = Stroke(1.dp.toPx()))
-    if (crescent > 0f) arc(-80f, 100f, 1.6f, 0.8f * crescent)
     if (reach > 0.001f) arc(-90f, 360f * reach, 2f, strength)
 }
 

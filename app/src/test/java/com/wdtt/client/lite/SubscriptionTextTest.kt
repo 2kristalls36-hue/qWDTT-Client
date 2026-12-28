@@ -59,6 +59,7 @@ class SubscriptionTextTest {
     @Test fun expiredAndUnlimited() {
         assertEquals(SubscriptionTone.Expired, SubscriptionText.view(info(endIn(0, 8)), 3, now, zone).tone)
         assertEquals("Подписка бессрочная.", SubscriptionText.view(info(0), 3, now, zone).hint)
+        assertEquals(listOf(true, false), listOf(0L, 1L).map { SubscriptionText.view(info(it), 3, now, zone).endless })
     }
 
 

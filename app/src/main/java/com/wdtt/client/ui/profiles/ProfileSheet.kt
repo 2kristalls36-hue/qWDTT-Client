@@ -197,18 +197,31 @@ private val ActiveGreen = Color(0xFF22C55E)
  */
 @Composable
 internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, animate: Boolean = true) {
-    val tone = toneColor(view.tone)
+    // Without an end: blue, as its dot on the main screen (the owner's choice).
+    val tone = if (view.endless) com.wdtt.client.ui.home.TermColors.Endless else toneColor(view.tone)
     // On opening, the calendar turns from today to the end date while the days are counted up
     // to the figure; once for each opening and end date (see CalendarFlip). Nothing turns
-    // without a day ahead or with the system's animations off.
-    val end = view.endDate
+    // without a day ahead or with the system's animations off. Without an end the dates run
+    // away faster and faster, to «∞».
+    val end = if (view.endless) CalendarFlip.FOREVER else view.endDate
     val left = view.daysLeft
     val reduced = com.wdtt.client.ui.home.reducedMotion()
-    val steps = remember(end, left) {
-        if (end != null && left != null && left > 0) CalendarFlip.schedule(end.minusDays(left), end) else emptyList()
+    val today = remember(end, left) {
+        when {
+            view.endless -> java.time.LocalDate.now()
+            end != null && left != null && left > 0 -> end.minusDays(left)
+            else -> null
+        }
     }
-    val play = animate && !reduced && steps.isNotEmpty() && end != null && left != null
-    var shown by remember(end, left, play) { mutableStateOf(if (play && end != null && left != null) end.minusDays(left) else end) }
+    val steps = remember(end, left) {
+        when {
+            today == null || end == null -> emptyList()
+            view.endless -> CalendarFlip.forever(today)
+            else -> CalendarFlip.schedule(today, end)
+        }
+    }
+    val play = animate && !reduced && steps.isNotEmpty()
+    var shown by remember(end, left, play) { mutableStateOf(if (play) today else end) }
     var before by remember(end, left, play) { mutableStateOf<java.time.LocalDate?>(null) }
     val turn = remember(end, left, play) { androidx.compose.animation.core.Animatable(0f) }
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -216,14 +229,15 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
         LaunchedEffect(end, left, play) {
             // One clock avoids accumulating frame rounding delays on short turns.
             var index = -1
+            val total = steps.last().let { it.startMs + it.flipMs }
             turn.animateTo(
-                CalendarFlip.TOTAL_MS.toFloat(),
-                tween(CalendarFlip.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing),
+                total.toFloat(),
+                tween(total, easing = androidx.compose.animation.core.LinearEasing),
             ) {
                 val current = steps.indexOfLast { it.startMs <= value }
                 if (current != index) {
                     index = current
-                    before = steps.getOrNull(index - 1)?.date ?: end!!.minusDays(left!!)
+                    before = steps.getOrNull(index - 1)?.date ?: today
                     shown = steps[index].date
                     if (steps[index].shouldTick) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
                 }
@@ -237,7 +251,7 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
         androidx.compose.animation.core.FastOutLinearInEasing.transform(fraction.coerceIn(0f, 1f))
     }
     // The count follows the leaf being turned, so the figure and the calendar stop together.
-    val countedDays = if (play) shown?.let { CalendarFlip.countAt(end!!.minusDays(left!!), before, it, progress).toLong() } else left
+    val countedDays = if (play && left != null) shown?.let { CalendarFlip.countAt(today!!, before, it, progress).toLong() } else left
     val figure = if (view.tone == SubscriptionTone.Normal) MaterialTheme.colorScheme.onSurface else tone
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -288,7 +302,7 @@ internal val MONTHS = listOf("ЯНВ", "ФЕВР", "МАРТ", "АПР", "МАЙ
  */
 @Composable
 private fun FlippingLeaf(date: java.time.LocalDate, before: java.time.LocalDate?, progress: Float, said: String, band: Color) {
-    Box(Modifier.size(width = 72.dp, height = 84.dp).clearAndSetSemantics { contentDescription = said }) {
+    Box(Modifier.size(width = 72.dp, height = 84.dp).clearAndSetSemantics { if (said.isNotEmpty()) contentDescription = said }) {
         CalendarLeaf(date, band)
         if (before != null && progress < 1f) {
             val lift = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
@@ -305,7 +319,7 @@ private fun FlippingLeaf(date: java.time.LocalDate, before: java.time.LocalDate?
     }
 }
 
-/** A leaf of a tear-off calendar: the month on a coloured band, the day, the year. */
+/** A leaf of a tear-off calendar: the month on a coloured band, the day, the year; or «∞» alone. */
 @Composable
 private fun CalendarLeaf(date: java.time.LocalDate, band: Color) = com.wdtt.client.ui.components.control.CappedFont(1.15f) {
     Column(
@@ -316,11 +330,15 @@ private fun CalendarLeaf(date: java.time.LocalDate, band: Color) = com.wdtt.clie
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(24.dp).background(band), contentAlignment = Alignment.Center) {
-            Text(
+            if (date != CalendarFlip.FOREVER) Text(
                 MONTHS[date.monthValue - 1],
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                 color = Color.White,
             )
+        }
+        if (date == CalendarFlip.FOREVER) {
+            Infinity(band, Modifier.fillMaxWidth().weight(1f))
+            return@Column
         }
         Text(
             date.dayOfMonth.toString(),
@@ -334,6 +352,26 @@ private fun CalendarLeaf(date: java.time.LocalDate, band: Color) = com.wdtt.clie
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** «∞» drawn, not typed: the font's own sign is small and sits low on its line. */
+@Composable
+private fun Infinity(color: Color, modifier: Modifier) = androidx.compose.foundation.Canvas(modifier) {
+    val w = 19.dp.toPx()
+    val h = 10.dp.toPx()
+    val c = center
+    val sign = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x, c.y)
+        cubicTo(c.x + w * 0.42f, c.y - h * 1.3f, c.x + w, c.y - h * 1.3f, c.x + w, c.y)
+        cubicTo(c.x + w, c.y + h * 1.3f, c.x + w * 0.42f, c.y + h * 1.3f, c.x, c.y)
+        cubicTo(c.x - w * 0.42f, c.y - h * 1.3f, c.x - w, c.y - h * 1.3f, c.x - w, c.y)
+        cubicTo(c.x - w, c.y + h * 1.3f, c.x - w * 0.42f, c.y + h * 1.3f, c.x, c.y)
+        close()
+    }
+    drawPath(
+        sign, color,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(4.5.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round),
+    )
 }
 
 @Composable

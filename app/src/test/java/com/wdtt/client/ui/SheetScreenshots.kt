@@ -88,6 +88,26 @@ class SheetScreenshots {
         captureScreenRoboImage("build/outputs/roborazzi/subscription_faces.png")
     }
 
+    /** The dates running away to «∞», frame by frame, for review. */
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h200dp-xhdpi")
+    fun endlessCalendar() {
+        val v = com.wdtt.client.lite.SubscriptionText.view(com.wdtt.client.lite.SubscriptionInfo(0L, 2, 2, 0L), 3)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme("light") {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                ) { com.wdtt.client.ui.profiles.SubscriptionFace(v) }
+            }
+        }
+        for (i in 0..55) {
+            captureScreenRoboImage("build/outputs/roborazzi/endless/%02d.png".format(i))
+            compose.mainClock.advanceTimeBy(32)
+        }
+        compose.onNode(androidx.compose.ui.test.hasText("Бессрочно")).assertExists()
+    }
+
     @Test fun logsSheetDark() {
         RawLog.clear()
         RawLog.marker("запуск клиента: режим rawtun, потоков 18")

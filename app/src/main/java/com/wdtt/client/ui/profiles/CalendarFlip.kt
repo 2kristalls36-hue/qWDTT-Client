@@ -16,6 +16,16 @@ internal object CalendarFlip {
     const val TOTAL_MS = 1125
     private const val MIN_TICK_MS = 35
 
+    /** The leaf of a subscription without an end: «∞» in place of a date. */
+    val FOREVER: LocalDate = LocalDate.MAX
+
+    /** Days from today to the leaves on the way to [FOREVER]: days, then months, then ages. */
+    private val FAR = intArrayOf(1, 2, 4, 9, 17, 32, 61, 128, 245, 420, 800, 1500, 2900, 5600, 11000, 21500, 42000, 90000)
+    private const val FAR_FIRST_MS = 190
+    private const val FAR_LEAST_MS = 32
+    /** The last leaf turning, slow enough to see «∞» come. */
+    private const val FAR_LAST_MS = 260
+
     /** A leaf showing [date], its turn beginning [startMs] after the start and lasting [flipMs]. */
     data class Step(val date: LocalDate, val startMs: Int, val flipMs: Int) {
         val shouldTick get() = flipMs >= MIN_TICK_MS
@@ -29,6 +39,21 @@ internal object CalendarFlip {
         val to = ChronoUnit.DAYS.between(today, shown).toFloat()
         val from = before?.let { ChronoUnit.DAYS.between(today, it).toFloat() } ?: to
         return (from + (to - from) * progress.coerceIn(0f, 1f)).roundToInt()
+    }
+
+    /**
+     * To «∞»: the dates run away faster and faster, each leaf quicker than the one before and
+     * further from it, and the last one uncovers the sign.
+     */
+    fun forever(today: LocalDate): List<Step> {
+        var start = 0
+        var ms = FAR_FIRST_MS.toFloat()
+        val steps = FAR.map { days ->
+            val flip = ms.roundToInt()
+            ms = (ms * 0.85f).coerceAtLeast(FAR_LEAST_MS.toFloat())
+            Step(today.plusDays(days.toLong()), start, flip).also { start += flip }
+        }
+        return steps + Step(FOREVER, start, FAR_LAST_MS)
     }
 
     /** Empty when there is nothing to turn through (no days ahead). */

@@ -94,14 +94,15 @@ class StatusEclipseTest {
 
     @Test fun lightGoesRoundByTheStages() {
         start()
-        val off = ring(picture("off"))
-        assertTrue("off, a crescent on the right: $off", off.isNotEmpty() && off.all { it in 0..12 })
+        assertEquals("off, nothing is lit", emptyList<Int>(), ring(picture("off")))
         for (n in 1..6) {
             show(Now(TunnelUiState.Connecting, stage(n)))
             val lit = ring(picture("stage$n"))
             val end = 36 * n / 7
             assertTrue("stage $n: $lit", (1 until end - 1).all { it in lit } && (end + 3..32).none { it in lit })
         }
+        show(Now(TunnelUiState.Off))
+        assertEquals("off again, nothing is left", emptyList<Int>(), ring(picture("off_again")))
         show(Now(TunnelUiState.On))
         val on = picture("on")
         assertEquals("all round", 36, ring(on).size)

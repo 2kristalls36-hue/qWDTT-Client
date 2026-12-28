@@ -11,10 +11,6 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import android.widget.Toast
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class QuickToggleTileService : TileService() {
 
@@ -41,26 +37,8 @@ class QuickToggleTileService : TileService() {
                 return
             }
 
-            TunnelManager.scope.launch {
-                try {
-                    val mode = SettingsStore(applicationContext).connectionMode.first()
-                    withContext(Dispatchers.Main) {
-                        if (mode == SettingsStore.CONNECTION_MODE_SOCKS) {
-                            TunnelControl.startFromSavedSettings(applicationContext)
-                            updateTileConnecting()
-                        } else {
-                            Toast.makeText(
-                                this@QuickToggleTileService,
-                                "Для подключения требуется разрешение на VPN.",
-                                Toast.LENGTH_LONG,
-                            ).show()
-                            openVpnPermissionActivity()
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "QS tile start failed", e)
-                }
-            }
+            Toast.makeText(this, "Для подключения требуется разрешение на VPN.", Toast.LENGTH_LONG).show()
+            openVpnPermissionActivity()
         }.onFailure { e ->
             Log.e(TAG, "QS tile onClick failed", e)
         }

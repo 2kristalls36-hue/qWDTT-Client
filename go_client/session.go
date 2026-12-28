@@ -467,7 +467,7 @@ func RunSession(
 
 	// Запрос конфига
 	if getConfig && configCh != nil && tp.RawMode {
-		ip, dnsCSV, mtu, confErr := RequestRawConfig(activeConn, deviceID, password, connGeneration)
+		ip, dnsCSV, mtu, confErr := RequestRawConfig(activeConn, deviceID, password, connGeneration, deviceModel)
 		if confErr != nil {
 			errStr := confErr.Error()
 			if strings.Contains(errStr, "FATAL_AUTH") {
@@ -497,7 +497,7 @@ func RunSession(
 			return false, fmt.Errorf("%s: сервер ещё не назначил адрес", configRetryMarker)
 		}
 	} else if getConfig && configCh != nil {
-		conf, confErr := RequestConfig(activeConn, localPort, deviceID, password)
+		conf, confErr := RequestConfig(activeConn, localPort, deviceID, password, deviceModel)
 		if confErr != nil {
 			errStr := confErr.Error()
 			if strings.Contains(errStr, "FATAL_AUTH") {

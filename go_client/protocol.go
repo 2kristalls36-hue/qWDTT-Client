@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -18,9 +19,40 @@ const configRetryMarker = "конфиг не получен"
 // доли секунды, 8 с — с запасом на медленный relay.
 const rawConfigReadTimeout = 8 * time.Second
 
+// deviceModel — поле m= с моделью устройства для сервера («OnePlus CPH2747» вместо
+// «Устройство 1»), из -device-model; пусто — модель неизвестна.
+var deviceModel string
+
+const (
+	modelMaxRunes = 64
+	modelMaxBytes = 120
+)
+
+// modelField — модель как последнее поле запроса конфига: «|m=OnePlus+CPH2747».
+// Кодируется QueryEscape: «|» и переводы строк в модели не ломают поля. Режется по
+// границе символа: не больше 64 символов и 120 байт после кодирования. Серверы
+// исходного qWDTT лишние поля пропускают (tools/check_compat.sh).
+func modelField(model string) string {
+	model = strings.TrimSpace(strings.ToValidUTF8(model, ""))
+	var b strings.Builder
+	runes := 0
+	for _, r := range model {
+		e := url.QueryEscape(string(r))
+		if runes == modelMaxRunes || b.Len()+len(e) > modelMaxBytes {
+			break
+		}
+		b.WriteString(e)
+		runes++
+	}
+	if runes == 0 {
+		return ""
+	}
+	return "|m=" + b.String()
+}
+
 // RequestConfig запрашивает WireGuard конфиг через DTLS-соединение.
-func RequestConfig(conn net.Conn, localPort, deviceID, password string) (string, error) {
-	payload := fmt.Sprintf("GETCONF:%s|%s|%s", localPort, deviceID, password)
+func RequestConfig(conn net.Conn, localPort, deviceID, password, model string) (string, error) {
+	payload := fmt.Sprintf("GETCONF:%s|%s|%s", localPort, deviceID, password) + modelField(model)
 	if _, err := conn.Write([]byte(payload)); err != nil {
 		return "", fmt.Errorf("отправка GETCONF: %w", err)
 	}
@@ -88,8 +120,8 @@ func SendAuth(conn net.Conn, deviceID, password string, gen int64) error {
 // RequestRawConfig запрашивает у сервера конфигурацию для raw-IP режима
 // (без WireGuard) — сервер отвечает "RAWCONF:ip|dns|mtu" (см. server/raw.go
 // handleConnRaw). ip пусто на первый вызов, если сервер ещё не назначил его.
-func RequestRawConfig(conn net.Conn, deviceID, password string, gen int64) (ip, dnsCSV string, mtu int, err error) {
-	payload := "GETCONF_RAW:" + helloFields(deviceID, password, gen)
+func RequestRawConfig(conn net.Conn, deviceID, password string, gen int64, model string) (ip, dnsCSV string, mtu int, err error) {
+	payload := "GETCONF_RAW:" + helloFields(deviceID, password, gen) + modelField(model)
 	if _, err = conn.Write([]byte(payload)); err != nil {
 		return "", "", 0, fmt.Errorf("отправка GETCONF_RAW: %w", err)
 	}

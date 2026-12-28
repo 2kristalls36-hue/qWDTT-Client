@@ -87,6 +87,9 @@ object TunnelManager {
     @Volatile private var netChangedUntil = GenerationDeadline()
     @Volatile private var recoveringUntil = RecoveryDeadline()
 
+    /** Raises the VPN interface and hands it to the engine; a test without a system does it its own way. */
+    @Volatile internal var startVpnInterface: suspend (Context, String, String, Int, String) -> Unit = RawTunEngine::start
+
     /** Joins the account's calls; replaced in tests. */
     @Volatile internal var accountSignIn: suspend (Context, List<String>) -> Map<String, VkTurnCreds> =
         { context, calls -> VkAuthWebViewManager.authenticateAll(context, calls) }
@@ -116,7 +119,7 @@ object TunnelManager {
     private fun clock() = android.os.SystemClock.elapsedRealtime()
 
     @Volatile private var currentParams: TunnelParams? = null
-    // Имя unix-сокета (без "@") для передачи TUN fd в go_client в режиме rawtun.
+    // Имя unix-сокета (без "@") для передачи TUN fd в go_client.
     // Генерируется заново на каждый запуск, читается в startLogReader().
     @Volatile
     private var rawTunSockName: String = ""
@@ -367,7 +370,6 @@ object TunnelManager {
             val problem = when {
                 calls.isEmpty() -> "Звонки аккаунта VK не найдены."
                 params.connectionPassword.isBlank() -> "Пароль подключения не указан."
-                params.isSocksMode && !params.socksAuthValid -> "Данные авторизации SOCKS5 не указаны."
                 !binary.exists() -> "Компонент подключения не найден."
                 else -> null
             }
@@ -409,7 +411,7 @@ object TunnelManager {
 
             val builder = ProcessBuilder(cmd).directory(context.filesDir).redirectErrorStream(true)
             builder.environment()["LD_LIBRARY_PATH"] = libs
-            com.wdtt.client.lite.RawLog.marker("запуск клиента: режим ${params.connectionMode}, потоков ${params.workersPerHash}")
+            com.wdtt.client.lite.RawLog.marker("запуск клиента: потоков ${params.workersPerHash}")
             val engine = builder.start()
             val generation = synchronized(processLock) {
                 // Disconnected, or the network has gone again, while this was being prepared.
@@ -472,6 +474,8 @@ object TunnelManager {
             "-password", params.connectionPassword,
             "-vk-auth", authMode,
         )
+        // The model of the phone, by which the owner of the subscription tells the devices apart.
+        deviceModel(android.os.Build.MANUFACTURER, android.os.Build.MODEL).takeIf { it.isNotEmpty() }?.let { cmd += listOf("-device-model", it) }
         if (teamsMode) {
             // TURN-креды между запусками — только для той же сети (go_client/creds_store.go).
             cmd += listOf("-creds-cache", File(context.filesDir, VK_TURN_CACHE_FILE).absolutePath, "-net-key", currentNetworkKey(context))
@@ -484,25 +488,18 @@ object TunnelManager {
         // The check of the connection through VK, made by the engine when nothing comes up.
         if (params.diagPorts.isNotBlank()) cmd += listOf("-diag-ports", params.diagPorts)
         if (params.diagKey.isNotBlank()) cmd += listOf("-diag-key", params.diagKey)
-        if (params.isRawTunMode) {
-            // The TUN descriptor comes later over a unix socket (TunFdBridge).
-            rawTunSockName = TunFdBridge.newSocketName()
-            cmd += listOf("-mode", "rawtun", "-tun-fd-sock", TunFdBridge.goSockPath(rawTunSockName))
-            // Requests to the server API go through the tunnel (see go_client/api_tunnel.go).
-            val host = PeerAddress.host(params.peer)
-            cmd += listOf(
-                "-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY,
-                "-api-target", host + ":" + com.wdtt.client.lite.ProfileStatusClient.API_PORT,
-            )
-            com.wdtt.client.lite.ProfileStatusClient.tunnelHost = host
-            // Update checks and downloads go through the tunnel too (go_client/release_proxy.go).
-            cmd += listOf("-release-proxy", com.wdtt.client.lite.AppUpdate.TUNNEL_PROXY)
-        } else {
-            cmd += listOf("-mode", "socks", "-socks", params.socksListenAddress)
-            if (params.socksAuthEnabled) {
-                cmd += listOf("-socks-auth", "-socks-user", params.socksUsername, "-socks-pass", params.socksPassword)
-            }
-        }
+        // The TUN descriptor comes later over a unix socket (TunFdBridge).
+        rawTunSockName = TunFdBridge.newSocketName()
+        cmd += listOf("-mode", "rawtun", "-tun-fd-sock", TunFdBridge.goSockPath(rawTunSockName))
+        // Requests to the server API go through the tunnel (see go_client/api_tunnel.go).
+        val host = PeerAddress.host(params.peer)
+        cmd += listOf(
+            "-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY,
+            "-api-target", host + ":" + com.wdtt.client.lite.ProfileStatusClient.API_PORT,
+        )
+        com.wdtt.client.lite.ProfileStatusClient.tunnelHost = host
+        // Update checks and downloads go through the tunnel too (go_client/release_proxy.go).
+        cmd += listOf("-release-proxy", com.wdtt.client.lite.AppUpdate.TUNNEL_PROXY)
         return cmd
     }
 
@@ -786,7 +783,7 @@ object TunnelManager {
     private suspend fun replaceEngine(context: Context, params: TunnelParams, session: Long) {
         if (!tunnelDown(session)) return
         killProcess()
-        if (params.isRawTunMode) RawTunEngine.prepareForTransportRestart()
+        RawTunEngine.prepareForTransportRestart()
         startAgain(context, params, session)
         withTimeoutOrNull(RESTART_SETTLE_MS) {
             while (isCurrent(session) && process != null && (isReconnecting.value || isConnecting.value)) delay(100)
@@ -884,14 +881,8 @@ object TunnelManager {
         private val echoes = WorkerEchoes()
         /** Lines of the box with the settings of the VPN; null — not inside it. */
         private var rawConfig: StringBuilder? = null
-        /** Inside another box (the SOCKS mode prints a configuration with keys): not journaled. */
-        private var hiddenBox = false
 
         fun line(line: String) {
-            if (hiddenBox || (line.contains("╔") && !line.contains("RAW"))) {
-                hiddenBox = !line.contains("╚")
-                return
-            }
             val now = clock()
             val text = line.replace(LOG_TIME_PREFIX, "").trim()
             // The events of the engine's own check of the connection; its lines for people follow.
@@ -906,7 +897,7 @@ object TunnelManager {
             echoes.observe(line, expected, now)
             addNetworkLog(if (expected) TRANSITION_PREFIX + line else line)
             // The last lines of a process that has been replaced change nothing.
-            if (process !== engine || ErrorHints.isBenignSocksIpv6Noise(text) || text.startsWith("[ДИАГ]")) return
+            if (process !== engine || text.startsWith("[ДИАГ]")) return
             if (!signal(text, now)) {
                 stage(text)
                 if (!expected) error(text)
@@ -973,7 +964,8 @@ object TunnelManager {
                 activeWorkers.value = active
                 if (active > 0) {
                     crashes = 0
-                    if (vpnReady()) connectionUp(engine)
+                    // Streams carry traffic only together with the VPN interface.
+                    if (RawTunEngine.running) connectionUp(engine)
                 }
             }
             // Counters of the engine start over with each process, those of the session go on.
@@ -1003,10 +995,8 @@ object TunnelManager {
                 // The masking key is ready before the engine asks for access.
                 text.contains("Креды OK") -> reachStage(ConnectionStep.TURN)
                 text.startsWith("[WRAP]") -> completeStage(ConnectionStep.WRAP)
-                text.contains("Relay:") -> reachStage(ConnectionStep.DTLS)
-                text.contains("[ПРЯМОЙ]") || text.contains("[DTLS] Соединение установлено") -> reachStage(ConnectionStep.WORKERS)
-                text.contains("[READY]") -> reachStage(transportPipelineStep())
-                text.contains("[SOCKS] listening") -> connectionUp(engine)
+                text.contains("Relay:") || text.contains("[ПРЯМОЙ]") -> reachStage(ConnectionStep.WORKERS)
+                text.contains("[READY]") -> reachStage(ConnectionStep.RAW)
             }
         }
 
@@ -1020,9 +1010,6 @@ object TunnelManager {
         }
     }
 
-    /** Streams carry traffic only together with the VPN interface, where there is one. */
-    private fun vpnReady(): Boolean = currentParams?.isRawTunMode != true || RawTunEngine.running
-
     /** The server gave the address: the VPN interface is raised (or kept) and handed to the engine. */
     private fun startVpn(engine: Process, session: Long, settings: Map<String, String>) {
         val context = lastContext?.get()
@@ -1034,7 +1021,7 @@ object TunnelManager {
         scope.launch {
             if (process !== engine) return@launch
             try {
-                RawTunEngine.start(context, ip, settings["DNS"].orEmpty(), settings["MTU"]?.toIntOrNull() ?: 1280, rawTunSockName)
+                startVpnInterface(context, ip, settings["DNS"].orEmpty(), settings["MTU"]?.toIntOrNull() ?: 1280, rawTunSockName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1139,7 +1126,7 @@ object TunnelManager {
                 delay(5_000)
                 val now = clock()
                 val streams = activeWorkers.value > 0
-                if (streams && vpnReady()) {
+                if (streams && RawTunEngine.running) {
                     idleSince = now
                     zombieRestarts = 0
                     // A recovery counts as a success once the streams have lived a minute.
@@ -1316,7 +1303,7 @@ object TunnelManager {
             previousStop?.join()
             runCatching { stopGoProcess(engine) }
             val context = lastContext?.get()
-            if (params?.isRawTunMode == true && context != null) runCatching { RawTunEngine.stop(context) }
+            if (params != null && context != null) runCatching { RawTunEngine.stop(context) }
         }
     }
 
@@ -1388,15 +1375,9 @@ object TunnelManager {
         connectionPipeline.value = ConnectionPipelineState(
             current = ConnectionStep.DNS,
             visible = true,
-            transportKind = if (params?.isSocksMode == true) ConnectionTransportKind.SOCKS else ConnectionTransportKind.RAW,
-            // Raw идёт напрямую RTP-obfs AEAD, без DTLS: такого шага нет.
-            dtlsUsed = params != null && !params.isRawTunMode,
         )
         armPipelineStepTimeout()
     }
-
-    private fun transportPipelineStep(): ConnectionStep =
-        if (currentParams?.isSocksMode == true) ConnectionStep.SOCKS else ConnectionStep.RAW
 
     private fun hideConnectionPipeline() {
         pipelineHideJob?.cancel()
@@ -1448,9 +1429,8 @@ object TunnelManager {
     private fun reachStage(step: ConnectionStep) {
         connectionPipeline.update { state ->
             if (!state.visible) return
-            val target = if (step == ConnectionStep.DTLS && !state.dtlsUsed) ConnectionStep.WORKERS else step
-            if ((state.current?.order ?: -1) >= target.order) state
-            else state.copy(current = target, completed = state.stepsToShow().filterTo(HashSet()) { it.order < target.order })
+            if ((state.current?.order ?: -1) >= step.order) state
+            else state.copy(current = step, completed = state.stepsToShow().filterTo(HashSet()) { it.order < step.order })
         }
         armPipelineStepTimeout()
     }
@@ -1494,11 +1474,6 @@ data class TunnelParams(
     val vkAuthMode: String = SettingsStore.VK_AUTH_TEAMS, // "teams" или "account"
     val goDnsArg: String = "yandex", // yandex/cloudflare/google, doh-*, custom:IP, doh:URL
     val obfsMode: String = "unified", // "unified", "audio" or "video"
-    val connectionMode: String = SettingsStore.CONNECTION_MODE_RAWTUN, // rawtun | socks
-    val socksPort: Int = SettingsStore.DEFAULT_SOCKS_PORT,
-    val socksAuthEnabled: Boolean = false,
-    val socksUsername: String = "",
-    val socksPassword: String = "",
     /** Транспорт до TURN-relay VK: udp / tcp (TCP — обход UDP-душения, напр. Ростелеком). */
     val turnTransport: String = SettingsStore.TURN_TRANSPORT_UDP,
     /** Свои TURN-адреса вместо адресов VK (IP или IP:порт через запятую), пусто — адреса VK. */
@@ -1507,18 +1482,4 @@ data class TunnelParams(
     val diagKey: String = "",
     /** Порты сервера для проверки: "dtls=56000,direct=56002,raw=56003". */
     val diagPorts: String = ""
-) {
-    /** The engine opens a local SOCKS5 proxy, without a VPN. */
-    val isSocksMode: Boolean
-        get() = SettingsStore.normalizeConnectionMode(connectionMode) == SettingsStore.CONNECTION_MODE_SOCKS
-
-    val socksAuthValid: Boolean
-        get() = !socksAuthEnabled || listOf(socksUsername, socksPassword).all { it.isNotBlank() && it.toByteArray().size <= 255 }
-
-    /** rawtun: сырые IP-пакеты напрямую в go_client через TUN-fd. */
-    val isRawTunMode: Boolean
-        get() = !isSocksMode
-
-    val socksListenAddress: String
-        get() = SettingsStore.socksListenAddress(socksPort)
-}
+)

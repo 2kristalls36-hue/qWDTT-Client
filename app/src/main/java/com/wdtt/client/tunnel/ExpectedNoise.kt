@@ -42,7 +42,6 @@ private val IO_HINTS = listOf(
     "writer",
     "read ",
     "write ",
-    "socks",
     "relay",
     "conn",
     "tun",

@@ -86,17 +86,14 @@ func main() {
 	pingOnly := flag.Bool("ping-only", false, "запустить только замер задержки и выйти")
 
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
+	flag.StringVar(&deviceModel, "device-model", "", "производитель и модель устройства для сервера (поле m= запроса конфига); пусто — не передавать")
 	connPassword := flag.String("password", "", "пароль подключения")
 	vkAuthMode := flag.String("vk-auth", vkAuthModeTeams, "вход в звонки: teams (VK Teams) или account (аккаунт VK)")
 	vkCredsFile := flag.String("vk-creds-file", "", "файл с TURN кредами от аккаунта VK")
 	goDNS := flag.String("go-dns", "yandex", "DNS для VK (yandex/cloudflare/google, doh-yandex/doh-cloudflare/doh-google, custom:IP или doh:URL)")
 	dnsFallback := flag.String("dns-fallback", "", "DNS текущей сети (оператора/роутера) через запятую — запасной для -go-dns, основной для -go-dns operator")
 	obfsMode := flag.String("obfs", "audio", "режим обфускации (audio/video/unified)")
-	connMode := flag.String("mode", "vpn", "режим клиента (vpn|socks|rawtun)")
-	socksAddr := flag.String("socks", "127.0.0.1:1080", "локальный SOCKS5 (только -mode socks)")
-	socksAuth := flag.Bool("socks-auth", false, "требовать логин и пароль SOCKS5")
-	socksUser := flag.String("socks-user", "", "логин SOCKS5")
-	socksPass := flag.String("socks-pass", "", "пароль SOCKS5")
+	connMode := flag.String("mode", "vpn", "режим клиента (vpn|rawtun)")
 	noDTLS := flag.Bool("notls", false, "прямой режим: RTP-obfs AEAD без DTLS поверх TURN (нужен сервер с -listen-direct)")
 	turnTCP := flag.Bool("turn-tcp", false, "то же, что -turn-transport tcp (оставлено для совместимости)")
 	turnTransport := flag.String("turn-transport", "", "транспорт до TURN-relay VK: udp или tcp (по умолчанию udp, или tcp при -turn-tcp)")
@@ -114,16 +111,8 @@ func main() {
 
 	flag.Parse()
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
-	if activeConnMode != "socks" && activeConnMode != "rawtun" {
+	if activeConnMode != "rawtun" {
 		activeConnMode = "vpn"
-	}
-	if activeConnMode == "socks" && *socksAuth {
-		if *socksUser == "" || *socksPass == "" {
-			log.Fatal("[SOCKS] Для авторизации нужны логин и пароль")
-		}
-		if len([]byte(*socksUser)) > 255 || len([]byte(*socksPass)) > 255 {
-			log.Fatal("[SOCKS] Логин и пароль должны быть не длиннее 255 байт")
-		}
 	}
 	setupGlobalResolver(*goDNS, parseDNSFallback(*dnsFallback))
 	activeVkAuthMode := setVkAuthMode(*vkAuthMode)
@@ -311,12 +300,6 @@ func main() {
 		log.Printf("[КЛИЕНТ] Свои TURN-адреса: %s", strings.Join(tp.Hosts, ", "))
 	}
 	log.Printf("[КЛИЕНТ] Режим: %s", activeConnMode)
-	if activeConnMode == "socks" {
-		log.Printf("[КЛИЕНТ] SOCKS5: %s", *socksAddr)
-		if *socksAuth {
-			log.Printf("[КЛИЕНТ] SOCKS5: авторизация по логину и паролю включена")
-		}
-	}
 	log.Printf("[КЛИЕНТ] WRAP: %s", wrapStatus)
 	log.Printf("[WRAP] Ключ выведен из пароля, режим RTP AEAD активен")
 	log.Printf("[КЛИЕНТ] Device ID: %s", *deviceID)
@@ -416,18 +399,6 @@ func main() {
 				log.Printf("[КОНФИГ] Ошибка сохранения: %v", err)
 			} else {
 				log.Println("[КОНФИГ] Сохранён в wg-turn.conf")
-			}
-
-			if activeConnMode == "socks" {
-				dev, tnet, err := startUserspaceWireGuard(finalConf)
-				if err != nil {
-					log.Printf("[SOCKS] Ошибка userspace WG: %v", err)
-					return
-				}
-				defer dev.Close()
-				if err := runSocks5Server(ctx, *socksAddr, tnet, *socksAuth, *socksUser, *socksPass); err != nil {
-					log.Printf("[SOCKS] Сервер остановлен: %v", err)
-				}
 			}
 		case <-ctx.Done():
 		}

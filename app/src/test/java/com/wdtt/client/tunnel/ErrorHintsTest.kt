@@ -6,9 +6,6 @@ import org.junit.Test
 
 class ErrorHintsTest {
     private val samples = listOf(
-        "socks5 blocked by rules" to null,
-        "SOCKS: ipv6 skipped" to null,
-        "socks connect to [2001:db8::1]:443: no route" to null,
         "context canceled" to null,
         "context canceled: i/o timeout" to null,
         "context canceled: fatal_auth" to null,

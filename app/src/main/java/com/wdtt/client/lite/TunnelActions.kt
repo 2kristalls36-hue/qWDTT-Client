@@ -125,10 +125,9 @@ object TunnelActions {
     private fun isOn() = TunnelManager.running.value || TunnelManager.isConnecting.value ||
         TunnelManager.isReconnecting.value || TunnelManager.trustedPause.value != null
 
-    /** Copies the profile into the engine settings with the RAW mode; the way of connecting comes after. */
+    /** Copies the profile into the engine settings; the way of connecting comes after. */
     private suspend fun prepareSettings(context: Context, profileId: String) {
         ProfilesStore(context).applyProfile(context, profileId)
-        SettingsStore(context).saveConnectionMode(SettingsStore.CONNECTION_MODE_RAWTUN)
     }
 
     /**

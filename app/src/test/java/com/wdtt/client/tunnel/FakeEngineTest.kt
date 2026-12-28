@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import androidx.test.core.app.ApplicationProvider
 import com.wdtt.client.GoDnsProbe
 import com.wdtt.client.ProfilesStore
+import com.wdtt.client.RawTunEngine
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.TunnelManager
 import com.wdtt.client.TunnelParams
@@ -31,7 +32,7 @@ import org.robolectric.annotation.Config
 
 /**
  * [TunnelManager] with an engine that is a shell script: it reports streams and traffic, and
- * dies or refuses when the test says so. In the SOCKS mode, where no VPN interface is needed.
+ * dies or refuses when the test says so. The VPN interface is taken as raised at once.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -44,11 +45,17 @@ class FakeEngineTest {
     /** Whether the connection was ever seen as given up: the service stops itself on that. */
     private var gaveUp = false
 
+    /** The addresses the VPN interface was raised with. */
+    private val raised = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     private val script = """
         #!/bin/bash
         dir="${'$'}(dirname "${'$'}0")"
         n=${'$'}((${'$'}(cat "${'$'}dir/count" 2>/dev/null || echo 0) + 1)); echo ${'$'}n > "${'$'}dir/count"
         printf '%s\n' "${'$'}*" > "${'$'}dir/args.${'$'}n"
+        if ! { [ -f "${'$'}dir/refuse" ] && grep -q -- '-vk-auth teams' "${'$'}dir/args.${'$'}n"; }; then
+          printf '%s\n' "╔══════ RAW Конфиг ══════╗" "║ IP = 10.67.0.2 ║" "║ DNS = 1.1.1.1 ║" "║ MTU = 1280 ║" "╚════════════════════════╝"
+        fi
         mb=0
         while true; do
           if [ -f "${'$'}dir/refuse" ] && grep -q -- '-vk-auth teams' "${'$'}dir/args.${'$'}n"; then
@@ -81,6 +88,8 @@ class FakeEngineTest {
                 }
             }
         }
+        raised.clear()
+        TunnelManager.startVpnInterface = { _, ip, dns, mtu, _ -> raised += "$ip $dns $mtu"; RawTunEngine.running = true }
         gaveUp = false
     }
 
@@ -89,6 +98,7 @@ class FakeEngineTest {
         await(5_000) { !TunnelManager.running.value }
         Thread.sleep(600)
         dns.close()
+        TunnelManager.startVpnInterface = RawTunEngine::start
         GoDnsProbe.dnsPort = 53
         TunnelManager.accountSignIn = { context, calls -> com.wdtt.client.VkAuthWebViewManager.authenticateAll(context, calls) }
         CookieManager.getInstance().removeAllCookies(null)
@@ -97,7 +107,7 @@ class FakeEngineTest {
     private fun params(auth: String = SettingsStore.VK_AUTH_TEAMS) = TunnelParams(
         peer = "203.0.113.5:56003", vkHashes = "call0000000000000000", workersPerHash = 8,
         port = DatagramSocket(0).use { it.localPort }, connectionPassword = "secret", vkAuthMode = auth,
-        goDnsArg = "custom:127.0.0.1", connectionMode = SettingsStore.CONNECTION_MODE_SOCKS,
+        goDnsArg = "custom:127.0.0.1",
     )
 
     private val runs get() = runCatching { File(dir, "count").readText().trim().toInt() }.getOrDefault(0)
@@ -119,6 +129,16 @@ class FakeEngineTest {
         TunnelManager.start(app, params(auth))
         assertTrue("connected", await(15_000) { TunnelManager.activeWorkers.value == 8 && (TunnelManager.trafficDownMb.value ?: 0.0) >= 3.0 })
         gaveUp = false
+    }
+
+    /** RAW only, with the address of the server and the model of the phone; the proxy is gone. */
+    @Test fun theEngineIsAskedForTheVpnAndToldTheModel() {
+        connect()
+        assertEquals(listOf("10.67.0.2 1.1.1.1 1280"), raised)
+        assertTrue(args(1).contains("-mode rawtun"))
+        val model = com.wdtt.client.deviceModel(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+        assertEquals(model.isNotEmpty(), args(1).contains("-device-model $model"))
+        assertFalse(args(1).contains("socks"))
     }
 
     /** The engine process dies by itself: it is started again and the session goes on. */

@@ -4,22 +4,7 @@ internal object ErrorHints {
     private val QUOTA_486 = Regex("\\b486\\b")
     private val RATE_LIMIT_29 = Regex("error 29\\b")
 
-    fun isBenignSocksIpv6Noise(line: String): Boolean {
-        val lower = line.lowercase()
-        if (!lower.contains("socks")) return false
-        if (lower.contains("blocked by rules")) return true
-        if (lower.contains("ipv6 skipped") || lower.contains("ipv6")) return true
-        // Connect to [2001:…] / :: … no route
-        val looksIpv6 = line.contains("::") || (line.contains('[') && line.contains(']') && line.contains(':'))
-        return looksIpv6 && (
-            lower.contains("no route") ||
-                lower.contains("failed to handle") ||
-                lower.contains("connect to")
-            )
-    }
-
     fun hint(line: String, restrictedNetwork: Boolean = false): String? {
-        if (isBenignSocksIpv6Noise(line)) return null
         val lower = line.lowercase()
         if (lower.contains("context canceled")) return null
         return when {

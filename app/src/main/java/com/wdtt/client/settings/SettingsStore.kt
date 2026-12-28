@@ -80,6 +80,8 @@ class SettingsStore(context: Context) {
             "update_check_interval_hours", "update_postpone_until", "update_postpone_version", "include_beta_updates",
             "support_notice_shown_version_code", "auto_switch_to_logs", "stop_on_wifi", "bypass_auto_refresh", "connection_pipeline_enabled",
             "sort_profiles_by_ping", "sub_auto_refresh_hours", "has_seen_welcome_dialog",
+            // The local proxy of qWDTT and the choice of the mode (removed in 1.6.1): only RAW is left.
+            "connection_mode", "socks_port", "socks_auth_enabled", "socks_username", "socks_password", "socks_password_encrypted",
         )
 
         private val VK_AUTH_MODE = stringPreferencesKey("vk_auth_mode") // "teams" or "account"
@@ -101,18 +103,6 @@ class SettingsStore(context: Context) {
         val CURRENT_PROFILE_NAME = stringPreferencesKey("current_profile_name")
 
         // ═══ Поведение ═══
-        private val CONNECTION_MODE = stringPreferencesKey("connection_mode")
-        private val SOCKS_PORT = intPreferencesKey("socks_port")
-        private val SOCKS_AUTH_ENABLED = booleanPreferencesKey("socks_auth_enabled")
-        private val SOCKS_USERNAME = stringPreferencesKey("socks_username")
-        private val SOCKS_PASSWORD = stringPreferencesKey("socks_password")
-        private val SOCKS_PASSWORD_ENCRYPTED = stringPreferencesKey("socks_password_encrypted")
-
-        const val DEFAULT_SOCKS_PORT = 1080
-        const val CONNECTION_MODE_SOCKS = "socks"
-        /** rawtun = IP-пакеты из VPN-интерфейса напрямую в движок; socks = локальный SOCKS5 без VPN. */
-        const val CONNECTION_MODE_RAWTUN = "rawtun"
-
         private val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
 
         private val migrationMutex = Mutex()
@@ -145,18 +135,6 @@ class SettingsStore(context: Context) {
                 else -> "unified"
             }
         }
-
-        fun normalizeConnectionMode(mode: String?): String {
-            return when {
-                mode.equals(CONNECTION_MODE_SOCKS, ignoreCase = true) -> CONNECTION_MODE_SOCKS
-                // Also "vpn" (through WireGuard), which qWDTT had.
-                else -> CONNECTION_MODE_RAWTUN
-            }
-        }
-
-        fun normalizeSocksPort(port: Int): Int = port.coerceIn(1, 65535)
-
-        fun socksListenAddress(port: Int): String = "127.0.0.1:${normalizeSocksPort(port)}"
 
         /** DNS для Go-резолвера (login.vk.ru, api.vk.me). */
         fun normalizeGoDnsPreset(preset: String?): String {
@@ -352,18 +330,6 @@ class SettingsStore(context: Context) {
     val currentProfileName: Flow<String> = dataStore.data.map { it[CURRENT_PROFILE_NAME] ?: "" }
 
     // ═══ Поведение ═══
-    val connectionMode: Flow<String> = dataStore.data.map { normalizeConnectionMode(it[CONNECTION_MODE]) }
-    val socksPort: Flow<Int> = dataStore.data.map { normalizeSocksPort(it[SOCKS_PORT] ?: DEFAULT_SOCKS_PORT) }
-    val socksAuthEnabled: Flow<Boolean> = dataStore.data.map { it[SOCKS_AUTH_ENABLED] ?: false }
-    val socksUsername: Flow<String> = dataStore.data.map { it[SOCKS_USERNAME] ?: "" }
-    val socksPassword: Flow<String> = dataStore.data.map {
-        readSecret(it, SOCKS_PASSWORD_ENCRYPTED, SOCKS_PASSWORD)
-    }
-
-    suspend fun saveConnectionMode(mode: String) {
-        dataStore.edit { prefs -> prefs[CONNECTION_MODE] = normalizeConnectionMode(mode) }
-    }
-
     suspend fun saveThemeMode(mode: String) {
         dataStore.edit { prefs ->
             prefs[THEME_MODE] = mode
@@ -516,7 +482,6 @@ class SettingsStore(context: Context) {
     private suspend fun migrateSecretsToKeystore() {
         dataStore.edit { prefs ->
             prefs.migrateSecret(CONNECTION_PASSWORD_ENCRYPTED, CONNECTION_PASSWORD)
-            prefs.migrateSecret(SOCKS_PASSWORD_ENCRYPTED, SOCKS_PASSWORD)
         }
     }
 

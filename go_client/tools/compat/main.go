@@ -1,5 +1,7 @@
 // Command compat helps tools/check_compat.sh: a TURN server on the loopback, and the hand that
-// gives the engine an interface as Android does and sends pings through the tunnel.
+// gives the engine an interface as Android does (RAW) or a WireGuard client over its local port
+// (the mode the servers before 1.4 have only) and sends pings through the tunnel. A module of its
+// own: WireGuard is not among the dependencies of the engine.
 package main
 
 import (
@@ -103,5 +105,10 @@ func main() {
 		case <-time.After(1200 * time.Millisecond):
 		}
 		fmt.Printf("мелких %d/%d, крупных %d/%d\n", got[64], each, got[1200], each)
+	case "wg": // wg <wg-turn.conf> <address of the server in the tunnel>
+		if err := pingThroughWireGuard(os.Args[2], os.Args[3]); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 	}
 }

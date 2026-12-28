@@ -29,7 +29,7 @@ object RawTunEngine {
 
     @Volatile
     var running: Boolean = false
-        private set
+        internal set
 
     private fun diag(message: String, isError: Boolean = false) = rawDiag(TAG, message, isError)
 

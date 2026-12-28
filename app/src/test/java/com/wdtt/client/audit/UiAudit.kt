@@ -25,7 +25,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.ConnectionPipelineState
 import com.wdtt.client.ConnectionStep
-import com.wdtt.client.ConnectionTransportKind
 import com.wdtt.client.MainActivity
 import com.wdtt.client.ProfilesStore
 import com.wdtt.client.Sample
@@ -241,7 +240,7 @@ abstract class UiAuditBase(
             step("home_off") {}
             // States of the main screen.
             val raw = { cur: ConnectionStep, done: Set<ConnectionStep>, failed: ConnectionStep? ->
-                ConnectionPipelineState(current = cur, completed = done, failed = failed, visible = true, transportKind = ConnectionTransportKind.RAW, dtlsUsed = false)
+                ConnectionPipelineState(current = cur, completed = done, failed = failed, visible = true)
             }
             listOf(ConnectionStep.DNS, ConnectionStep.VK, ConnectionStep.RAW).forEach { s ->
                 step("connecting_${s.name}", 3) {

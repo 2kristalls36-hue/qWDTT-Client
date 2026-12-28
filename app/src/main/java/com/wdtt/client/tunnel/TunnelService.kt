@@ -155,14 +155,8 @@ class TunnelService : Service() {
 
     private suspend fun savedParams(store: SettingsStore): TunnelParams {
         val basePeer = store.peer.first()
-        val connectionMode = SettingsStore.normalizeConnectionMode(store.connectionMode.first())
-        val isRawTun = connectionMode == SettingsStore.CONNECTION_MODE_RAWTUN
         return TunnelParams(
-            peer = when {
-                basePeer.isBlank() -> basePeer
-                isRawTun -> PeerAddress.withPort(basePeer, PeerAddress.RAW_PORT)
-                else -> PeerAddress.ensurePort(basePeer, PeerAddress.DTLS_PORT)
-            },
+            peer = if (basePeer.isBlank()) basePeer else PeerAddress.withPort(basePeer, PeerAddress.RAW_PORT),
             vkHashes = store.vkHashes.first(),
             workersPerHash = store.workersPerHash.first(),
             port = store.listenPort.first(),
@@ -170,11 +164,6 @@ class TunnelService : Service() {
             vkAuthMode = store.vkAuthMode.first(),
             goDnsArg = store.resolveGoDnsArg(),
             obfsMode = SettingsStore.normalizeObfsMode(store.obfsMode.first()),
-            connectionMode = connectionMode,
-            socksPort = SettingsStore.normalizeSocksPort(store.socksPort.first()),
-            socksAuthEnabled = store.socksAuthEnabled.first(),
-            socksUsername = store.socksUsername.first(),
-            socksPassword = store.socksPassword.first(),
             turnTransport = store.turnTransport.first(),
             turnHosts = store.turnHosts.first(),
             diagKey = store.diagKey.first(),

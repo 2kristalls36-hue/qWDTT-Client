@@ -22,9 +22,8 @@ object ConnectionStages {
         ConnectionStep.VK -> "Получение доступа к звонку"
         ConnectionStep.WRAP -> "Подготовка соединения"
         ConnectionStep.TURN -> "Подключение через звонок"
-        ConnectionStep.DTLS -> "Защита соединения"
         ConnectionStep.WORKERS -> "Соединение с сервером"
-        ConnectionStep.RAW, ConnectionStep.SOCKS -> "Запуск туннеля"
+        ConnectionStep.RAW -> "Запуск туннеля"
         ConnectionStep.DONE -> "Подключено"
     }
 
@@ -34,9 +33,7 @@ object ConnectionStages {
         val step = state.failed ?: state.current ?: return null
         val index = when {
             step == ConnectionStep.DONE -> steps.size
-            step in steps -> steps.indexOf(step)
-            // A step the list does not show (e.g. the handshake in RAW): count what is done.
-            else -> steps.count { it in state.completed }.coerceAtMost(steps.size - 1)
+            else -> steps.indexOf(step)
         }
         return StageView(index = index, total = steps.size, title = title(step), failed = state.failed != null)
     }

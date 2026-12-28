@@ -93,8 +93,7 @@ class UiTour {
         settle(10)
         // Connecting: the ring shows the reported stage, the line names it.
         val raw = { cur: ConnectionStep, done: Set<ConnectionStep>, failed: ConnectionStep? ->
-            ConnectionPipelineState(current = cur, completed = done, failed = failed, visible = true,
-                transportKind = ConnectionTransportKind.RAW, dtlsUsed = false)
+            ConnectionPipelineState(current = cur, completed = done, failed = failed, visible = true)
         }
         val doneSoFar = setOf(ConnectionStep.DNS, ConnectionStep.VK, ConnectionStep.WRAP)
         TunnelManager.isConnecting.value = true

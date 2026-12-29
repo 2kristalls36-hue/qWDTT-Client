@@ -125,8 +125,6 @@ internal class GuideFilm(
     val moves: List<GuideMove>,
     /** What is to be looked at or read without a note at it, from and to. */
     val focus: List<ClosedFloatingPointRange<Float>> = emptyList(),
-    /** Under the film: what a picture cannot say. */
-    val note: String? = null,
     /** What lies on the window and not on the screen in it: the frame and the island of the recording. */
     val over: (@Composable BoxScope.(at: () -> Float, corner: Dp) -> Unit)? = null,
     val screen: @Composable BoxScope.(at: () -> Float) -> Unit,
@@ -319,7 +317,7 @@ internal const val GUIDE_MARK = "Обучение"
  * words and the button under it leave. Still pictures and a very low window scroll instead.
  */
 @Composable
-internal fun GuideSheet(film: GuideFilm, onDismiss: () -> Unit, under: @Composable ColumnScope.() -> Unit) {
+internal fun GuideSheet(film: GuideFilm, onDismiss: () -> Unit, under: (@Composable ColumnScope.() -> Unit)? = null) {
     val still = reducedMotion() || com.wdtt.client.ui.motion.powerSaveOn()
     val tall = !still && LocalConfiguration.current.screenHeightDp >= 520
     com.wdtt.client.ui.components.surface.ArdttBottomSheet(
@@ -327,7 +325,7 @@ internal fun GuideSheet(film: GuideFilm, onDismiss: () -> Unit, under: @Composab
         ground = trainingGround(),
     ) {
         GuidePlayer(film, if (tall) Modifier.weight(1f, fill = false) else Modifier, still, tall) { GuideHeader(film.title, onDismiss) }
-        Column(Modifier.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(12.dp), content = under)
+        if (under != null) Column(Modifier.padding(horizontal = WordsSide), verticalArrangement = Arrangement.spacedBy(12.dp), content = under)
     }
 }
 
@@ -419,7 +417,7 @@ internal fun GuidePlayer(
         // The place of the longest step always: the film keeps its size.
         Box(Modifier.padding(horizontal = WordsSide).clearAndSetSemantics {}, contentAlignment = Alignment.TopCenter) {
             film.steps.forEachIndexed { i, s ->
-                Text("${i + 1}. $s", Modifier.graphicsLayer { alpha = if (i == step) 1f else 0f }, ink, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
+                Text("${i + 1}. $s", Modifier.graphicsLayer { alpha = if (i == step) 1f else 0f }, ink, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
             }
         }
     }

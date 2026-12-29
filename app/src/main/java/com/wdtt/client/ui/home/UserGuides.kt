@@ -79,9 +79,7 @@ internal fun GuideByKey(key: String?, onDismiss: () -> Unit) {
 
 @Composable
 internal fun UserGuideSheet(guide: UserGuide, onDismiss: () -> Unit) =
-    GuideSheet(guide.film, onDismiss) {
-        guide.film.note?.let { Text(it, Modifier.fillMaxWidth(), guideInk().copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-    }
+    GuideSheet(guide.film, onDismiss)
 
 // ——— «Первое подключение» ———
 
@@ -108,7 +106,6 @@ private val StartFilm: GuideFilm by lazy {
             GuideMove(0f, 0.01f, GuidePlace.LIST), GuideMove(1.7f, 2.3f, GuidePlace.BOTTOM), GuideMove(6.95f, 7.55f, GuidePlace.TABS), GuideMove(9.1f, 9.7f, GuidePlace.HOME),
         ),
         focus = listOf(13.1f..14.4f),
-        note = "Приложение не выдаёт профили: ссылку или QR-код предоставляет владелец сервера.",
     ) { at ->
         GuideTurn(at, 9.0f, 1, home = {
             val state by remember { derivedStateOf { at().let { if (it < 16.95f) 0 else if (it < 18.7f) 1 else 2 } } }
@@ -195,7 +192,7 @@ private fun BoxScope.SystemPicture(at: () -> Float) {
 private val ProfilesFilm: GuideFilm by lazy {
     GuideFilm(
         title = "Работа с профилями",
-        steps = listOf("Добавьте профиль", "Сделайте профиль активным", "Удерживайте строку, чтобы изменить порядок", "Перенесите подписку на новый телефон"),
+        steps = listOf("Добавьте профиль", "Сделайте профиль активным", "Удерживайте строку и перетащите её", "Перенесите подписку на новый телефон"),
         seconds = 30f,
         starts = listOf(0f, 5.2f, 10.0f, 14.5f),
         stills = listOf(3.0f, 8.7f, 11.9f, 20.6f),
@@ -205,7 +202,7 @@ private val ProfilesFilm: GuideFilm by lazy {
         ),
         tips = listOf(
             GuideTip(2.4f, 3.8f, 150f, false, "Выберите ссылку, QR-код или файл"),
-            GuideTip(7.1f, 8.4f, 240f, true, "Срок подписки"),
+            GuideTip(7.1f, 8.4f, 240f, true, "Срок задаёт владелец сервера"),
             GuideTip(12.9f, 14.3f, 222f, true, "Первые три — на главном экране"),
             GuideTip(17.9f, 19.3f, 320f, true, "Отсканируйте на новом телефоне"),
             GuideTip(26.9f, 29.3f, 176f, true, "Профиль удалён с этого телефона"),
@@ -217,7 +214,6 @@ private val ProfilesFilm: GuideFilm by lazy {
         ),
         // The scan and what came of it.
         focus = listOf(9.7f..10.2f, 20.0f..21.7f, 22.3f..23.6f),
-        note = "Срок действия профиля и число устройств задаёт владелец сервера.",
     ) { at ->
         val work by remember { derivedStateOf { at() >= 8.95f } }
         ListScreen("Профили") {
@@ -375,8 +371,8 @@ private val BypassFilm: GuideFilm by lazy {
     GuideFilm(
         title = "Настройка обхода",
         steps = listOf(
-            "Включите приложение, чтобы оно работало вне туннеля", "Или направьте в туннель только выбранные приложения",
-            "Добавьте сайт, чтобы он открывался вне туннеля", "Подключитесь заново, чтобы применить изменения",
+            "Исключите приложение из туннеля", "Или выберите приложения для туннеля",
+            "Исключите сайт из туннеля", "Подключитесь заново",
         ),
         seconds = 22.4f,
         starts = listOf(0f, 4.4f, 9.4f, 15.4f),
@@ -386,7 +382,7 @@ private val BypassFilm: GuideFilm by lazy {
             GuideTap(232f, 354f, 13.0f), GuideTap(47f, 399f, 16.2f), GuideTap(164f, 194f, 17.6f), GuideTap(164f, 194f, 18.8f),
         ),
         tips = listOf(
-            GuideTip(2.1f, 3.9f, 218f, true, "Вне туннеля", 215f),
+            GuideTip(2.1f, 3.9f, 218f, true, "Вне туннеля, но может видеть VPN"),
             GuideTip(7.7f, 9.2f, 268f, true, "Через туннель", 215f),
             GuideTip(10.9f, 12.7f, 324f, false, "Введите сайт или IP-адрес", 90f),
             GuideTip(13.6f, 15.1f, 210f, true, "Открывается вне туннеля"),
@@ -395,7 +391,6 @@ private val BypassFilm: GuideFilm by lazy {
         moves = listOf(GuideMove(0f, 0.01f, GuidePlace.LIST), GuideMove(15.3f, 15.9f, GuidePlace.TABS), GuideMove(16.4f, 17.0f, GuidePlace.HOME)),
         // The words under the choice.
         focus = listOf(0f..1.1f, 5.8f..6.7f),
-        note = "Приложения из списка работают вне туннеля, но могут определять, что на устройстве включён VPN.",
     ) { at ->
         GuideTurn(at, 16.3f, 2, home = {
             val state by remember { derivedStateOf { at().let { if (it < 17.7f) 2 else if (it < 18.9f) 0 else if (it < 20.1f) 1 else 2 } } }

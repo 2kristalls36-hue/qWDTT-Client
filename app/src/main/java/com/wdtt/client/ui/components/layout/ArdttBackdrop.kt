@@ -126,7 +126,7 @@ fun ArdttBackdrop(
     // The glows' time, moved on 20 times a second: the drift is slow, so the steps do not
     // show, and the wallpaper costs a frame only that often (none while the app is away).
     // Where the drift starts, new at every launch.
-    val time = remember { androidx.compose.runtime.mutableFloatStateOf(kotlin.random.Random.nextFloat() * 600f) }
+    val time = remember { androidx.compose.runtime.mutableFloatStateOf(backdropChance.nextFloat() * 600f) }
     if (animate) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = androidx.compose.runtime.withFrameNanos { it }
@@ -173,3 +173,6 @@ private fun DrawScope.glow(c: Color, alpha: Float, center: Offset, radius: Float
     }
     drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
 }
+
+/** Where the glows of the wallpaper begin; a test that compares two runs makes it the same. */
+internal var backdropChance: kotlin.random.Random = kotlin.random.Random.Default

@@ -63,7 +63,7 @@ private fun recording(t: Float) = part(t, 4.6f, 4.95f) * (1 - part(t, 12.5f, 12.
 
 internal val RecordingFilm = GuideFilm(
     title = GuideText.TITLE,
-    steps = listOf("Откройте «Журнал и запись» и начните запись", "Повторите проблему", "Остановите запись", "Опишите проблему и отправьте отчёт"),
+    steps = listOf("Начните запись в настройках", "Повторите проблему", "Остановите запись", "Опишите проблему и отправьте отчёт"),
     seconds = 19f,
     starts = listOf(0f, 5.8f, 11.4f, 12.8f),
     stills = listOf(4.0f, 10.8f, 12.3f, 14.8f),

@@ -170,9 +170,17 @@ class HomeFitTest {
         look("light_none", "w360dp-h752dp-xhdpi")
         fun edge(name: String): List<Int> {
             reset()
-            ActivityScenario.launch(MainActivity::class.java).use {
-                settle(24)
-                return rightEdge(name)
+            // The same light in both runs: by themselves they are up to a dozen shades apart.
+            LightWander.chance = kotlin.random.Random(7)
+            com.wdtt.client.ui.components.layout.backdropChance = kotlin.random.Random(7)
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    settle(24)
+                    return rightEdge(name)
+                }
+            } finally {
+                LightWander.chance = kotlin.random.Random.Default
+                com.wdtt.client.ui.components.layout.backdropChance = kotlin.random.Random.Default
             }
         }
         val plain = edge("edge_no_profile")

@@ -56,6 +56,8 @@ internal fun BoxScope.ProfileMenu(
     open: Boolean,
     profiles: List<ConnectionProfile>,
     activeId: String,
+    /** The finger that opened the list and has not been lifted yet. */
+    drag: MenuDrag? = null,
     onDismiss: () -> Unit,
     onUse: (String) -> Unit,
 ) {
@@ -71,30 +73,31 @@ internal fun BoxScope.ProfileMenu(
             modifier = Modifier.width(MenuWidth).padding(horizontal = 6.dp),
         ) {
             profiles.take(MENU_PROFILES).forEach { p ->
-                ProfileLine(p, active = p.id == activeId) { onDismiss(); if (p.id != activeId) onUse(p.id) }
+                ProfileLine(p, active = p.id == activeId, drag) { onDismiss(); if (p.id != activeId) onUse(p.id) }
             }
         }
     }
 }
 
 @Composable
-private fun ProfileLine(profile: ConnectionProfile, active: Boolean, onClick: () -> Unit) {
+private fun ProfileLine(profile: ConnectionProfile, active: Boolean, drag: MenuDrag?, onClick: () -> Unit) {
     val context = LocalContext.current
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
     val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
-    ProfileLine(profile.name, view.short.takeIf { sub != null }, TermColors.of(view.tone, view.daysLeft), active, onClick)
+    ProfileLine(profile.name, view.short.takeIf { sub != null }, TermColors.of(view.tone, view.daysLeft), active, drag?.row(profile.id) ?: Modifier, under = drag?.over == profile.id, onClick)
 }
 
 @Composable
-internal fun ProfileLine(name: String, term: String?, dot: Color?, active: Boolean, onClick: () -> Unit) {
+internal fun ProfileLine(name: String, term: String?, dot: Color?, active: Boolean, modifier: Modifier = Modifier, under: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val main = mainColor()
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) main.copy(alpha = 0.12f) else Color.Transparent)
+            .background(if (under) scheme.onSurface.copy(alpha = 0.1f) else Color.Transparent)
             .selectable(selected = active, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 40.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp),

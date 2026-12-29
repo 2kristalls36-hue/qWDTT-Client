@@ -272,6 +272,9 @@ class LiteSettings(context: Context) {
         return first
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun forgetGuides() { store.edit { it.remove(GUIDES_SHOWN) } }
+
     /** True once for each film that opens by itself: on the main screen without a profile and on the first tap of a tab. */
     suspend fun takeGuide(key: String): Boolean {
         var first = false

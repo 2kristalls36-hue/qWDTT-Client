@@ -165,6 +165,7 @@ class UserGuidesFilm {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val lite = com.wdtt.client.lite.LiteSettings(context)
         kotlinx.coroutines.runBlocking {
+            lite.forgetGuides()
             lite.saveSimpleMode(false); lite.saveWhatsNewSeen(com.wdtt.client.BuildConfig.VERSION_NAME)
             val profiles = com.wdtt.client.ProfilesStore(context)
             profiles.profiles.first().forEach { profiles.deleteProfile(it.id) }
@@ -187,6 +188,48 @@ class UserGuidesFilm {
             tap("Обход")
             compose.onNode(hasContentDescription("Как настроить обход")).performSemanticsAction(SemanticsActions.OnClick)
             settle()
+            assertEquals(1, opened(UserGuide.Bypass.film))
+        } finally {
+            com.wdtt.client.lite.StartupSettings.films = false
+        }
+    }
+
+    /** The droplet led by the finger to a tab opens its film as a tap does. */
+    @Test fun byTheDroplet() {
+        com.wdtt.client.testing.FakeAndroidKeyStore.install()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val lite = com.wdtt.client.lite.LiteSettings(context)
+        kotlinx.coroutines.runBlocking {
+            lite.forgetGuides()
+            lite.saveSimpleMode(false); lite.saveWhatsNewSeen(com.wdtt.client.BuildConfig.VERSION_NAME); lite.takeGuide(UserGuide.Start.key)
+        }
+        com.wdtt.client.lite.StartupSettings.films = true
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent { ArdttTheme("dark") { AppRoot(com.wdtt.client.SettingsStore(context)) } }
+            settle(); settle()
+            val bar = compose.onNode(androidx.compose.ui.test.hasTestTag("tabBar"), useUnmergedTree = true)
+            fun at(tab: Int, w: Int) = w * (tab + 0.5f) / 4
+            fun lead2(from: Int, to: Int) {
+                for (i in 1..10) { bar.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(at(from, width) + (at(to, width) - at(from, width)) * i / 10, centerY)) }; compose.mainClock.advanceTimeBy(32) }
+            }
+            fun lead(from: Int, to: Int) {
+                bar.performTouchInput { down(androidx.compose.ui.geometry.Offset(at(from, width), centerY)) }
+                compose.mainClock.advanceTimeBy(400)
+                lead2(from, to)
+            }
+            // Only passed on the way: nothing opens.
+            lead(0, 2); lead2(2, 0); bar.performTouchInput { up() }; settle()
+            assertEquals(0, opened(UserGuide.Profiles.film)); assertEquals(0, opened(UserGuide.Bypass.film))
+            // Held over the tab, the finger not lifted yet: its screen is there, and the film comes.
+            lead(0, 1); settle(); shot("held")
+            assertEquals(1, opened(UserGuide.Profiles.film))
+            bar.performTouchInput { up() }; settle(); shot("led")
+            assertEquals(1, opened(UserGuide.Profiles.film))
+            close()
+            assertEquals(0, opened(UserGuide.Profiles.film))
+            // Lifted at once.
+            lead(1, 2); bar.performTouchInput { up() }; settle()
             assertEquals(1, opened(UserGuide.Bypass.film))
         } finally {
             com.wdtt.client.lite.StartupSettings.films = false

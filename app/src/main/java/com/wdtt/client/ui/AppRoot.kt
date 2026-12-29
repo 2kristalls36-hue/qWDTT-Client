@@ -1,5 +1,7 @@
 package com.wdtt.client.ui
 
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
 import com.wdtt.client.ui.welcome.WelcomeShow
 import com.wdtt.client.ui.welcome.underWelcome
 import com.wdtt.client.ui.welcome.welcomeOver
@@ -349,13 +351,22 @@ fun AppRoot(settingsStore: SettingsStore) {
                     .padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { barHeight.toDp() } + 8.dp),
             )
         }
-        // The film about a tab opens by itself on the first tap of it, once the screen has come.
+        // The film about a tab opens by itself the first time it is chosen, once its screen has
+        // come: by a tap, or by the droplet held over the tab — the screen is there already,
+        // though the tab is chosen only when the finger is lifted.
         var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-        androidx.compose.runtime.LaunchedEffect(tapped) {
-            val key = com.wdtt.client.ui.home.guideOfTab(tapped) ?: return@LaunchedEffect
-            if (!com.wdtt.client.lite.StartupSettings.films) return@LaunchedEffect
-            kotlinx.coroutines.delay(600)
-            if (route == tapped && lite.takeGuide(key)) guideOpen = key
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow {
+                val near = dropletPos.roundToInt().coerceIn(0, items.lastIndex)
+                // Off the chosen tab the droplet stands only under a finger.
+                val held = items[near].route.takeIf { it != route && kotlin.math.abs(dropletPos - near) < 0.2f }
+                held ?: route.takeIf { it == tapped }
+            }.collectLatest { shown ->
+                val key = com.wdtt.client.ui.home.guideOfTab(shown) ?: return@collectLatest
+                if (!com.wdtt.client.lite.StartupSettings.films) return@collectLatest
+                kotlinx.coroutines.delay(600)
+                if (lite.takeGuide(key)) guideOpen = key
+            }
         }
         com.wdtt.client.ui.home.GuideByKey(guideOpen) { guideOpen = null }
         com.wdtt.client.ui.festive.SnowfallOverlay(Modifier.fillMaxSize())

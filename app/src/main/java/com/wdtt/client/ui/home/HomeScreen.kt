@@ -297,6 +297,13 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     .wrapContentHeight(),
             )
             Box(Modifier.weight(1f, fill = false)) {
+                val menuDrag = remember { MenuDrag() }
+                val use: (String) -> Unit = { id ->
+                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                    TunnelActions.useProfile(context, context as? MainActivity, id) { problem ->
+                        Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
+                    }
+                }
                 ProfileChip(
                     name = profile?.name ?: "Нет профиля",
                     value = if (profile == null) null else subView.short,
@@ -304,20 +311,17 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onOpenS
                     daysLeft = if (profile == null) null else subView.daysLeft,
                     // With one profile there is nothing to choose from: no arrow, and one button.
                     onChoose = if (profile != null && profiles.size > 1) ({ haptics.perform(com.wdtt.client.ui.motion.Haptic.Click); menuOpen = true }) else null,
+                    drag = menuDrag,
+                    onLed = { id -> menuOpen = false; if (id != null && id != profileId) use(id) },
                     onClick = {
                         haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
                         if (profile == null) onOpenProfiles() else sheetOpen = true
                     },
                 )
                 ProfileMenu(
-                    open = menuOpen, profiles = profiles, activeId = profileId,
+                    open = menuOpen, profiles = profiles, activeId = profileId, drag = menuDrag,
                     onDismiss = { menuOpen = false },
-                    onUse = { id ->
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                        TunnelActions.useProfile(context, context as? MainActivity, id) { problem ->
-                            Toast.makeText(context, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
-                        }
-                    },
+                    onUse = use,
                 )
             }
         }
@@ -489,10 +493,14 @@ internal fun ProfileChip(
     modifier: Modifier = Modifier,
     /** The term and the arrow; null — there is no arrow and the whole chip opens the card. */
     onChoose: (() -> Unit)? = null,
+    /** The list can be opened by holding the arrow and led over; [onLed] — where the finger was lifted. */
+    drag: MenuDrag? = null,
+    onLed: (String?) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val arrowInteractions = remember { MutableInteractionSource() }
     val press = rememberPress(interactions, "chip")
     val arrowPress = rememberPress(arrowInteractions, "arrow")
@@ -566,6 +574,7 @@ internal fun ProfileChip(
                         interactionSource = arrowInteractions, indication = PressMotion.indication,
                         role = Role.Button, onClick = onChoose,
                     )
+                    .then(if (drag == null) Modifier else Modifier.dragIntoMenu(drag, onOpen = onChoose, onOver = { haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick) }, onEnd = onLed))
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .shrinkWithChip(atRight = true)
                     .padding(vertical = 6.dp)

@@ -96,6 +96,48 @@ class ProfileOrderTest {
         }
     }
 
+    /** One movement: the arrow is held, the finger goes over the list and is lifted on the needed row. */
+    @Test fun chosenInOneMovement() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            val arrow = compose.onNodeWithContentDescription("Выбрать профиль")
+            fun row(name: String) = compose.onNode(menuLine and hasText(name))
+            fun rows(count: Int) = compose.onAllNodes(menuLine and (hasText("Дом") or hasText("Работа") or hasText("Дача"))).assertCountEquals(count)
+            // The list is another window: where its row is for the finger that belongs to this one.
+            fun place(name: String): Offset {
+                val at = row(name).fetchSemanticsNode(); val from = arrow.fetchSemanticsNode()
+                return at.positionOnScreen + Offset(at.size.width / 2f, at.size.height / 2f) - from.positionOnScreen
+            }
+            fun hold() { arrow.performTouchInput { down(center) }; compose.mainClock.advanceTimeBy(400); settle(5) }
+
+            hold(); rows(3)
+            // Over one row to another: it goes by where the finger is lifted.
+            arrow.performTouchInput { moveTo(place("Дача")) }; settle(2)
+            captureScreenRoboImage("build/outputs/roborazzi/profile_menu_led.png")
+            arrow.performTouchInput { moveTo(place("Работа")) }; settle(2)
+            assertEquals("p0", active())
+            arrow.performTouchInput { up() }; settle()
+            assertEquals("p1", active()); rows(0)
+
+            // Beside the list: closed, and nothing is chosen.
+            hold(); rows(3)
+            arrow.performTouchInput { moveTo(place("Дача") + Offset(0f, 600f)); up() }; settle()
+            rows(0); assertEquals("p1", active())
+
+            // Lifted where it was put: open as after a tap, and the next tap chooses.
+            hold(); arrow.performTouchInput { up() }; settle()
+            rows(3)
+            row("Дом").performSemanticsAction(SemanticsActions.OnClick); settle()
+            assertEquals("p0", active()); rows(0)
+
+            // Led away at once, without waiting: opens too.
+            arrow.performTouchInput { down(center); moveBy(Offset(0f, 60f)) }; settle(5)
+            rows(3)
+            arrow.performTouchInput { moveTo(place("Работа")); up() }; settle()
+            assertEquals("p1", active())
+        }
+    }
+
     /** A long name makes the chip wider than the list, which then stood under its left edge. */
     @Test fun theListEndsWithTheChip() {
         for (name in listOf("Дом", "Очень длинное имя профиля")) {

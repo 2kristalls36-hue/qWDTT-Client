@@ -115,7 +115,7 @@ class PressMotionTest {
         compose.mainClock.advanceTimeBy(600)
         assertEquals(listOf("list", "card"), opened)
         // The term belongs to the arrow.
-        compose.onNode(hasText("· 23 дня") and hasClickAction()).performTouchInput { down(centerLeft.copy(x = left + 6f)); up() }
+        compose.onNode(hasText("23 дня") and hasClickAction()).performTouchInput { down(centerLeft.copy(x = left + 6f)); up() }
         compose.mainClock.advanceTimeBy(600)
         assertEquals(listOf("list", "card", "list"), opened)
         more.value = false

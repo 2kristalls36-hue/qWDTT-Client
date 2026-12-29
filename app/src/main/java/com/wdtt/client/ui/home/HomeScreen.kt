@@ -504,6 +504,7 @@ internal fun ProfileChip(
     val arrowInteractions = remember { MutableInteractionSource() }
     val press = rememberPress(interactions, "chip")
     val arrowPress = rememberPress(arrowInteractions, "arrow")
+    val line = scheme.onSurfaceVariant.copy(alpha = 0.45f)
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
         SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
@@ -524,7 +525,8 @@ internal fun ProfileChip(
         if (size.width > 0f) transformOrigin = TransformOrigin((width / 2f - if (atRight) width - size.width else 0f) / size.width, 0.5f)
     }
     val term: @Composable () -> Unit = {
-        if (value != null) Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+        // The dot only within one button: two are parted by a faint line.
+        if (value != null) Text(if (onChoose == null) "· $value" else value, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
     }
     Box(
         modifier
@@ -556,7 +558,7 @@ internal fun ProfileChip(
                     .padding(vertical = 6.dp)
                     .clip(if (whole) RoundedCornerShape(50) else RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
                     .tintWhilePressed(press)
-                    .padding(start = 14.dp, end = if (whole) 14.dp else 4.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 14.dp, end = if (whole) 14.dp else 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -578,9 +580,14 @@ internal fun ProfileChip(
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .shrinkWithChip(atRight = true)
                     .padding(vertical = 6.dp)
+                    // Where one button ends and the other begins, not to be noticed: the chip stays one (the owner's decision).
+                    .drawBehind {
+                        val half = 8.dp.toPx()
+                        drawLine(line, Offset(0f, size.height / 2 - half), Offset(0f, size.height / 2 + half), 1.dp.toPx(), StrokeCap.Round)
+                    }
                     .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
                     .tintWhilePressed(arrowPress)
-                    .padding(start = 4.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
             ) {

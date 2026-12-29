@@ -98,8 +98,7 @@ object AppUpdate {
      * so a failure does not block the next try for hours. Null when it is not due yet.
      */
     suspend fun checkIfDue(context: Context): Check? = autoCheckLock.withLock {
-        // Unit tests (build.gradle.kts) never reach GitHub on their own: a real answer would
-        // clear the release a test has set.
+        // Not counted as a check that failed: see [check].
         if (System.getProperty(NO_AUTO_CHECK) == "true") return@withLock null
         if (!checkDue(System.currentTimeMillis(), lastAutoCheckMs, lastAutoCheckOk)) return@withLock null
         val result = check(context)
@@ -112,6 +111,9 @@ object AppUpdate {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
 
     suspend fun check(context: Context): Check = withContext(Dispatchers.IO) {
+        // Unit tests (build.gradle.kts) never reach GitHub, by the settings screen neither: a real
+        // answer came in the middle of the next test and took the place of the release it had set.
+        if (System.getProperty(NO_AUTO_CHECK) == "true") return@withContext Check.Failed
         try {
             val release = try {
                 parse(JSONObject(get(LATEST_URL))) ?: throw IllegalStateException("no usable release")

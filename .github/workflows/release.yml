@@ -39,7 +39,7 @@ jobs:
   release:
     name: Build signed APKs
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       BETA: ${{ inputs.beta || github.ref == 'refs/heads/beta' }}
 
@@ -129,7 +129,7 @@ jobs:
 
       - name: Test and build release APKs
         if: env.BETA != 'true'
-        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtestForks=2 -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
 
       # 1.5.1 and 1.6.0 closed on the first screen of Android 10: a class of Android 13 in the
       # code after R8, which no unit test sees.

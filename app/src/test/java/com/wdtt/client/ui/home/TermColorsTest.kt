@@ -46,6 +46,24 @@ class TermColorsTest {
         }
     }
 
+    @Test fun spanColorsOnlyTheNumberOrTheWholeEndlessWord() {
+        val dark = androidx.compose.ui.graphics.Color.Black
+        for (n in listOf(1L, 2L, 20L, 365L)) {
+            val text = SubscriptionText.days(n)
+            val styled = TermColors.label(text, of(n), dark)
+            assertEquals(text, styled.text)
+            val span = styled.spanStyles.single()
+            assertEquals(0, span.start)
+            assertEquals(n.toString().length, span.end)
+            assertEquals(of(n), span.item.color)
+        }
+        val endless = TermColors.label("бессрочно", TermColors.Endless, dark)
+        assertEquals(TermColors.Endless, endless.spanStyles.single().item.color)
+        assertEquals(0, endless.spanStyles.single().start)
+        assertEquals(endless.length, endless.spanStyles.single().end)
+        assertTrue(TermColors.label("нет данных", null, dark).spanStyles.isEmpty())
+    }
+
     @Test fun everyDayMovesTheColourALittle() {
         for (d in 1L..29L) {
             val a = of(d); val b = of(d + 1)

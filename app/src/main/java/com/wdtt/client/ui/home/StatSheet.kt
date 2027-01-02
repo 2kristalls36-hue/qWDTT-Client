@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wdtt.client.Sample
@@ -310,6 +311,11 @@ internal fun StatSheet(
                         StatTile("Наименьшая", ms(stats?.min), cell())
                         StatTile("Наибольшая", ms(stats?.max), cell())
                     }
+                    // Includes deliberate pauses on trusted networks as well as reconnects.
+                    if (data.breaks > 0) TileRow {
+                        StatTile("Пауз за сеанс", data.breaks.toString(), cell())
+                        StatTile("Всего на паузе", sessionDuration(data.breakMs), cell())
+                    }
                 }
                 else -> {
                     val last = all.indices.lastOrNull { it > 0 && all[it].time in (end - ChartRange.M5.ms)..end }
@@ -518,7 +524,7 @@ private fun ChartBody(
         Canvas(
             Modifier.fillMaxWidth()
                 .weight(1f)
-                .heightIn(min = 40.dp + gap + bottomInset)
+                .heightIn(min = (if (LocalTightSheet.current) 32.dp else 40.dp) + gap + bottomInset)
                 .then(plotTap)
                 .semantics { contentDescription = summary }
         ) {
@@ -701,12 +707,16 @@ private fun speedSeries(
             ) { ranges.getOrNull(it)?.let { r -> page(r) } }
         },
         modifier = modifier.fillMaxWidth(),
-        measurePolicy = PagesPolicy,
+        measurePolicy = if (LocalTightSheet.current) PagesPolicy.Tight else PagesPolicy.Usual,
     )
 }
 
 /** Lets the pages run to the edges of the card, and answers for the pager, which cannot tell its least height. */
-private object PagesPolicy : MeasurePolicy {
+private class PagesPolicy(private val plot: Dp) : MeasurePolicy {
+    companion object {
+        val Usual = PagesPolicy(58.dp)
+        val Tight = PagesPolicy(50.dp)
+    }
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val edge = ChartCardPaddingHorizontal.roundToPx()
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else least()
@@ -714,7 +724,7 @@ private object PagesPolicy : MeasurePolicy {
         return layout(constraints.maxWidth, height) { p.place(-edge, 0) }
     }
     /** The caption, a low plot and the times under it. */
-    private fun Density.least() = (58.dp.toPx() + 36.sp.toPx()).roundToInt()
+    private fun Density.least() = (plot.toPx() + 36.sp.toPx()).roundToInt()
     override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = least()
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = least()
     override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 0

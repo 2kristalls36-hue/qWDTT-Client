@@ -16,16 +16,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.wdtt.client.ui.motion.hapticClick
+import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.theme.liteCard
 import com.wdtt.client.ui.components.surface.lightCard
 import androidx.compose.foundation.background
@@ -59,8 +62,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit = {}) {
+fun SettingsScreen(openInterface: Boolean = false, onOpenBypass: () -> Unit = {}, onInterfaceShown: () -> Unit = {}) {
+    var subpage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var highlight by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(highlight) {
+        if (highlight != null) {
+            kotlinx.coroutines.delay(2600)
+            highlight = null
+        }
+    }
     var logsOpen by remember { mutableStateOf(false) }
+    val report by com.wdtt.client.MainActivity.pendingReport
+    LaunchedEffect(report) { if (report != null) logsOpen = true }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -68,8 +81,31 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
     val settings = remember { SettingsStore(context) }
     val theme by settings.themeMode.collectAsStateWithLifecycle("system")
     val onBoot by lite.connectOnBoot.collectAsStateWithLifecycle(false)
+    val simple by lite.simpleMode.collectAsStateWithLifecycle(false)
+    val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
+    val glassOn = !simple && glassSupported
+    var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var target by remember { mutableStateOf<SettingTarget?>(null) }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (searching) SettingsSearch(glassOn, { searching = false }) {
+        searching = false
+        when (it) {
+            bypassTarget -> onOpenBypass()
+            permissionsTarget, notificationTarget, backgroundTarget, callTarget -> {
+                subpage = permissionsTarget.title
+                highlight = it.title.takeUnless { title -> title == permissionsTarget.title }
+            }
+            wifiTarget -> subpage = TRUSTED_NETWORKS
+            else -> target = it
+        }
+    }
+    LaunchedEffect(target) {
+        val choice = target ?: return@LaunchedEffect
+        listState.scrollToItem(choice.item)
+        kotlinx.coroutines.delay(2600)
+        target = null
+    }
     LaunchedEffect(openInterface) {
         if (openInterface) {
             listState.scrollToItem(2) // Интерфейс follows account and connection.
@@ -81,16 +117,20 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
     LaunchedEffect(openUpdates) {
         if (!openUpdates) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
-        val last = listState.layoutInfo.totalItemsCount - 1
-        if (last >= 0) listState.animateScrollToItem(last)
+        if (listState.layoutInfo.totalItemsCount > 3) listState.animateScrollToItem(3)
         com.wdtt.client.MainActivity.pendingUpdates.value = false
     }
     com.wdtt.client.ui.motion.FrameMeter(listState, "Настройки")
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Настройки",
+        actions = {
+            ArdttButton(icon = Icons.Rounded.Search, contentDescription = "Поиск в настройках",
+                variant = ArdttButtonVariant.Icon, onClick = hapticClick { searching = true })
+        },
         listState = listState,
         backdrop = com.wdtt.client.ui.components.surface.rememberScreenGlass(),
     ) { top ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalSetting provides target?.title) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -118,13 +158,8 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                             onSelect = { picked -> scope.launch { lite.saveConnectMethod(picked); vkNote = null } },
                             enabled = !methodLocked,
                         )
-                        Hint(com.wdtt.client.ui.profiles.VkAccountText.methodHint(method))
+                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, method))
                         if (methodLocked) Hint(com.wdtt.client.ui.profiles.VkAccountText.METHOD_LOCKED)
-                        Text(
-                            com.wdtt.client.ui.profiles.VkAccountText.ACCOUNT_TITLE,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
                         // Which account: asked each time the settings come into view signed in
                         // (the screen is made once, at the start, often before the network is
                         // back), forgotten with the session.
@@ -155,7 +190,6 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                 vkProfileFailed -> Hint(com.wdtt.client.ui.profiles.VkAccountText.PROFILE_UNKNOWN)
                             }
                         }
-                        Hint(com.wdtt.client.ui.profiles.VkAccountText.status(vkSignedIn, method))
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
                             text = if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT else com.wdtt.client.ui.profiles.VkAccountText.SIGN_IN,
@@ -163,6 +197,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                             busy = vkBusy,
                             enabled = !vkBusy,
                             onClick = {
+                                haptics.perform(Haptic.Click)
                                 if (vkSignedIn) { confirmSignOut = true; return@ArdttButton }
                                 scope.launch {
                                     vkBusy = true
@@ -174,23 +209,23 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                         com.wdtt.client.vkauth.VkSession.clear()
                                         vkSignedIn = false
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.LOGIN_CANCELLED
-                                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+                                        haptics.perform(Haptic.Reject)
                                     } else if (method == com.wdtt.client.lite.ConnectMethod.Teams) {
                                         // VK Teams needs nothing from the account until it is unavailable.
                                         vkNote = null
-                                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
+                                        haptics.perform(Haptic.Confirm)
                                     } else {
                                         // Right after sign-in the account's calls for the power level are prepared.
                                         vkNote = com.wdtt.client.ui.profiles.VkAccountText.PREPARING
                                         val level = lite.powerLevel.first()
                                         val made = com.wdtt.client.lite.AccountCalls.ensure(context, level.calls)
                                         vkNote = made.fold({ com.wdtt.client.ui.profiles.VkAccountText.READY }, { com.wdtt.client.ui.profiles.VkAccountText.notPrepared(it) })
-                                        haptics.perform(if (made.isSuccess) com.wdtt.client.ui.motion.Haptic.Confirm else com.wdtt.client.ui.motion.Haptic.Reject)
+                                        haptics.perform(if (made.isSuccess) Haptic.Confirm else Haptic.Reject)
                                     }
                                     vkBusy = false
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().settingTarget(com.wdtt.client.ui.profiles.VkAccountText.ACCOUNT_TITLE),
                         )
                     }
                     if (confirmSignOut) {
@@ -219,15 +254,11 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Подключение") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
-                        Hint(
-                            if (onBoot) "Приложение подключится к активному профилю после включения устройства."
-                            else "Приложение не будет подключаться автоматически."
-                        )
+                        SwitchLine(AutoConnectText.TITLE, onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
+                        Hint(if (onBoot) AutoConnectText.ENABLED else AutoConnectText.DISABLED)
                     }
-                    TunnelNotificationSetting(lite)
-                    BackgroundWorkSetting()
-                    TrustedWifiSettings(lite)
+                    OpenRow(TRUSTED_NETWORKS) { subpage = TRUSTED_NETWORKS }
+                    PermissionsRow(covered = subpage != null || logsOpen || searching) { subpage = permissionsTarget.title }
                 }
                 }
             }
@@ -235,7 +266,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     val vibration by lite.haptics.collectAsStateWithLifecycle(true)
                     Section("Интерфейс") {
-                        Text("Тема", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                        Text("Тема", modifier = Modifier.settingTarget("Тема"), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                         SettingsChoices(
                             choices = listOf(
                                 ArdttChoice("system", "Системная"),
@@ -245,9 +276,6 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                             selected = theme,
                             onSelect = { scope.launch { settings.saveThemeMode(it) } },
                         )
-                        val simple by lite.simpleMode.collectAsStateWithLifecycle(false)
-                        val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
-                        val glassOn = !simple && glassSupported
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SwitchLine(SimpleModeText.TITLE, simple || !glassSupported, enabled = glassSupported) {
                                 scope.launch { lite.saveSimpleMode(it) }
@@ -264,7 +292,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                 val value = dragged ?: shown
                                 Column(Modifier.padding(top = 10.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                        Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).settingTarget("Прозрачность"))
                                         Text(
                                             "${(value * 100).roundToInt()}\u00A0%",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -284,13 +312,7 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
                                 }
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
-                            Hint(
-                                if (vibration) "Приложение подтверждает нажатия, переключения и результаты действий вибрацией."
-                                else "Приложение не использует вибрацию."
-                            )
-                        }
+                        SwitchLine("Вибрация", vibration) { scope.launch { lite.saveHaptics(it) } }
                     }
                 }
             }
@@ -309,54 +331,54 @@ fun SettingsScreen(openInterface: Boolean = false, onInterfaceShown: () -> Unit 
             }
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TrainingEntry()
-                ArdttButton(
-                    text = if (com.wdtt.client.report.ReportSender.available) ReportText.ENTRY else "Журнал подключения",
-                    variant = ArdttButtonVariant.Tonal,
-                    onClick = { logsOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TrainingEntry(Modifier.settingTarget(TrainingText.TITLE))
+                if (com.wdtt.client.report.ReportSender.available) Box(Modifier.settingTarget(ReportText.ENTRY)) {
+                    FeedbackEntry { logsOpen = true }
+                } else ArdttButton(text = ReportText.JOURNAL_TITLE, variant = ArdttButtonVariant.Tonal, onClick = hapticClick { logsOpen = true },
+                    modifier = Modifier.fillMaxWidth().settingTarget(ReportText.JOURNAL_TITLE))
                 }
             }
+        }
+    }
+    }
+    val closeSubpage = { subpage = null; highlight = null }
+    when (subpage) {
+        permissionsTarget.title -> androidx.compose.runtime.CompositionLocalProvider(LocalSetting provides highlight) {
+            PermissionsSheet(lite, closeSubpage)
+        }
+        TRUSTED_NETWORKS -> com.wdtt.client.ui.components.surface.ArdttBottomSheet(
+            onDismissRequest = closeSubpage, modifier = Modifier.padding(horizontal = 16.dp),
+            maxHeightFraction = .94f, verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PageHeader(TRUSTED_NETWORKS, closeSubpage)
+            TrustedWifiSettings(lite)
         }
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
 }
 
-/** The switch «Сообщать о новых версиях» and what it means. */
 /** «Уведомление о подключении»: the connection's notification in the shade, or only the silent entry. */
 internal object TunnelNotificationText {
     const val TITLE = "Уведомление о подключении"
-    const val ON = "Приложение показывает состояние подключения в шторке уведомлений."
-    const val OFF = "Приложение не показывает состояние подключения.\nПока подключение работает, система оставляет беззвучную служебную запись."
+    const val ON = "Состояние VPN и кнопка отключения видны в шторке."
+    const val OFF = "При работающем VPN остаётся беззвучная служебная запись."
 }
 
 @Composable
-private fun TunnelNotificationSetting(lite: LiteSettings) {
-    val context = LocalContext.current
+internal fun TunnelNotificationSetting(lite: LiteSettings) {
     val scope = rememberCoroutineScope()
     val shown by lite.tunnelNotification.collectAsStateWithLifecycle(true)
-    // Android 13 and newer show nothing without the permission to notify: asked when it is
-    // switched on without it.
-    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) {}
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SwitchLine(TunnelNotificationText.TITLE, shown) { on ->
-            scope.launch { lite.saveTunnelNotification(on) }
-            if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.wdtt.client.NotificationHelper.hasPostNotificationsPermission(context)) {
-                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        Hint(if (shown) TunnelNotificationText.ON else TunnelNotificationText.OFF)
-    }
+    NotificationSwitch(TunnelNotificationText.TITLE, shown,
+        "Чтобы показывать состояние VPN и кнопку отключения в шторке, нужен доступ к уведомлениям.",
+        TunnelNotificationText.ON, TunnelNotificationText.OFF,
+    ) { on -> scope.launch { lite.saveTunnelNotification(on) } }
 }
 
 internal object SimpleModeText {
     const val TITLE = "Упрощённый режим"
-    const val GLASS = "Панель вкладок отображается в виде стекла и парит над экраном."
-    const val GLASS_SIMPLIFIED = "Панель вкладок отображается в виде стекла и парит над экраном.\nНа этом устройстве стекло отображается в упрощённом виде."
-    const val SIMPLE = "Панель вкладок отображается у края экрана без эффекта стекла, вкладки переключаются без анимации."
+    const val GLASS = "Включите, чтобы убрать эффекты и снизить нагрузку."
+    const val GLASS_SIMPLIFIED = "На этом устройстве доступен упрощённый эффект стекла."
+    const val SIMPLE = "Меньше анимаций. Вкладки загружаются при первом открытии."
     const val UNSUPPORTED = "Эффект стекла доступен на Android 13 и новее."
 
     fun hint(simple: Boolean, supported: Boolean, refracts: Boolean): String = when {
@@ -371,30 +393,6 @@ internal object BackgroundWorkText {
     const val TITLE = "Работа в фоне"
     const val ON = "Система не ограничивает работу приложения в фоне."
     const val OFF = "Система может останавливать подключение в фоне для экономии заряда."
-}
-
-@Composable
-private fun BackgroundWorkSetting() {
-    val context = LocalContext.current
-    var exempt by remember { mutableStateOf(com.wdtt.client.lite.BatteryExemption.exempt(context)) }
-    // The answer is given in a system window: read again whenever the app comes back.
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        exempt = com.wdtt.client.lite.BatteryExemption.exempt(context)
-        onPauseOrDispose { }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SwitchLine(BackgroundWorkText.TITLE, exempt) { on ->
-            // Only the system changes it: the dialog to allow, its list to take it back.
-            if (on) com.wdtt.client.lite.BatteryExemption.ask(context)
-            else com.wdtt.client.lite.BatteryExemption.openList(context)
-        }
-        Hint(if (exempt) BackgroundWorkText.ON else BackgroundWorkText.OFF)
-    }
-}
-
-internal object UpdateNoticeText {
-    const val ON = "Приложение сообщит о выходе новой версии уведомлением."
-    const val OFF = "Приложение не будет сообщать о новых версиях."
 }
 
 /** How old an update check may be when the settings come into view again. */
@@ -416,6 +414,10 @@ private fun UpdateSection() {
     val error = (download as? com.wdtt.client.lite.UpdateDownload.State.Failed)?.message
     val downloaded = download as? com.wdtt.client.lite.UpdateDownload.State.Done
     var needsPermission by remember { mutableStateOf(false) }
+    var installGuide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (installGuide) SettingsGuide(AccessGuide.Install, { installGuide = false }) {
+        AccessGuide.Install.open(context)
+    }
     // Finished while this screen was in view: the installer opens, as in 1.2. Finished
     // elsewhere (another tab, the app put away): the button «Установить» waits for a tap.
     // The settings stay composed on other tabs, so «in view» is asked, not assumed.
@@ -438,8 +440,8 @@ private fun UpdateSection() {
     var lastDownload by remember { mutableStateOf(download) }
     LaunchedEffect(download) {
         if (shownNow && lastDownload is com.wdtt.client.lite.UpdateDownload.State.Running) when (download) {
-            is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-            is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+            is com.wdtt.client.lite.UpdateDownload.State.Done -> haptics.perform(Haptic.Confirm)
+            is com.wdtt.client.lite.UpdateDownload.State.Failed -> haptics.perform(Haptic.Reject)
             else -> Unit
         }
         lastDownload = download
@@ -519,7 +521,7 @@ private fun UpdateSection() {
             ArdttButton(
                 text = "Открыть разрешение",
                 variant = ArdttButtonVariant.Outlined,
-                onClick = { runCatching { AppUpdate.openInstallPermission(context) } },
+                onClick = hapticClick { installGuide = true },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -528,14 +530,14 @@ private fun UpdateSection() {
             // Downloaded while the app was away (or the installer was closed): install it.
             c is AppUpdate.Check.Available && downloaded?.version == c.release.version -> ArdttButton(
                 text = "Установить",
-                onClick = { runCatching { AppUpdate.install(context, downloaded.file) } },
+                onClick = hapticClick { runCatching { AppUpdate.install(context, downloaded.file) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             c is AppUpdate.Check.Available -> ArdttButton(
                 text = "Скачать и установить",
                 busy = progress != null,
                 enabled = progress == null && !needsPermission,
-                onClick = { startDownload(c.release) },
+                onClick = hapticClick { startDownload(c.release) },
                 modifier = Modifier.fillMaxWidth(),
             )
             else -> ArdttButton(
@@ -543,18 +545,15 @@ private fun UpdateSection() {
                 variant = ArdttButtonVariant.Outlined,
                 busy = checking,
                 enabled = !checking,
-                onClick = { runCheck() },
+                onClick = hapticClick { runCheck() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        // The version and its check first, then the setting.
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SwitchLine("Сообщать о новых версиях", notices) { on ->
-                scope.launch { lite.saveUpdateNotices(on) }
-                if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
-            }
-            Hint(if (notices) UpdateNoticeText.ON else UpdateNoticeText.OFF)
+        NotificationSwitch("Сообщать о новых версиях", notices,
+            "Чтобы сообщать о новых версиях приложения, нужен доступ к уведомлениям.",
+        ) { on ->
+            scope.launch { lite.saveUpdateNotices(on) }
+            if (!on) com.wdtt.client.lite.UpdateNoticeWorker.clear(context)
         }
     }
 }
@@ -589,7 +588,7 @@ internal fun Section(
             )
             .frost(seed = title.length, strength = 0.45f, shape = shape)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (labeled) 12.dp else 16.dp),
     ) {
         if (labeled) SectionLabel(title, label)
         content()
@@ -600,7 +599,7 @@ internal fun Section(
 @Composable
 internal fun SectionLabel(title: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outline) {
     Text(
-        title.uppercase(),
+        title.uppercase(), modifier = Modifier.settingTarget(title),
         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
         color = color,
     )
@@ -618,18 +617,18 @@ internal fun SwitchLine(title: String, checked: Boolean, enabled: Boolean = true
             when (it) {
                 is androidx.compose.foundation.interaction.PressInteraction.Press -> {
                     downAt = android.os.SystemClock.uptimeMillis()
-                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Grab)
+                    haptics.perform(Haptic.Grab)
                 }
                 is androidx.compose.foundation.interaction.PressInteraction.Release ->
                     if (switchHeld(downAt, android.os.SystemClock.uptimeMillis())) {
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Drop)
+                        haptics.perform(Haptic.Drop)
                     }
                 else -> Unit
             }
         }
     }
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).settingTarget(title)
             .toggleable(checked, interactions, null, enabled, androidx.compose.ui.semantics.Role.Switch) {
                 onChange(it)
             },

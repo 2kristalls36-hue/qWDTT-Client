@@ -1,10 +1,7 @@
 package com.wdtt.client
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -14,19 +11,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.wdtt.client.lite.StartupSettings
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.wdtt.client.ui.AppRoot
 import com.wdtt.client.ui.theme.ArdttTheme
 
 class MainActivity : ComponentActivity() {
-
-    // The battery exemption is asked once, after the first connection (BatteryExemption).
-    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     /** VPN consent lives on the Activity so it survives tab switches. */
     @Volatile
@@ -70,6 +62,8 @@ class MainActivity : ComponentActivity() {
         /** The update notification was tapped: «Настройки» → «Обновления». */
         const val ACTION_OPEN_UPDATES = "com.wdtt.client.OPEN_UPDATES"
         val pendingUpdates = mutableStateOf(false)
+        const val ACTION_OPEN_REPORT = "com.wdtt.client.OPEN_REPORT"
+        val pendingReport = mutableStateOf<Int?>(null)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -88,7 +82,21 @@ class MainActivity : ComponentActivity() {
             AppShortcuts.ACTION_STOP_TUNNEL -> TunnelControl.stop(applicationContext)
             Intent.ACTION_VIEW -> intent.data?.let { pendingFileUri.value = it }
             ACTION_OPEN_UPDATES -> pendingUpdates.value = true
+            ACTION_OPEN_REPORT -> {
+                val number = intent.getIntExtra("number", 0)
+                if (number > 0 && com.wdtt.client.report.ReportSender.available) lifecycleScope.launch {
+                    com.wdtt.client.report.SentReports.load(applicationContext)
+                    if (com.wdtt.client.report.SentReports.list.value.any { it.number == number }) pendingReport.value = number
+                }
+            }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun lyingByMake(): Boolean {
+        val display = windowManager.defaultDisplay
+        val size = android.util.DisplayMetrics().also(display::getRealMetrics)
+        return com.wdtt.client.ui.components.layout.Adaptive.lyingByMake(display.rotation, size.widthPixels, size.heightPixels)
     }
 
     override fun onStart() {
@@ -96,6 +104,7 @@ class MainActivity : ComponentActivity() {
         activeActivities++
         currentActivity = this
         VkAuthWebViewManager.checkAndShowPendingAuth(this)
+        com.wdtt.client.lite.AutoConnect.onWake(applicationContext)
     }
 
     override fun onStop() {
@@ -110,6 +119,9 @@ class MainActivity : ComponentActivity() {
         // device, its screens laid out for a wide window (Adaptive).
         if (resources.configuration.smallestScreenWidthDp >= 600) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        } else if (lyingByMake()) {
+            // A head unit: upright, as the manifest asks of phones, the screen would lie on its side.
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
         }
         enableEdgeToEdge()
         NotificationHelper.ensureTunnelChannel(this)
@@ -123,11 +135,6 @@ class MainActivity : ComponentActivity() {
         // showing the defaults first and jumping to the saved values.
         lifecycleScope.launch {
             StartupSettings.load(applicationContext, opensPlain = intent?.action == Intent.ACTION_MAIN)
-            // The question about notifications comes after the welcome film, not over it.
-            launch {
-                androidx.compose.runtime.snapshotFlow { com.wdtt.client.ui.welcome.WelcomeShow.open }.first { !it }
-                requestNotifications()
-            }
             // The shapes of the New Year train are worked out aside, not in its first frame.
             val festive = BuildConfig.FESTIVE_PREVIEW ||
                 com.wdtt.client.ui.festive.FestiveCalendar.isActive(java.time.LocalDate.now())
@@ -153,14 +160,6 @@ class MainActivity : ComponentActivity() {
             ArdttTheme(themeMode = themeMode) {
                 AppRoot(settingsStore = settingsStore)
             }
-        }
-    }
-
-    private fun requestNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

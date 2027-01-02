@@ -29,7 +29,7 @@ android {
         versionCode = buildMinute
         // Release version. The release workflow checks that the tag (v1.0.0) matches it;
         // the in-app update check compares it with the latest GitHub release.
-        versionName = "1.6.1"
+        versionName = "1.6.2"
         // -Pbeta=true: a test build, «1.4.0b». The in-app update check takes it for older
         // than the release 1.4.0 and offers the release over it. Whether one APK installs
         // over another is decided by versionCode above, not by this name.
@@ -203,6 +203,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    constraints {
+        // The QR scanner brings in Fragment 1.0, which predates the Activity Result API.
+        implementation("androidx.fragment:fragment:1.8.5")
+    }
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")

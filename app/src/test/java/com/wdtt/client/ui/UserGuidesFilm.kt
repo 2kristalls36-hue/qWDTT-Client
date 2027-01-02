@@ -11,7 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isSelectable
+import com.wdtt.client.testing.tab
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
@@ -75,6 +75,31 @@ class UserGuidesFilm {
     }
 
     @Test fun startStill() = still(UserGuide.Start, "dark")
+    @Test fun accessStill() = still(UserGuide.Access, "light")
+    @Test fun accessConnection() = sheet(UserGuide.Access, "connection", "dark", 5_650)
+    @Test fun accessList() = sheet(UserGuide.Access, "access", "dark", 7_450)
+    @Test fun accessPath() = checkHint("light")
+    @Test fun accessPathDark() = checkHint("dark")
+
+    private fun checkHint(theme: String) {
+        sheet(UserGuide.Access, "access_path_$theme", theme, 13_400)
+        // Only the text bounds, so neither the tinted path nor buttons affect the measurement.
+        val bounds = compose.onNode(hasText(com.wdtt.client.ui.home.AccessGuide.Location.step), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val image = javax.imageio.ImageIO.read(File("build/outputs/roborazzi/guide_access_path_$theme.png"))
+        val width = bounds.width.toInt()
+        val height = bounds.height.toInt()
+        assertTrue("Missing hint or wrong bounds: $bounds", width in 1 until image.width && height in 1 until image.height / 3)
+        val colors = image.getRGB(bounds.left.toInt(), bounds.top.toInt(), width, height, null, 0, width)
+        val light = colors.distinct().map {
+            com.wdtt.client.ui.theme.ArdttSurface.relativeLuminance(androidx.compose.ui.graphics.Color(it))
+        }
+        val contrast = (light.max() + .05f) / (light.min() + .05f)
+        println("Guide hint ($theme): $bounds, contrast $contrast")
+        assertTrue("$theme, contrast $contrast", contrast >= 4.5f)
+    }
+    @Test fun actionsMenu() = sheet(UserGuide.Profiles, "profile_actions", "light", 16_950)
+    @Test fun confirmTransfer() = sheet(UserGuide.Profiles, "profile_transfer", "dark", 26_800)
     @Test fun profilesStill() = still(UserGuide.Profiles, "light")
     @Test fun bypassStill() = still(UserGuide.Bypass, "dark")
 
@@ -238,7 +263,7 @@ class UserGuidesFilm {
 
     private fun opened(film: com.wdtt.client.ui.home.GuideFilm) =
         compose.onAllNodes(hasText(film.title) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size
-    private fun tap(tab: String) { compose.onAllNodes(hasText(tab) and isSelectable())[0].performSemanticsAction(SemanticsActions.OnClick); settle() }
+    private fun tap(tab: String) { compose.tab(tab).performSemanticsAction(SemanticsActions.OnClick); settle() }
     private fun close() { compose.onNode(hasContentDescription("Закрыть") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); settle() }
 
     private fun settle() = repeat(12) { compose.mainClock.advanceTimeBy(150); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(25) }
@@ -247,6 +272,7 @@ class UserGuidesFilm {
     @Test fun startFilm() = film(UserGuide.Start)
     @Test fun profilesFilm() = film(UserGuide.Profiles)
     @Test fun bypassFilm() = film(UserGuide.Bypass)
+    @Test fun accessFilm() = film(UserGuide.Access)
 
     private fun film(guide: UserGuide) {
         org.junit.Assume.assumeTrue(System.getenv("GUIDE_FILM") != null)

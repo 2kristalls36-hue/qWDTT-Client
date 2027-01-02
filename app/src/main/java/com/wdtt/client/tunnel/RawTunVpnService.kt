@@ -38,6 +38,7 @@ class RawTunVpnService : VpnService() {
 
     override fun onRevoke() {
         Log.w(TAG, "Raw VPN revoked")
+        com.wdtt.client.lite.AutoConnect.forget(applicationContext)
         TunnelManager.onRawTunRevoked()
         stopSelf()
     }

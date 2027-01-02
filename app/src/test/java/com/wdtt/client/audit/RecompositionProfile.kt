@@ -38,7 +38,10 @@ import java.io.File
  * (build/outputs/roborazzi/audit/recomposition_<level>.txt).
  */
 @OptIn(InternalComposeTracingApi::class)
-abstract class RecompositionProfileBase(private val level: PowerLevel, private val glass: Boolean = true, private val festive: Boolean = false) {
+abstract class RecompositionProfileBase(
+    private val level: PowerLevel, private val glass: Boolean = true, private val festive: Boolean = false,
+    private val deviceSuffix: String = "",
+) {
     @get:Rule val compose = createEmptyComposeRule()
 
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -84,7 +87,7 @@ abstract class RecompositionProfileBase(private val level: PowerLevel, private v
             report.append("   %5d  %s\n".format(it.value, it.key.removePrefix("com.wdtt.client.")))
         }
         File("build/outputs/roborazzi/audit").mkdirs()
-        File("build/outputs/roborazzi/audit/recomposition_${level.name}${if (glass) "" else "_simple"}${if (festive) "_festive" else ""}.txt").writeText(report.toString())
+        File("build/outputs/roborazzi/audit/recomposition_${level.name}${if (glass) "" else "_simple"}${if (festive) "_festive" else ""}$deviceSuffix.txt").writeText(report.toString())
     }
 
     protected fun profile() {
@@ -168,6 +171,12 @@ class ProfileStable : RecompositionProfileBase(PowerLevel.Stable) { @Test fun ru
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class ProfileBalancedSimple : RecompositionProfileBase(PowerLevel.Balanced, glass = false) { @Test fun run() = profile() }
+
+@RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [28], qualifiers = "w800dp-h480dp-land-mdpi")
+class ProfileBalancedSimpleHeadUnit : RecompositionProfileBase(PowerLevel.Balanced, glass = false, deviceSuffix = "_headunit") {
+    @Test fun run() = profile()
+}
 
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-night-xhdpi")

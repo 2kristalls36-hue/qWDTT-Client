@@ -69,7 +69,8 @@ class HomeFitTest {
         val card = requireNotNull(find(androidx.compose.ui.test.hasTestTag(POWER_CARD_TAG)))
         // Below the edge on the smallest screens: there it comes with a scroll.
         val end = find(androidx.compose.ui.test.hasTestTag(POWER_DETAILS_TAG)) ?: card
-        val bar = requireNotNull(find(hasText("Главная")))
+        // The festive train replaces the label with an accessible icon.
+        val bar = requireNotNull(find(hasText("Главная") or hasContentDescription("Главная")))
         val tiles = if (tilesShown) requireNotNull(find(hasText("Время"))) else null
         val badge = find(hasContentDescription("белые списки", substring = true, ignoreCase = true))?.let {
             val dx = it.center.x - disc.center.x

@@ -30,8 +30,20 @@ data class ConnectionProfile(
     val trafficMb: Double = 0.0,
     val groupId: String = "",
     /** Ключ диагностики сервера (dk= из ссылки бота), пусто — нет. */
-    val diagKey: String = ""
+    val diagKey: String = "",
+    val symbol: Int = DEFAULT_PROFILE_SYMBOL,
+    val tint: Int = 0,
+    val pinned: Boolean = false,
+    val lastConnected: Long = 0L,
+    val iconNames: Map<Int, String> = emptyMap(),
+    /** Original profile name from the subscription, independent of local edits. */
+    val subscriptionProfileName: String? = null,
 )
+
+// An implicit globe was never a user choice. Explicitly saved globes keep id 5.
+internal const val DEFAULT_PROFILE_SYMBOL = 0
+
+internal data class DefaultProfileName(val name: String, val fromServer: Boolean = false)
 
 /** A list of profiles added by its address; [groupId] marks the profiles that came with it. */
 data class ProfileSubscription(
@@ -52,6 +64,12 @@ class ProfilesStore(context: Context) {
         private val Context.dataStore by preferencesDataStore("profiles")
         private val idsKey = stringPreferencesKey("profiles_ids")
 
+        private fun sourceNameKey(id: String) = stringPreferencesKey("profile_source_name_$id")
+        private fun iconNamesKey(id: String) = androidx.datastore.preferences.core.stringSetPreferencesKey("profile_icon_names_$id")
+        private fun symbolKey(id: String) = intPreferencesKey("profile_symbol_$id")
+        private fun tintKey(id: String) = intPreferencesKey("profile_tint_$id")
+        private fun pinnedKey(id: String) = booleanPreferencesKey("profile_pinned_$id")
+        private fun connectedKey(id: String) = androidx.datastore.preferences.core.longPreferencesKey("profile_connected_$id")
         private fun nameKey(id: String) = stringPreferencesKey("profile_name_$id")
         private fun peerKey(id: String) = stringPreferencesKey("profile_peer_$id")
         private fun hashesKey(id: String) = stringPreferencesKey("profile_hashes_$id")
@@ -130,6 +148,17 @@ class ProfilesStore(context: Context) {
     private fun read(prefs: Preferences, id: String): ConnectionProfile =
         ConnectionProfile(
             id = id,
+            symbol = prefs[symbolKey(id)] ?: DEFAULT_PROFILE_SYMBOL,
+            // A local profile's original name is only for reset. Its home label follows edits.
+            subscriptionProfileName = prefs[sourceNameKey(id)]?.takeIf { !prefs[groupIdKey(id)].isNullOrBlank() },
+            iconNames = prefs[iconNamesKey(id)].orEmpty().mapNotNull { item ->
+                val key = item.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+                val title = item.substringAfter(':', "")
+                if (title.isBlank()) null else key to title
+            }.toMap(),
+            tint = prefs[tintKey(id)] ?: 0,
+            pinned = prefs[pinnedKey(id)] == true,
+            lastConnected = prefs[connectedKey(id)] ?: 0L,
             name = prefs[nameKey(id)] ?: "",
             peer = prefs[peerKey(id)] ?: "",
             vkHashes = prefs[hashesKey(id)] ?: "",
@@ -145,6 +174,9 @@ class ProfilesStore(context: Context) {
         val id = profile.id
         val ids = idList(prefs[idsKey])
         if (id !in ids) prefs[idsKey] = (ids + id).joinToString(",")
+        if (sourceNameKey(id) !in prefs) {
+            prefs[sourceNameKey(id)] = prefs[nameKey(id)] ?: profile.name
+        }
         prefs[nameKey(id)] = profile.name
         prefs[peerKey(id)] = profile.peer
         prefs[hashesKey(id)] = profile.vkHashes
@@ -162,6 +194,7 @@ class ProfilesStore(context: Context) {
         prefs[idsKey] = idList(prefs[idsKey]).filter { it != id }.joinToString(",")
         listOf(
             nameKey(id), peerKey(id), hashesKey(id), workersKey(id), portKey(id), passKey(id),
+            symbolKey(id), tintKey(id), pinnedKey(id), connectedKey(id), iconNamesKey(id), sourceNameKey(id),
             useGlobalHashesKey(id), trafficKey(id), groupIdKey(id), diagKeyKey(id),
         ).forEach { prefs.remove(it) }
     }
@@ -222,7 +255,10 @@ class ProfilesStore(context: Context) {
             dataStore.edit { prefs ->
                 val change = merge(idList(prefs[idsKey]).map { read(prefs, it) }, imported, sub?.groupId.orEmpty())
                 change.removed.forEach { remove(prefs, it) }
-                change.saved.forEach { write(prefs, it) }
+                change.saved.forEach { profile ->
+                    write(prefs, profile)
+                    if (sub != null) prefs[sourceNameKey(profile.id)] = profile.name
+                }
                 if (sub != null) {
                     prefs[subscriptionsIdsKey] = (idList(prefs[subscriptionsIdsKey]) - sub.id + sub.id).joinToString(",")
                     prefs[subNameKey(sub.id)] = sub.name
@@ -248,6 +284,63 @@ class ProfilesStore(context: Context) {
 
     suspend fun isSubscriptionGroup(groupId: String): Boolean =
         groupId.isNotBlank() && subscriptions.first().any { it.groupId == groupId }
+
+    /** Read only the name. A style reset must never import, delete or reconfigure servers. */
+    internal suspend fun defaultProfileName(profile: ConnectionProfile): DefaultProfileName {
+        val prefs = dataStore.data.first()
+        val saved = prefs[sourceNameKey(profile.id)]?.takeIf { it.isNotBlank() }
+        val fallback = DefaultProfileName(saved ?: profile.name)
+        if (profile.groupId.isBlank()) return fallback
+        val url = readSubscriptions(prefs).singleOrNull { it.groupId == profile.groupId }?.url
+            ?.takeIf { it.isNotBlank() } ?: return fallback
+        val remote = try {
+            SubscriptionImport.fetch(url, timeoutMs = 4000).profiles
+        } catch (_: SubscriptionError) {
+            return fallback
+        }
+        val address = server(profile)
+        val candidates = remote.filter { server(it) == address }
+        // Several accounts may share one endpoint. If the password changed, use the
+        // address alone only when it identifies a single account on both sides.
+        val found = candidates.singleOrNull { it.password == profile.password }
+            ?: candidates.singleOrNull()?.takeIf {
+                profiles.first().count { it.groupId == profile.groupId && server(it) == address } == 1
+            } ?: return fallback
+        val name = found.name.filterNot(Char::isISOControl).trim().ifEmpty { return fallback }
+        return DefaultProfileName(name, fromServer = true)
+    }
+
+    /** Local decoration survives subscription refresh and never changes credentials. */
+    suspend fun personalize(
+        id: String, symbol: Int, tint: Int, pinned: Boolean,
+        iconNames: Map<Int, String>? = null, newName: String? = null, refreshedName: String? = null,
+    ) {
+        dataStore.edit { p ->
+            if (id !in idList(p[idsKey])) return@edit
+            p[symbolKey(id)] = symbol
+            p[tintKey(id)] = tint
+            p[pinnedKey(id)] = pinned
+            if (iconNames != null) {
+                val names = iconNames.mapNotNull { (key, label) ->
+                    label.trim().takeIf { it.isNotEmpty() }?.let { "$key:$it" }
+                }.toSet()
+                if (names.isEmpty()) p.remove(iconNamesKey(id)) else p[iconNamesKey(id)] = names
+            }
+            if (!refreshedName.isNullOrBlank() && !p[groupIdKey(id)].isNullOrBlank()) {
+                p[sourceNameKey(id)] = refreshedName
+            }
+            if (!newName.isNullOrBlank()) {
+                if (sourceNameKey(id) !in p) p[nameKey(id)]?.let { p[sourceNameKey(id)] = it }
+                p[nameKey(id)] = newName.trim()
+            }
+        }
+    }
+
+    suspend fun connected(id: String, at: Long) {
+        dataStore.edit { p ->
+            if (id in idList(p[idsKey])) p[connectedKey(id)] = maxOf(at, p[connectedKey(id)] ?: 0L)
+        }
+    }
 
     suspend fun saveProfile(profile: ConnectionProfile) = withContext(Dispatchers.IO) {
         dataStore.edit { write(it, profile) }

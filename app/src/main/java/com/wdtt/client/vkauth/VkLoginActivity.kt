@@ -42,6 +42,7 @@ import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.theme.ArdttSize
 import com.wdtt.client.ui.theme.ArdttSpacing
 import com.wdtt.client.ui.theme.ArdttTheme
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
@@ -61,7 +62,7 @@ class VkLoginActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        active = this
+        active = WeakReference(this)
         loginWaiter = pendingLogin.get()
         val cookies = VkSession.cookies()
         if (cookies == null) {
@@ -197,7 +198,7 @@ class VkLoginActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (active === this) active = null
+        if (active?.get() === this) active = null
         // A request already answered ignores this (complete() on a finished one is a no-op).
         if (isFinishing) {
             loginWaiter?.complete(Result.failure(IllegalStateException("Вход отменён.")))
@@ -298,7 +299,7 @@ class VkLoginActivity : ComponentActivity() {
 
         private val mutex = Mutex()
         private val pendingLogin = AtomicReference<CompletableDeferred<Result<Unit>>?>(null)
-        @Volatile private var active: VkLoginActivity? = null
+        @Volatile private var active: WeakReference<VkLoginActivity>? = null
 
         suspend fun login(context: Context): Result<Unit> = mutex.withLock {
             if (VkSession.hasSessionCookie()) {
@@ -329,7 +330,7 @@ class VkLoginActivity : ComponentActivity() {
                 Result.failure(t)
             } finally {
                 pendingLogin.set(null)
-                runCatching { active?.finish() }
+                runCatching { active?.get()?.finish() }
             }
         }
 

@@ -93,7 +93,7 @@ internal fun CoffeeCup(colors: SupportColors.Set, modifier: Modifier = Modifier)
         ) > 0f
     }
     // The steam rises only while the settings are in view.
-    val phase = if (moving && com.wdtt.client.ui.motion.LocalScreenShown.current) {
+    val phase = if (moving && !com.wdtt.client.ui.LocalSimpleMode.current && com.wdtt.client.ui.motion.LocalScreenShown.current) {
         rememberInfiniteTransition(label = "steam").animateFloat(
             0f, 1f, infiniteRepeatable(tween(STEAM_MS, easing = LinearEasing)), label = "rise",
         )

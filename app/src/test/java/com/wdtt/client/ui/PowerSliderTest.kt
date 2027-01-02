@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,12 +43,16 @@ class PowerSliderTest {
 
     @Test fun simpleSliderHasThreePositionsAndRespondsToTap() {
         setUp(simple = true)
+        // The Material slider applies a tap after pointer-up. Let Compose drain that
+        // callback and publish the new semantics before inspecting the rendered value.
+        compose.mainClock.autoAdvance = true
         val slider = compose.onNodeWithTag("power-slider")
         slider.assertRangeInfoEquals(ProgressBarRangeInfo(1f, 0f..2f, steps = 1))
         slider.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.9f, centerY)) }
-        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
         assertEquals(PowerLevel.Maximum, level)
         slider.assertRangeInfoEquals(ProgressBarRangeInfo(2f, 0f..2f, steps = 1))
+        slider.assert(hasStateDescription(PowerLevel.Maximum.title))
     }
 
     /** Fraction of the track; the track is inset 22 dp on each side. */

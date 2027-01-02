@@ -2,7 +2,6 @@ package com.wdtt.client
 
 import android.content.Context
 import android.content.pm.ShortcutManager
-import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,14 +17,12 @@ object AppShortcuts {
     )
 
     fun refreshAsync(context: Context) {
-        if (Build.VERSION.SDK_INT < 25) return
         CoroutineScope(Dispatchers.IO).launch {
             cleanupRemovedShortcuts(context.applicationContext)
         }
     }
 
     private fun cleanupRemovedShortcuts(context: Context) {
-        if (Build.VERSION.SDK_INT < 25) return
         val shortcutManager = context.getSystemService(ShortcutManager::class.java) ?: return
         runCatching {
             shortcutManager.disableShortcuts(removedShortcutIds)

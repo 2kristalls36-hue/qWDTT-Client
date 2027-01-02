@@ -11,7 +11,7 @@ import java.net.URL
 
 /** Sends a sealed report as an issue of the private repository of the reports. */
 object ReportSender {
-    private const val REPO = "2kristalls36-hue/qWDTT-Client-Reports"
+    internal const val REPO = "2kristalls36-hue/qWDTT-Client-Reports"
 
     /** Without the key of the build (local builds) nothing of the reports is shown. */
     @Volatile

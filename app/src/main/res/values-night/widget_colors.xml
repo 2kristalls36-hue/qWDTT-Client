@@ -7,8 +7,8 @@
     <color name="widget_stable">#A8D0FF</color>
     <color name="widget_balanced">#4ADE80</color>
     <color name="widget_on_level">#08131F</color>
-    <color name="widget_neon_1">#C04BFF</color>
-    <color name="widget_neon_2">#00F0FF</color>
-    <color name="widget_neon_3">#FF3DE0</color>
+    <color name="widget_neon_1">#8F63FF</color>
+    <color name="widget_neon_2">#1FC8D6</color>
+    <color name="widget_neon_3">#2FE096</color>
     <color name="widget_max_text">#00F0FF</color>
 </resources>

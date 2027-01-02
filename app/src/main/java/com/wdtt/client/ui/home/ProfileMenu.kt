@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -72,7 +71,7 @@ internal fun BoxScope.ProfileMenu(
             shadowElevation = 8.dp,
             modifier = Modifier.width(MenuWidth).padding(horizontal = 6.dp),
         ) {
-            profiles.take(MENU_PROFILES).forEach { p ->
+            profiles.sortedByDescending { it.pinned }.take(MENU_PROFILES).forEach { p ->
                 ProfileLine(p, active = p.id == activeId, drag) { onDismiss(); if (p.id != activeId) onUse(p.id) }
             }
         }
@@ -85,11 +84,11 @@ private fun ProfileLine(profile: ConnectionProfile, active: Boolean, drag: MenuD
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
     val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
-    ProfileLine(profile.name, view.short.takeIf { sub != null }, TermColors.of(view.tone, view.daysLeft), active, drag?.row(profile.id) ?: Modifier, under = drag?.over == profile.id, onClick)
+    ProfileLine(profile.name, view.short.takeIf { sub != null }, TermColors.of(view.tone, view.daysLeft), active, drag?.row(profile.id) ?: Modifier, under = drag?.over == profile.id, profile = profile, onClick = onClick)
 }
 
 @Composable
-internal fun ProfileLine(name: String, term: String?, dot: Color?, active: Boolean, modifier: Modifier = Modifier, under: Boolean = false, onClick: () -> Unit) {
+internal fun ProfileLine(name: String, term: String?, termColor: Color?, active: Boolean, modifier: Modifier = Modifier, under: Boolean = false, profile: ConnectionProfile? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val main = mainColor()
     Row(
@@ -104,14 +103,17 @@ internal fun ProfileLine(name: String, term: String?, dot: Color?, active: Boole
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(8.dp).background(dot ?: scheme.outline.copy(alpha = 0.5f), CircleShape))
+        val marked = profile != null && (profile.symbol != 0 || profile.pinned)
+        val ink = if (marked) com.wdtt.client.ui.profiles.profileInk(profile, scheme.surfaceContainerLowest) else scheme.onSurface
+        if (marked) com.wdtt.client.ui.profiles.ProfileMark(profile, compact = true, tint = ink)
         Text(
             name.ifBlank { "Профиль" },
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (term != null) Text(term, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+        if (term != null) Text(TermColors.label(term, termColor, scheme.surfaceContainerLowest),
+            style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
         Box(Modifier.size(16.dp)) { if (active) Icon(Icons.Rounded.Check, null, tint = main) }
     }
 }

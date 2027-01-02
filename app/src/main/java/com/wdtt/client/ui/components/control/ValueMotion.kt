@@ -31,7 +31,7 @@ private class Frames {
 
 @Composable
 internal fun valueRoll(text: String, count: Int? = null): ValueRoll {
-    if (instantValues()) return ValueRoll(Modifier) {}
+    if (com.wdtt.client.ui.LocalSimpleMode.current || instantValues()) return ValueRoll(Modifier) {}
     val frames = remember { Frames() }
     val old = remember(text) { frames.current?.layoutInput?.text?.text ?: text }
     val digits = remember(text) { changedDigits(old, text) }

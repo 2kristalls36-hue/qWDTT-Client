@@ -29,6 +29,7 @@ class WelcomeFilmPictures {
     @Test fun phone() = shoot("phone")
     @Test @Config(qualifiers = "w800dp-h1280dp-mdpi") fun tablet() = shoot("tablet")
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun wide() = shoot("wide")
+    @Test @Config(qualifiers = "w853dp-h480dp-land-hdpi") fun headunit() = shoot("headunit")
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun small() = shoot("small")
 
     private fun shoot(name: String) {

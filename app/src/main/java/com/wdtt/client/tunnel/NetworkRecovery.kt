@@ -65,6 +65,10 @@ internal object NetworkRecovery {
      * The primary-network fingerprint is `<network>:<capabilities>` (TunnelService): the same
      * network with other capabilities is a change of capabilities only.
      */
+    fun mobileSwitch(prev: String, next: String): Boolean =
+        prev.isNotEmpty() && next.isNotEmpty() && prev.substringBefore(':') != next.substringBefore(':') &&
+            (prev.substringAfter(':').startsWith("cell|") || next.substringAfter(':').startsWith("cell|"))
+
     fun capsOnlyChange(prev: String, next: String): Boolean {
         if (prev.isEmpty() || next.isEmpty() || prev == next) return false
         return prev.substringBefore(':') == next.substringBefore(':')

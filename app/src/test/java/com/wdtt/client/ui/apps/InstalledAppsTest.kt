@@ -16,6 +16,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class InstalledAppsTest {
+    @Test fun switchingModesTrimsAndRestoresIconBudget() {
+        val icon = androidx.compose.ui.graphics.ImageBitmap(512, 512)
+        fun addThree() = repeat(3) { InstalledApps.keepIcon("app$it", icon) }
+        InstalledApps.setSimpleMode(false)
+        addThree()
+        InstalledApps.setSimpleMode(true)
+        org.junit.Assert.assertNull(InstalledApps.icon("app0"))
+        assertSame(icon, InstalledApps.icon("app1"))
+        assertSame(icon, InstalledApps.icon("app2"))
+        InstalledApps.setSimpleMode(false)
+        addThree()
+        assertSame(icon, InstalledApps.icon("app0"))
+    }
+
     @Test fun theListIsReadOnceAndKept() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         // Kept for the whole process: another test may have read it a moment ago.

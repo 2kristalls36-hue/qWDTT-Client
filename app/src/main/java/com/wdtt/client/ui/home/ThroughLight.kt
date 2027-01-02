@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -26,14 +27,14 @@ internal class ThroughLight {
         else lerp(c, Color.Black, ((c.luminance() - 0.27f) * 1.1f).coerceIn(0f, 0.45f))
     }
 
-    /** The source stands at [angle], [depth] of the radius from the middle; [share] — how much of its light there is. */
-    fun DrawScope.fill(light: EclipseLight, dark: Boolean, share: Float, angle: Float, depth: Float) {
+    /** The source stands at [angle], [depth] of the radius from the middle; [share] — how much of its light there is; [hue] — its colour in the letters, null — of the light there. */
+    fun DrawScope.fill(light: EclipseLight, dark: Boolean, share: Float, angle: Float, depth: Float, hue: Color? = null) {
         val radius = EclipseDisc.toPx()
         if (share > 0.01f) {
-            val hue = light.hue[(EclipseLight.turns(angle) * EclipseLight.STEPS).toInt()]
             val at = center + Offset(cos(angle), sin(angle)) * (radius * depth)
-            val hot = lit(hue, dark, 0.8f)
-            val glow = lit(hue, dark, 0.3f)
+            val c = hue?.toArgb() ?: light.hue[(EclipseLight.turns(angle) * EclipseLight.STEPS).toInt()]
+            val hot = lit(c, dark, 0.8f)
+            val glow = lit(c, dark, 0.3f)
             drawRect(
                 Brush.radialGradient(
                     0f to hot.copy(alpha = share), 0.35f to glow.copy(alpha = share), 1f to glow.copy(alpha = FLOOR * share),

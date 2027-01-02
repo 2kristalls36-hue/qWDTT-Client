@@ -325,7 +325,13 @@ func (c *recoveryCoordinator) tick() {
 		had486 = had486 || g.had486
 		budgetOut = budgetOut || g.budgetOut
 	}
-	c.applyLocked(now, c.m.Tick(now, working, had486, budgetOut))
+	r := c.m.Tick(now, working, had486, budgetOut)
+	c.applyLocked(now, r)
+	if r.NewGen {
+		// Переход по таймауту отменил старые потоки. Их ответы не
+		// подтверждают восстановление ёмкости нового поколения.
+		_, perGroup = c.workingLocked()
+	}
 
 	if c.episodeOpen && now.Sub(c.episodeStart) > abandonedTTL+time.Minute {
 		// Брошенные места к этому времени освободились: эпизод закрывается.
@@ -647,7 +653,7 @@ func (h *streamHandle) Duties(now time.Time, screenOff bool) bool {
 	suspectFromSilence := c.m.suspectFromSilence
 	if state == recHealthy && h.gen == gen && !h.canceled.Load() && now.Sub(c.healthyAt) >= recControlInterval {
 		if tx := h.txSince.Load(); tx != 0 && now.Sub(time.Unix(0, tx)) >= recControlInterval {
-			c.applyLocked(now, c.m.Silence(now, "исходящий трафик без входящего 2 с"))
+			c.applyLocked(now, c.m.trafficSilence(now, c.mobile.Load()))
 			c.mu.Unlock()
 			return false
 		}

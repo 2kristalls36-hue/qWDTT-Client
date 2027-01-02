@@ -74,7 +74,7 @@ class ConnectMethodSettingsTest {
         assert(shown("СПОСОБ ПОДКЛЮЧЕНИЯ")) { "no «Способ подключения» section" }
         ConnectMethod.entries.forEach { assert(shown(it.title)) { "no choice «${it.title}»" } }
         assert(shown("без аккаунта VK")) { "the VK Teams hint is not shown" }
-        assert(shown("Для подключения через VK Teams вход не требуется.")) { "the account line does not follow VK Teams" }
+        assert(shown("Вход нужен только для резервного подключения.")) { "the account line does not follow VK Teams" }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/connect_method_teams.png")
 
         compose.onAllNodesWithText("Аккаунт VK").onFirst().performClick()

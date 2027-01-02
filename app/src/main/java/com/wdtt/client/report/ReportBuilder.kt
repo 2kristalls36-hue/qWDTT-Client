@@ -55,6 +55,10 @@ object ReportBuilder {
         }
         val head = buildList {
             addAll(device(app, now))
+            (source as? ReportSource.Journal)?.let { source ->
+                source.previous?.let { add("Повторный отчёт к №$it") }
+                add("Вид проблемы: ${source.topic.title}")
+            }
             section("Настройки"); addAll(settings(app))
             if (crash != null) { section("Сбой"); addAll(crash.trim().lines()) }
             signal(android.os.SystemClock.elapsedRealtime()).takeIf { it.isNotEmpty() }?.let { section("Сигнал мобильной сети"); addAll(it) }
@@ -106,7 +110,7 @@ object ReportBuilder {
             "Профилей: ${ProfilesStore(app).profiles.first().size}, вход в VK: ${yes(lite.vkProfile.first() != null)}",
             "Приложений в обходе: ${count(store.excludedApps.first())}, только выбранных: ${count(store.allowedApps.first())}",
             "Доверенные сети: ${yes(lite.trustedWifi.first())}, сетей: ${lite.trustedSsids.first().size}",
-            "При включении устройства: ${yes(lite.connectOnBoot.first())}, уведомление: ${yes(lite.tunnelNotification.first())}, " +
+            "Автоподключение: ${yes(lite.connectOnBoot.first())}, уведомление: ${yes(lite.tunnelNotification.first())}, " +
                 "работа в фоне: ${yes(runCatching { BatteryExemption.exempt(app) }.getOrDefault(false))}",
             "Тема: ${store.themeMode.first()}, упрощённый режим: ${yes(lite.simpleMode.first())}, вибрация: ${yes(lite.haptics.first())}, анимации ×$animations",
         )

@@ -78,9 +78,10 @@ class AppHaptics(
 
     private val vibrator: android.os.Vibrator? by lazy { view?.context?.let(::vibratorOf) }
 
-    /** The slow swell is not on every fine motor: the quick one stands in for it. */
-    private val slowRise: Boolean by lazy {
-        Build.VERSION.SDK_INT >= 31 && runCatching { vibrator?.areAllPrimitivesSupported(P_SLOW_RISE) == true }.getOrDefault(false)
+    /** Only hardware compositions need this primitive. Waveforms synthesize the full rise. */
+    internal val slowRise: Boolean by lazy {
+        motor != Motor.Rich || (Build.VERSION.SDK_INT >= 31 &&
+            runCatching { vibrator?.areAllPrimitivesSupported(P_SLOW_RISE) == true }.getOrDefault(false))
     }
 
     /** The kind of motor the phone has; read once. */
@@ -115,18 +116,21 @@ class AppHaptics(
             lastLevelAt = now
             lastLevel = scale
         }
+        if (view != null && !touchFeedbackOn(view)) return
         record?.invoke(kind)
         val v = view ?: return
         val motor = motor
         val vib = vibrator
-        if (motor != Motor.Basic && vib != null && touchFeedbackOn(v)) {
+        if (motor != Motor.Basic && vib != null) {
             val played = runCatching {
-                val steps = beats(kind).map { if (it.primitive == P_SLOW_RISE && !slowRise) it.copy(primitive = P_RISE) else it }
-                if (motor == Motor.Rich) vib.playComposition(steps, scale) else vib.playPattern(steps, scale)
+                val steps = beats(kind)
+                if (Build.VERSION.SDK_INT >= 31 && motor == Motor.Rich) {
+                    vib.playComposition(steps, scale, slowRise)
+                } else vib.playPattern(steps, scale)
             }.isSuccess
             if (played) return
         }
-        systemConstant(kind)?.let { v.performHapticFeedback(it) }
+        systemConstant(kind)?.let { effect -> runCatching { v.performHapticFeedback(effect) } }
     }
 
     fun toggle(on: Boolean) = perform(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
@@ -145,7 +149,7 @@ private fun systemConstant(kind: Haptic): Int? {
     val sdk = Build.VERSION.SDK_INT
     return when (kind) {
         Haptic.Tick -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK
-        Haptic.Click -> if (sdk >= 23) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.VIRTUAL_KEY
+        Haptic.Click -> HapticFeedbackConstants.CONTEXT_CLICK
         Haptic.ToggleOn -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.CLOCK_TICK
         Haptic.ToggleOff -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
         Haptic.Confirm, Haptic.Connected -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
@@ -180,9 +184,10 @@ internal const val P_SLOW_RISE = android.os.VibrationEffect.Composition.PRIMITIV
 private val PRIMITIVES = intArrayOf(P_CLICK, P_TICK, P_LOW_TICK, P_RISE, P_FALL, P_THUD)
 
 private fun vibratorOf(context: android.content.Context): android.os.Vibrator? = runCatching {
-    if (Build.VERSION.SDK_INT >= 31) context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+    val motor = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
     else @Suppress("DEPRECATION") context.getSystemService(android.os.Vibrator::class.java)
-}.getOrNull()?.takeIf { it.hasVibrator() }
+    motor?.takeIf { it.hasVibrator() }
+}.getOrNull()
 
 /** What the motor of this phone plays. */
 internal fun motorOf(context: android.content.Context): Motor {
@@ -252,9 +257,12 @@ internal fun beats(kind: Haptic): List<Beat> = when (kind) {
 }
 
 @androidx.annotation.RequiresApi(31)
-private fun android.os.Vibrator.playComposition(beats: List<Beat>, scale: Float) {
+private fun android.os.Vibrator.playComposition(beats: List<Beat>, scale: Float, slowRise: Boolean) {
     val composition = android.os.VibrationEffect.startComposition()
-    beats.forEach { composition.addPrimitive(it.primitive, (it.scale * scale * FORCE).coerceIn(0f, 1f), it.delayMs) }
+    beats.forEach {
+        val primitive = if (it.primitive == P_SLOW_RISE && !slowRise) P_RISE else it.primitive
+        composition.addPrimitive(primitive, (it.scale * scale * FORCE).coerceIn(0f, 1f), it.delayMs)
+    }
     playTouch(composition.compose())
 }
 
@@ -286,11 +294,11 @@ private const val SLOW_RISE_MS = 500
 internal data class TimedBeat(val at: Int, val ms: Int, val scale: Float)
 
 /** When each step of [kind] is felt on [motor]; without a motor for them, as on a fine one. */
-internal fun beatTimes(kind: Haptic, motor: Motor): List<TimedBeat> {
+internal fun beatTimes(kind: Haptic, motor: Motor, slowRise: Boolean = true): List<TimedBeat> {
     var at = 0
     return beats(kind).map { b ->
         val ms = if (motor == Motor.Amplitude) pulses(b.primitive, b.scale).sumOf { it.first }.toInt() else when (b.primitive) {
-            P_SLOW_RISE -> SLOW_RISE_MS
+            P_SLOW_RISE -> if (slowRise) SLOW_RISE_MS else 150
             P_RISE -> 150
             P_FALL -> 100
             P_THUD -> 300
@@ -337,12 +345,25 @@ private var motorLogged = false
 
 val LocalAppHaptics = staticCompositionLocalOf { AppHaptics.Off }
 
+/** For actions with no separate feedback of their own. Never triggered by recomposition. */
+@Composable
+internal fun hapticClick(action: () -> Unit): () -> Unit {
+    val haptics = LocalAppHaptics.current
+    return {
+        haptics.perform(Haptic.Click)
+        action()
+    }
+}
+
 @Composable
 fun rememberAppHaptics(enabled: Boolean): AppHaptics {
     val view = LocalView.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = rememberUpdatedState(enabled)
-    return remember(view) {
-        AppHaptics(view, null) { on.value }.also { h ->
+    return remember(view, lifecycle) {
+        AppHaptics(view, null) {
+            on.value && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }.also { h ->
             if (!motorLogged) {
                 motorLogged = true
                 com.wdtt.client.lite.RawLog.add(

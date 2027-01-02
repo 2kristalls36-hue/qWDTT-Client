@@ -43,6 +43,7 @@ import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.motion.LocalAppHaptics
+import com.wdtt.client.ui.motion.hapticClick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +67,11 @@ fun BypassTransferSheet(onDismiss: () -> Unit) {
             return
         }
         runCatching { BypassTransfer.preview(raw) }
-            .onSuccess { preview = it; error = null }
+            .onSuccess {
+                preview = it
+                error = null
+                haptics.perform(Haptic.Click)
+            }
             .onFailure { error = it.message ?: "Файл не распознан."; haptics.perform(Haptic.Reject) }
     }
 
@@ -116,20 +121,20 @@ fun BypassTransferSheet(onDismiss: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Option(Icons.Outlined.Share, "Поделиться") {
+        Option(Icons.Outlined.Share, "Поделиться", hapticClick {
             scope.launch {
                 val json = BypassTransfer.export(context)
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, json)
                 runCatching { context.startActivity(Intent.createChooser(send, "Списки обхода").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { error = "Отправка недоступна на этом устройстве." }
             }
-        }
-        Option(Icons.Outlined.SaveAlt, "Сохранить в файл") {
+        })
+        Option(Icons.Outlined.SaveAlt, "Сохранить в файл", hapticClick {
             runCatching { saveFile.launch("qwdtt-bypass.json") }.onFailure { error = NO_FILES_APP }
-        }
-        Option(Icons.Outlined.FolderOpen, "Загрузить из файла") {
+        })
+        Option(Icons.Outlined.FolderOpen, "Загрузить из файла", hapticClick {
             runCatching { openFile.launch(arrayOf("*/*")) }.onFailure { error = NO_FILES_APP }
-        }
+        })
         Option(Icons.Outlined.ContentPaste, "Вставить из буфера обмена") { offer(readClipboard(context)) }
         error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = com.wdtt.client.ui.home.ToneColors.Critical)

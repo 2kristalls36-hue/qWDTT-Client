@@ -241,7 +241,19 @@ object TunnelManager {
     private fun connectionUp(engine: Process) {
         synchronized(processLock) {
             if (process !== engine || !running.value) return
-            if (connectedSinceMs.value == 0L) connectedSinceMs.value = System.currentTimeMillis()
+            val first = connectedSinceMs.value == 0L
+            val restored = isReconnecting.value && !first && trustedPause.value == null
+            val now = System.currentTimeMillis()
+            if (first) connectedSinceMs.value = now
+            if (first || restored) lastContext?.get()?.let { context ->
+                val id = activeProfileId
+                scope.launch {
+                    if (restored) com.wdtt.client.lite.NoticeHistory.record(context, com.wdtt.client.lite.NoticeHistory.Kind.Recovered, now = now)
+                    if (id.isNotBlank()) try {
+                        ProfilesStore(context).connected(id, now)
+                    } catch (_: java.io.IOException) { /* The connection itself is already up. */ }
+                }
+            }
             isConnecting.value = false
             isReconnecting.value = false
             trackConnection()
@@ -409,8 +421,7 @@ object TunnelManager {
                 }
             }
 
-            val builder = ProcessBuilder(cmd).directory(context.filesDir).redirectErrorStream(true)
-            builder.environment()["LD_LIBRARY_PATH"] = libs
+            val builder = com.wdtt.client.tunnel.EngineProcess.builder(cmd, context.filesDir, libs)
             com.wdtt.client.lite.RawLog.marker("запуск клиента: потоков ${params.workersPerHash}")
             val engine = builder.start()
             val generation = synchronized(processLock) {
@@ -589,14 +600,40 @@ object TunnelManager {
     private var engineRestartJob: Job? = null
 
     /** Tells the engine the network changed ([kind]: address, caps); returns the new epoch. */
-    fun sendNetChanged(kind: String): Long {
+    fun sendNetChanged(kind: String): Long = notifyNetworkChange(kind).first
+
+    private fun notifyNetworkChange(kind: String): Pair<Long, Boolean> {
         val epoch = netEpoch.incrementAndGet()
         recoveryEpoch = epoch
         engineRestartJob?.cancel()
         engineRestartJob = null
         netChangedUntil = GenerationDeadline(processGeneration.get(), clock() + NET_CHANGED_NOISE_MS)
-        writeGoCommand(EngineSignals.netChangedCommand(epoch, kind))
-        return epoch
+        return epoch to writeGoCommand(EngineSignals.netChangedCommand(epoch, kind))
+    }
+
+    internal fun connectedMobileGeneration(): Long? = if (mobile.value) connectedGeneration() else null
+
+    internal fun connectedGeneration(): Long? = synchronized(processLock) {
+        if (!running.value || connectedSinceMs.value == 0L || isConnecting.value ||
+            isReconnecting.value || waitingNetwork || trustedPause.value != null || vkWait.value ||
+            process?.isAlive != true) return@synchronized null
+        processGeneration.get().takeUnless { isRetiring(it) }
+    }
+
+    internal suspend fun checkMobileTunnel(generation: Long, ready: () -> Boolean) =
+        checkTunnel(generation) { mobile.value && ready() }
+
+    /** Ask the existing coordinator for fresh server replies, even when Android kept the same network. */
+    internal suspend fun checkTunnel(generation: Long, ready: () -> Boolean) {
+        fun current() = connectedGeneration() == generation && ready()
+        if (!current()) return
+        // "caps" probes first. Only unanswered probes rebuild streams and eventually request a restart.
+        val (epoch, sent) = notifyNetworkChange("caps")
+        if (!sent) {
+            restartTransportLimited("не удалось запустить проверку связи") {
+                recoveryEpoch == epoch && current()
+            }
+        }
     }
 
     private fun resetEngineRecovery() {
@@ -1179,8 +1216,8 @@ object TunnelManager {
     }
 
     /**
-     * The network is back: called only after the service has a validated underlying network
-     * and is not paused. Clears the wait before the limited transport restart: if that
+     * The network is back: called after validation or a usable mobile data path
+     * has returned and the service is not paused. Clears the wait before the limited transport restart: if that
      * fails (DNS right after a call), the retries must not take it for still waiting.
      */
     suspend fun resumeAfterNetworkReturn(reason: String) {

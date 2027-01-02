@@ -3,28 +3,22 @@ package com.wdtt.client.lite
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.VpnService
-import com.wdtt.client.TunnelControl
-import kotlinx.coroutines.CoroutineScope
+import com.wdtt.client.TunnelManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * Connects after the device boots when «Подключаться при включении устройства» is on.
- * Only when the VPN permission is already granted: the consent dialog needs the user.
- */
+/** Only system broadcasts and the application's own explicit pending intents. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != "android.intent.action.QUICKBOOT_POWERON") return
+        val action = intent.action ?: return
+        if (action !in setOf(Intent.ACTION_BOOT_COMPLETED, AutoConnect.QUICK_BOOT, AutoConnect.NETWORK, AutoConnect.CHECK)) return
         val app = context.applicationContext
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        TunnelManager.scope.launch(Dispatchers.Main) {
             try {
-                val enabled = LiteSettings(app).connectOnBoot.first()
-                val granted = runCatching { VpnService.prepare(app) == null }.getOrDefault(false)
-                if (enabled && granted) TunnelControl.startFromSavedSettings(app)
+                // Start the foreground service inside the broadcast window. VK and
+                // late network availability are handled by the service itself.
+                AutoConnect.request(app, action)
             } finally {
                 pending.finish()
             }

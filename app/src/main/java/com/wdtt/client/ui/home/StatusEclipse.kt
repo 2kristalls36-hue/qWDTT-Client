@@ -56,7 +56,9 @@ internal fun StatusEclipse(look: LevelLook, state: TunnelUiState, stage: StageVi
     // Weak where nothing goes through: a pause, waiting out a limit of VK.
     val waiting = state == TunnelUiState.Paused || (notice && stage == null)
     val strength = animateFloatAsState(if (waiting) 0.5f else 1f, move(300), label = "statusStrength")
-    val full = animateFloatAsState(if (state == TunnelUiState.On && !dark) 1f else 0f, move(400), label = "statusDisc")
+    // As the connect button: the northern lights of the maximum level leave the disc light.
+    val open = look.left != look.right && !com.wdtt.client.ui.festive.LocalFestive.current.active
+    val full = animateFloatAsState(if (state == TunnelUiState.On && !dark && !open) 1f else 0f, move(400), label = "statusDisc")
     val left = animateColorAsState(if (failed) PingColors.Bad else look.left, move(300), label = "statusLeft")
     val near = animateColorAsState(if (failed) PingColors.Bad else look.near, move(300), label = "statusNear")
     val right = animateColorAsState(if (failed) PingColors.Bad else look.right, move(300), label = "statusRight")

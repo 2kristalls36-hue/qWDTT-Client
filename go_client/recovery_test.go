@@ -650,6 +650,44 @@ func TestCoordinatorRefreshInEpisode(t *testing.T) {
 	}
 }
 
+// Отчёты 5 и 7: до тишины отвечали все восемь потоков. На том же тике,
+// где они отменяются, их ответы не должны закрыть новый эпизод.
+func TestCoordinatorPartialCapacityAfterSilence(t *testing.T) {
+	h := newHarness()
+	var old []*streamHandle
+	for i := 1; i <= 8; i++ {
+		s := h.stream(i)
+		s.noteRx(h.now)
+		old = append(old, s)
+	}
+	h.advance(2 * time.Second)
+	h.c.Silence("тишина")
+	h.advance(recSilenceNoAnswer)
+	if h.canc != len(old) || !h.c.EpisodeOpen() {
+		t.Fatalf("отменено %d потоков, эпизод открыт: %t", h.canc, h.c.EpisodeOpen())
+	}
+	for _, s := range old {
+		h.c.Unregister(s)
+		s.res.Release()
+	}
+	h.advance(5 * time.Second)
+	for i := 1; i <= 2; i++ {
+		s := h.stream(i)
+		if s == nil {
+			t.Fatal("нет места для нового потока")
+		}
+		s.noteRx(h.now)
+	}
+	h.advance(time.Second)
+	if h.c.m.state != recHealthy || !h.c.EpisodeOpen() {
+		t.Fatal("связь вернулась, но до полной ёмкости эпизод должен оставаться открытым")
+	}
+	h.advance(114 * time.Second)
+	if due, _ := h.c.RefreshDue(1); !due {
+		t.Fatal("через 120 с при двух из восьми потоков пора обновить креды")
+	}
+}
+
 func TestCoordinatorPartialCapacityRefresh(t *testing.T) {
 	h := newHarness()
 	for i := 1; i <= 8; i++ {
@@ -890,6 +928,84 @@ func TestContinuousTxWithoutRx(t *testing.T) {
 		}
 		if ms >= 2990 && h.c.m.state != recSuspect {
 			t.Fatalf("expected suspect at %d ms", ms)
+		}
+	}
+}
+
+func TestHandoverBurstsDoNotStarveRecovery(t *testing.T) {
+	h := newHarness()
+	s := h.stream(1)
+	for epoch := int64(1); epoch <= 3; epoch++ {
+		h.c.NetChanged(epoch, "caps")
+		h.advance(time.Second)
+	}
+	if !s.RecoveryCancelled() || h.canc != 1 || h.out[len(h.out)-1] != "RECOVERY|3|recovering" {
+		t.Fatalf("expected one recovery after 3 s using the latest epoch, got %v", h.out)
+	}
+	// A later change does not tear down streams created in the ongoing episode.
+	fresh := h.stream(2)
+	h.c.NetChanged(4, "caps")
+	h.advance(100 * time.Millisecond)
+	fresh.noteRx(h.now)
+	h.advance(recoveryTick)
+	if h.canc != 1 || h.out[len(h.out)-1] != "RECOVERY|4|healthy" {
+		t.Fatalf("fresh reply did not restore the connection: %v", h.out)
+	}
+}
+
+func TestHandoverReplyKeepsStreams(t *testing.T) {
+	h := newHarness()
+	s := h.stream(1)
+	h.c.NetChanged(1, "caps")
+	h.advance(time.Second)
+	h.c.NetChanged(2, "caps")
+	h.advance(1500 * time.Millisecond)
+	s.noteRx(h.now)
+	h.advance(time.Second)
+	if h.canc != 0 || h.out[len(h.out)-1] != "RECOVERY|2|healthy" {
+		t.Fatalf("server replied during the handover: %v", h.out)
+	}
+	// The next unrelated change gets a new full deadline.
+	h.c.NetChanged(3, "caps")
+	h.advance(2900 * time.Millisecond)
+	if h.c.m.state != recSuspect || h.canc != 0 {
+		t.Fatal("a previous deadline was carried into an independent handover")
+	}
+}
+
+func TestMobileSilentHandover(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		for _, replies := range []bool{false, true} {
+			h := newHarness()
+			h.c.mobile.Store(mobile)
+			s := h.stream(1)
+			s.noteWrite([]byte{1}, h.now)
+			h.advance(2 * time.Second)
+			s.Duties(h.now, true) // user traffic counts with the screen off too
+			if h.c.m.state != recSuspect {
+				t.Fatal("outgoing traffic without a reply did not trigger probes")
+			}
+			probes := 0
+			for ms := 0; ms <= 5500; ms += 250 {
+				if s.Duties(h.now, true) {
+					probes++
+				}
+				h.advance(recoveryTick)
+			}
+			if probes != 5 || h.canc != 0 {
+				t.Fatalf("before deadline: probes=%d cancelled=%d", probes, h.canc)
+			}
+			if replies {
+				s.noteRx(h.now)
+			}
+			h.advance(recoveryTick) // 8 s total since the first missed packet
+			if s.RecoveryCancelled() != (mobile && !replies) {
+				t.Fatalf("mobile=%v replies=%v got %v", mobile, replies, h.out)
+			}
+			h.advance(2 * time.Second)
+			if s.RecoveryCancelled() == replies {
+				t.Fatalf("unexpected state: mobile=%v replies=%v %v", mobile, replies, h.out)
+			}
 		}
 	}
 }

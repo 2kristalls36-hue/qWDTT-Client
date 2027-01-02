@@ -67,7 +67,7 @@ object NotificationFaces {
     /** Header and icon colours: the level's, orange for whitelists, grey while waiting. */
     const val STABLE = 0xFF1565C0.toInt()
     const val BALANCED = 0xFF1B9E45.toInt()
-    const val MAXIMUM = 0xFFB026FF.toInt()
+    const val MAXIMUM = 0xFF5B3BE6.toInt()
     const val WARN = 0xFFF59E0B.toInt()
     const val QUIET = 0xFF8C97B8.toInt()
 

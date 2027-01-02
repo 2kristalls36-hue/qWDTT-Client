@@ -73,6 +73,37 @@ class TabletLayoutTest {
         assertTrue("add $add", add.left >= (width - 600 * density) / 2f - 1)
     }
 
+    /** A head unit in a car: lower than a tablet, always on its side. The tab bar used to cover «Режим». */
+    private fun headUnit() {
+        // Robolectric turns a phone for «land»; here the screen is made that way.
+        org.robolectric.Shadows.shadowOf(org.robolectric.shadows.ShadowDisplay.getDefaultDisplay()).setRotation(android.view.Surface.ROTATION_0)
+        val scenario = launch()
+        scenario.onActivity { assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_NOSENSOR, it.requestedOrientation) }
+        val button = compose.onAllNodesWithText("Подключиться")[0].fetchSemanticsNode().boundsInRoot
+        val card = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(com.wdtt.client.ui.home.POWER_CARD_TAG))[0].fetchSemanticsNode()
+        val bar = compose.tab("Главная").fetchSemanticsNode().boundsInRoot
+        assertTrue("button $button, card ${card.boundsInRoot}", button.right < card.boundsInRoot.left)
+        assertTrue("card ${card.positionInRoot} ${card.size}, window ${rootWidth()}", card.positionInRoot.x + card.size.width <= rootWidth() - 15 * density)
+        assertTrue("card ${card.positionInRoot} ${card.size}, bar $bar", card.positionInRoot.y + card.size.height <= bar.top)
+        assertTrue("button $button, bar $bar", button.bottom <= bar.top)
+        // The badge of the whitelists (43 dp) hangs 6 dp under the header, over the card's right edge.
+        val chip = compose.onAllNodesWithText("Нет профиля")[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("card ${card.positionInRoot}, profile $chip", card.positionInRoot.y >= chip.bottom + 49 * density)
+    }
+    @Test @Config(sdk = [35], qualifiers = "w853dp-h480dp-land-hdpi") fun headUnitLow() = headUnit()
+    @Test @Config(sdk = [35], qualifiers = "w1024dp-h552dp-land-mdpi") fun headUnitUsual() = headUnit()
+    @Test @Config(sdk = [28], qualifiers = "w800dp-h480dp-land-mdpi") fun headUnitOldAndroid() = headUnit()
+
+    @Test fun whichScreensLieByTheirMake() {
+        val a = com.wdtt.client.ui.components.layout.Adaptive
+        assertTrue(a.lyingByMake(android.view.Surface.ROTATION_0, 1280, 720))
+        assertTrue(a.lyingByMake(android.view.Surface.ROTATION_90, 720, 1280))
+        assertTrue(!a.lyingByMake(android.view.Surface.ROTATION_0, 1080, 2354))
+        assertTrue(!a.lyingByMake(android.view.Surface.ROTATION_270, 2354, 1080))
+        // Half of a phone's screen is still a phone.
+        assertTrue(!a.wide(424, 400) && a.wide(853, 480) && a.wide(800, 1280))
+    }
+
     @Test @Config(sdk = [35], qualifiers = "w800dp-h1280dp-hdpi")
     fun uprightInTheMiddle() {
         launch()

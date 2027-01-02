@@ -55,6 +55,8 @@ class ScreenKeptTest {
         step(800)
         val lite = LiteSettings(compose.activity)
         val started = runBlocking { lite.powerLevel.first() }
+        val simple = runBlocking { lite.simpleMode.first() }
+        runBlocking { lite.saveSimpleMode(false) }
         // A level other than the one read at the start, chosen while the app is open.
         val chosen = if (started == PowerLevel.Maximum) PowerLevel.Stable else PowerLevel.Maximum
         runBlocking { lite.savePowerLevel(chosen) }
@@ -79,7 +81,7 @@ class ScreenKeptTest {
                 0, compose.onAllNodesWithText(started.title).fetchSemanticsNodes().size,
             )
         }
-        runBlocking { lite.savePowerLevel(started) }
+        runBlocking { lite.savePowerLevel(started); lite.saveSimpleMode(simple) }
         settle()
     }
 }
@@ -89,6 +91,27 @@ class ScreenKeptTest {
 @Config(sdk = [35])
 class LoopWhileShownTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun simpleModeFreezesDecorationUntilDisabled() {
+        compose.mainClock.autoAdvance = false
+        var simple by mutableStateOf(true)
+        var value = -1f
+        compose.setContent {
+            CompositionLocalProvider(LocalSimpleMode provides simple) {
+                value = loopWhileShown(1000, "test", from = 0.4f).value
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(0.4f, value)
+        simple = false
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(500)
+        assertNotEquals(0.4f, value)
+        simple = true
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(0.4f, value)
+    }
 
     @Test fun restsOutOfViewMovesInView() {
         compose.mainClock.autoAdvance = false

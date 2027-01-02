@@ -4,10 +4,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,12 +18,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,14 +36,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.wdtt.client.ui.motion.hapticClick
+import com.wdtt.client.ui.motion.Haptic
+import com.wdtt.client.ui.motion.LocalAppHaptics
 import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,18 +61,49 @@ import com.wdtt.client.lite.SubscriptionText
 import com.wdtt.client.lite.SubscriptionTone
 import com.wdtt.client.lite.TunnelActions
 import com.wdtt.client.ui.components.control.ArdttButton
-import com.wdtt.client.ui.components.control.ArdttButtonVariant
-import com.wdtt.client.ui.components.control.ArdttChoiceChip
-import com.wdtt.client.ui.components.control.ArdttTextField
+import com.wdtt.client.ui.components.control.ArdttOverflowMenu
+import com.wdtt.client.ui.components.control.ArdttOverflowMenuItem
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.home.PingColors
+import com.wdtt.client.ui.home.RoundAction
 import com.wdtt.client.ui.home.ToneColors
+import com.wdtt.client.ui.theme.ArdttShapes
 import kotlinx.coroutines.launch
+
+internal enum class ProfileAction(val label: String, val icon: ImageVector) {
+    Style("Оформление", Icons.Rounded.Palette),
+    Edit("Изменить", Icons.Rounded.Edit),
+    Transfer("Перенести", Icons.Rounded.Devices),
+    Delete("Удалить", Icons.Rounded.DeleteOutline),
+}
+
+@Composable
+private fun ProfileActionMenu(canDelete: Boolean, select: (ProfileAction) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        RoundAction(Icons.Rounded.MoreHoriz, "Действия с профилем", onClick = hapticClick { expanded = true })
+        ArdttOverflowMenu(expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, ArdttShapes.Menu)) {
+            for (action in ProfileAction.entries) {
+                val deleting = action == ProfileAction.Delete
+                if (deleting && !canDelete) continue
+                if (deleting) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ArdttOverflowMenuItem(
+                    text = action.label,
+                    leadingIcon = action.icon,
+                    destructive = deleting,
+                    onClick = { expanded = false; select(action) },
+                )
+            }
+        }
+    }
+}
 
 /**
  * Profile details: subscription end, expiry warning setting, server facts.
  * A standard bottom sheet: closes by swiping down, tapping outside or the system back.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSheet(
     profile: ConnectionProfile,
@@ -76,11 +116,28 @@ fun ProfileSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = LocalAppHaptics.current
     val lite = remember { LiteSettings(context) }
     val sub by remember(profile.id) { lite.subscription(profile.id) }.collectAsState(null)
     val view = SubscriptionText.view(sub, LiteSettings.WARN_DAYS)
 
     LaunchedEffect(profile.id) { TunnelActions.refreshSubscription(context, profile.id) }
+    var styleOpen by androidx.compose.runtime.saveable.rememberSaveable(profile.id) { mutableStateOf(false) }
+    if (styleOpen) {
+        ProfileStyleSheet(profile, { styleOpen = false }) { draft ->
+            scope.launch {
+                val rename = draft.name.takeIf { it.isNotBlank() && it != profile.name }
+                com.wdtt.client.ProfilesStore(context).personalize(
+                    profile.id, draft.symbol, draft.tint, draft.pinned, draft.iconNames, rename,
+                    refreshedName = draft.subscriptionProfileName?.takeIf { it != profile.subscriptionProfileName },
+                )
+                if (rename != null) com.wdtt.client.SettingsStore(context).renameIfCurrent(profile.id, rename)
+                haptics.perform(Haptic.Confirm)
+                styleOpen = false
+            }
+        }
+        return
+    }
     var transferOpen by remember { mutableStateOf(false) }
     if (transferOpen) {
         TransferSheet(profile = profile, onDismiss = { transferOpen = false }, onFinished = onDismiss)
@@ -93,28 +150,47 @@ fun ProfileSheet(
     }
 
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp), maxHeightFraction = 0.82f) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                profile.name.ifBlank { "Профиль" },
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (isActive) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProfileMark(profile)
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    "Активный",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = com.wdtt.client.ui.theme.mainColor(),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(com.wdtt.client.ui.theme.mainSoftColor())
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    profile.name.ifBlank { "Профиль" },
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
+                if (isActive) {
+                    Text(
+                        "Активный",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = com.wdtt.client.ui.theme.mainColor(),
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .clip(RoundedCornerShape(50))
+                            .background(com.wdtt.client.ui.theme.mainSoftColor())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            ProfileActionMenu(canDelete = onDelete != null) { action ->
+                when (action) {
+                    ProfileAction.Style -> styleOpen = true
+                    ProfileAction.Edit -> editOpen = true
+                    ProfileAction.Transfer -> transferOpen = true
+                    ProfileAction.Delete -> onDelete?.invoke()
+                }
             }
         }
 
         Block("Подписка") { SubscriptionFace(view) }
 
         Block("Сервер") {
+            InfoRow("Последнее подключение", if (profile.lastConnected > 0)
+                java.text.SimpleDateFormat("dd.MM.yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(profile.lastConnected))
+                else "нет данных")
             InfoRow("Адрес", PeerAddress.host(profile.peer))
             // Without the tunnel to this server: measured directly (unreachable on networks
             // that let only listed services through).
@@ -125,33 +201,11 @@ fun ProfileSheet(
             InfoRow("Устройства", sub?.let { "${it.boundDevices} из ${it.maxDevices}" } ?: "нет данных")
         }
 
-        ArdttButton(
-            text = "Изменить профиль",
-            onClick = { editOpen = true },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        ArdttButton(
-            text = "Перенести на другое устройство",
-            variant = ArdttButtonVariant.Outlined,
-            icon = Icons.Rounded.Devices,
-            onClick = { transferOpen = true },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
         if (onMakeActive != null && !isActive) {
             ArdttButton(text = "Сделать активным", onClick = onMakeActive, modifier = Modifier.fillMaxWidth())
         }
-        if (onDelete != null) {
-            ArdttButton(
-                text = "Удалить профиль",
-                onClick = onDelete,
-                variant = ArdttButtonVariant.Danger,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         if (onOtherProfiles != null) {
-            TextButton(onClick = onOtherProfiles) {
+            TextButton(onClick = hapticClick(onOtherProfiles)) {
                 Text("Другие профили")
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.padding(start = 6.dp).size(16.dp))
             }
@@ -224,7 +278,7 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
     var shown by remember(end, left, play) { mutableStateOf(if (play) today else end) }
     var before by remember(end, left, play) { mutableStateOf<java.time.LocalDate?>(null) }
     val turn = remember(end, left, play) { androidx.compose.animation.core.Animatable(0f) }
-    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    val haptics = LocalAppHaptics.current
     if (play) {
         LaunchedEffect(end, left, play) {
             // One clock avoids accumulating frame rounding delays on short turns.
@@ -239,7 +293,7 @@ internal fun SubscriptionFace(view: com.wdtt.client.lite.SubscriptionView, anima
                     index = current
                     before = steps.getOrNull(index - 1)?.date ?: today
                     shown = steps[index].date
-                    if (steps[index].shouldTick) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick)
+                    if (steps[index].shouldTick) haptics.perform(Haptic.Tick)
                 }
             }
             before = null

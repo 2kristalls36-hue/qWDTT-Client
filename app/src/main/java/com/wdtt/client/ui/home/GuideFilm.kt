@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wdtt.client.ui.LocalSimpleMode
+import com.wdtt.client.ui.motion.hapticClick
 import com.wdtt.client.ui.theme.Brand
 import com.wdtt.client.ui.theme.mainColor
 import kotlinx.coroutines.flow.first
@@ -289,7 +291,7 @@ internal fun guideInk(): Color = if (LocalSimpleMode.current) MaterialTheme.colo
 internal fun GuideAction(text: String, onClick: () -> Unit) {
     val simple = LocalSimpleMode.current
     com.wdtt.client.ui.components.control.ArdttButton(
-        text = text, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        text = text, onClick = hapticClick(onClick), modifier = Modifier.fillMaxWidth(),
         containerColor = if (simple) null else TrainingColors.Ink, contentColor = if (simple) null else TrainingColors.Ground,
     )
 }
@@ -465,6 +467,7 @@ internal fun BoxScope.GuideHome(
     press: (Float) -> Float,
     /** When it was turned off before that: the light goes back to its edge. */
     off: Float? = null,
+    multipleProfiles: Boolean = true,
     card: @Composable ColumnScope.() -> Unit = { ModePicture("Сбалансированный", locked = state == 1 || state == 2) { 0.5f } },
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -482,7 +485,7 @@ internal fun BoxScope.GuideHome(
         val glow = lerp(light, red, failed)
         // The light behind the button: rests at its edge, goes round while connecting, stops red or stands all round.
         val angle = -0.8f + (minOf(t, to) - from).coerceAtLeast(0f) * 4.2f
-        if (simple) drawCircle(if (failed > 0.5f) red else if (state == 2) light else scheme.outline, r, c, style = Stroke(5.dp.toPx()))
+        if (simple) drawCircle(if (state == 2) light else scheme.outline, r, c, style = Stroke(5.dp.toPx()))
         else {
             val away = c + Offset(cos(angle), sin(angle)) * (r * 0.42f * (1 - on))
             val reach = r * (1.28f + 0.12f * on)
@@ -497,12 +500,18 @@ internal fun BoxScope.GuideHome(
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent { drawContent(); drawRect(light, blendMode = BlendMode.SrcIn) },
     )
-    Row(
-        Modifier.align(Alignment.TopEnd).offset((-16).dp, 45.dp).height(24.dp).background(scheme.onSurface.copy(alpha = 0.08f), CircleShape).padding(start = 10.dp, end = 7.dp),
-        Arrangement.spacedBy(3.dp), Alignment.CenterVertically,
-    ) {
-        Label("Дом", 11.sp, weight = FontWeight.SemiBold)
-        Picture(Icons.Filled.KeyboardArrowDown, 12.dp, scheme.onSurfaceVariant)
+    Row(Modifier.align(Alignment.TopEnd).offset((-14).dp, 45.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Row(Modifier.height(24.dp).background(scheme.surfaceVariant, CircleShape).padding(horizontal = 8.dp),
+            Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Label("Дом", 11.sp, weight = FontWeight.SemiBold)
+            if (multipleProfiles) Box(Modifier.size(1.dp, 12.dp).background(scheme.outline))
+            val term = TermColors.label("30 дней", TermColors.of(com.wdtt.client.lite.SubscriptionTone.Normal, 30), scheme.surfaceVariant)
+            Text(term, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp, maxLines = 1)
+            if (multipleProfiles) Picture(Icons.Filled.KeyboardArrowDown, 12.dp, scheme.onSurfaceVariant)
+        }
+        Picture(Icons.Rounded.NotificationsNone, 17.dp, scheme.onSurface)
     }
     val word = if (state == 3) red else light
     Picture(Icons.Rounded.PowerSettingsNew, 26.dp, word, Modifier.align(Alignment.TopCenter).offset(y = 133.dp))
@@ -512,6 +521,14 @@ internal fun BoxScope.GuideHome(
         Modifier.align(Alignment.TopCenter).offset(y = 286.dp).size(228.dp, 54.dp).background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.SpaceBetween, content = card,
     )
+}
+
+@Composable
+internal fun GuideSwitch() {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.size(30.dp, 16.dp).background(scheme.onSurface.copy(alpha = .12f), CircleShape).padding(2.dp)) {
+        Box(Modifier.size(12.dp).background(scheme.onSurfaceVariant, CircleShape))
+    }
 }
 
 /** The mode and its slider, the thumb at [place] of the way. */
@@ -647,5 +664,5 @@ internal fun Picture(icon: ImageVector, size: Dp, color: Color, modifier: Modifi
 internal fun Bar(width: Dp, height: Dp) = Box(Modifier.size(width, height).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f), CircleShape))
 
 @Composable
-internal fun Label(text: String, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Normal, color: Color = MaterialTheme.colorScheme.onSurface, digits: String? = null) =
-    Text(text, modifier, color, style = MaterialTheme.typography.bodyMedium.copy(fontSize = size, lineHeight = size * 1.3f, fontWeight = weight, fontFeatureSettings = digits), maxLines = 2)
+internal fun Label(text: String, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Normal, color: Color = MaterialTheme.colorScheme.onSurface, digits: String? = null, centered: Boolean = false) =
+    Text(text, modifier, color, style = MaterialTheme.typography.bodyMedium.copy(textAlign = if (centered) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Unspecified, fontSize = size, lineHeight = size * 1.3f, fontWeight = weight, fontFeatureSettings = digits), maxLines = 2)

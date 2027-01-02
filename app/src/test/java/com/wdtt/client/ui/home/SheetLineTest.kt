@@ -91,10 +91,11 @@ class SheetLineTest {
             println("LINE $name figures=${figures / d} $tops")
             assertEquals("$name: one line $tops", tops.values.min(), tops.values.max(), 1f)
             // From the middle of the title to the edge of the sheet: half the sign and the handle.
-            assertTrue("$name: $tops cover the figures (${figures / d})", tops.values.min() - 16f - 28f >= figures / d)
+            assertTrue("$name: $tops stand too close to the figures (${figures / d})", tops.values.min() - 16f - 28f >= figures / d + 14f)
         }
     }
 
+    @Test fun long() = check("424x923", "w424dp-h923dp-xhdpi")
     @Test fun tall() = check("411x891", "w411dp-h891dp-xhdpi")
     @Test fun usual() = check("393x804", "w393dp-h804dp-xhdpi")
     @Test fun low() = check("360x752", "w360dp-h752dp-xhdpi")

@@ -97,7 +97,7 @@ internal fun UptimeCard(days: List<UptimeDay>, now: Long, pager: PagerState, zon
                 DayColumns(days, current, colors, Modifier.weight(1f)) { page, animate ->
                     if (page != pager.targetPage) scope.launch { if (animate) pager.animateScrollToPage(page) else pager.scrollToPage(page) }
                 }
-                Legend(used.map { stateText(it) to colors[it.ordinal] }, if (tight) Modifier.padding(top = 4.dp, bottom = 8.dp) else Modifier.padding(top = 6.dp, bottom = 10.dp))
+                Legend(used.map { stateText(it) to colors[it.ordinal] }, if (tight) Modifier.padding(top = 3.dp, bottom = 7.dp) else Modifier.padding(top = 6.dp, bottom = 10.dp))
             }
         },
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceVariant),
@@ -111,7 +111,7 @@ private class HalvesPolicy(private val ribbon: Dp, private val columns: Dp) : Me
         private const val RIBBON = 0.3f
         val Usual = HalvesPolicy(54.dp, 74.dp)
         /** On a low sheet: the ribbon and the columns give up height, their words do not. */
-        val Tight = HalvesPolicy(42.dp, 56.dp)
+        val Tight = HalvesPolicy(34.dp, 44.dp)
     }
     private fun Density.letters(sp: Float) = sp * density * fontScale
     private fun Density.need(): Pair<Int, Int> =
@@ -136,7 +136,7 @@ private class HalvesPolicy(private val ribbon: Dp, private val columns: Dp) : Me
 @Composable
 private fun CardLine(title: String, value: String, valueColor: Color) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(top = if (LocalTightSheet.current) 6.dp else 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FitText(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Start, minScale = 0.7f)

@@ -97,6 +97,8 @@ type recoveryMachine struct {
 	episodeAt time.Time // вход в RECOVERING
 	// suspectFromSilence — SUSPECT начат по Silence, а не по подтверждённой смене параметров сети.
 	suspectFromSilence bool
+	// Новый сигнал может ускорить проверку, но не отодвигает её конец.
+	suspectSince, suspectDeadline time.Time
 	// restartSent — рестарт по дедлайну уже объявлен в этом эпизоде.
 	restartSent bool
 }
@@ -136,6 +138,14 @@ func (m *recoveryMachine) NetChanged(now time.Time, epoch int64, kind string) re
 		if m.state == recRecovering {
 			return recResult{From: m.state, To: m.state}
 		}
+		// При переходах Wi-Fi ↔ мобильная сеть Android иногда шлёт несколько
+		// событий подряд. Проверяем свежий путь, сохраняя более ранний срок.
+		if m.state != recSuspect {
+			m.suspectSince = now
+		}
+		if until := now.Add(recSuspectNoAnswer); m.state != recSuspect || until.Before(m.suspectDeadline) {
+			m.suspectDeadline = until
+		}
 		r := m.enter(now, recSuspect, "смена параметров сети")
 		m.suspectFromSilence = false
 		r.Changed = true // перезапуск проверки с новым расписанием
@@ -152,7 +162,21 @@ func (m *recoveryMachine) Silence(now time.Time, reason string) recResult {
 		return recResult{Ignored: true, From: m.state, To: m.state}
 	}
 	m.suspectFromSilence = true
+	m.suspectSince = now
+	m.suspectDeadline = now.Add(recSilenceNoAnswer)
 	return m.enter(now, recSuspect, reason)
+}
+
+// При активном мобильном трафике первые 2 с без ответа уже измерены.
+// Остальные проверки и их расписание не меняются. Даже после сна у движка
+// остаётся время отправить все пять проб, прежде чем заменять потоки.
+func (m *recoveryMachine) trafficSilence(now time.Time, mobile bool) recResult {
+	r := m.Silence(now, "исходящий трафик без входящего 2 с")
+	if r.Changed && mobile {
+		m.suspectSince = now.Add(-recControlInterval)
+		m.suspectDeadline = m.suspectSince.Add(recSilenceNoAnswer)
+	}
+	return r
 }
 
 // Response — пришёл ответ сервера на поток поколения gen. Ответ потока
@@ -177,12 +201,8 @@ func (m *recoveryMachine) Response(now time.Time, gen int64) recResult {
 func (m *recoveryMachine) Tick(now time.Time, working int, had486, budgetOut bool) recResult {
 	switch m.state {
 	case recSuspect:
-		deadline := recSuspectNoAnswer
-		if m.suspectFromSilence {
-			deadline = recSilenceNoAnswer
-		}
-		if now.Sub(m.enteredAt) >= deadline {
-			return m.enter(now, recRecovering, fmt.Sprintf("нет ответов %d с", int(deadline.Seconds())))
+		if !now.Before(m.suspectDeadline) {
+			return m.enter(now, recRecovering, fmt.Sprintf("нет ответов %d с", int(now.Sub(m.suspectSince).Seconds())))
 		}
 	case recRecovering:
 		if !m.restartSent && now.Sub(m.episodeAt) >= recRestartDeadline &&

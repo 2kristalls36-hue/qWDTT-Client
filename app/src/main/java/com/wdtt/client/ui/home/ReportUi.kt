@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.lite.CrashLog
 import com.wdtt.client.lite.LiteSettings
 import com.wdtt.client.report.Report
+import com.wdtt.client.report.ReportAnswers
 import com.wdtt.client.report.ReportBuilder
 import com.wdtt.client.report.ReportRecorder
 import com.wdtt.client.report.ReportSender
@@ -65,6 +67,8 @@ import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttTextField
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
+import com.wdtt.client.ui.motion.hapticClick
+import com.wdtt.client.ui.motion.Haptic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -72,42 +76,48 @@ import kotlinx.coroutines.launch
 
 internal object ReportText {
     /** The button in the settings and the window behind it. */
-    const val ENTRY = "Журнал и запись"
-    const val TAB_JOURNAL = "Журнал"
-    const val TAB_RECORDS = "Запись"
+    const val ENTRY = "Обратная связь"
+    const val MORE = "Ещё"
+    const val JOURNAL_TITLE = "Журнал подключения"
+    /** Over the journal itself: three buttons stand beside it. */
+    const val JOURNAL_SHORT = "Журнал"
     const val JOURNAL = "Отправить разработчику"
-    const val JOURNAL_HINT = "В отчёт входит только журнал: он показывает проблемы с подключением.\nДля остальных проблем предназначена запись."
 
     const val TITLE = "Запись работы приложения"
-    const val HINT = "Для любых проблем: сбои, зависания, неверная работа экранов и кнопок, подключение."
+    const val HINT = "Приложение записывает открытые экраны, нажатия и ошибки, пока проблема повторяется."
+    val STEPS = listOf("Начните запись", "Повторите проблему", "Остановите запись и отправьте отчёт")
+    const val NO_CRASH = "Сведений о сбое нет.\nПосле сбоя приложение предложит отправить отчёт при следующем запуске."
     const val AGREE = "Принимаю"
     const val REVOKE = "Отозвать согласие"
     const val START = "Начать запись"
+    const val NO_RECORDING = "Описать без записи"
     const val STOP = "Остановить запись"
     const val ISLAND_STOP = "Остановить"
     const val RULES = "Соглашение"
     const val SCROLL = "Отметка доступна после прокрутки соглашения до конца."
-    const val HISTORY = "Отправленные отчёты"
+    const val HISTORY = "История"
+    const val HISTORY_ALL = "Все"
+    const val HISTORY_OPEN = "Вся история"
     const val HISTORY_CLEAR = "Очистить"
     const val HISTORY_TITLE = "Очистить историю"
-    const val HISTORY_BODY = "Приложение удалит список отправленных отчётов с этого устройства. На сами отчёты это не влияет."
+    const val HISTORY_BODY = "Приложение удалит список отправленных отчётов с этого устройства. На сами отчёты и на неотправленные записи это не влияет."
     const val BACK = "Назад"
     const val ON = "Идёт запись"
-    const val ON_HINT = "Приложением можно пользоваться как обычно. Запись завершится автоматически через 30 минут."
-    const val NONE = "Сохранённых записей нет."
+    const val ON_HINT = "Не более 30 минут"
+    const val NONE = "Отчётов пока нет.\nЗдесь отображаются записи, отправленные отчёты и ответы разработчика."
     const val FULL = "Сохранено 10 записей.\nНовая запись доступна после отправки или удаления одной из них."
     const val REMOVE = "Удалить запись"
     const val REMOVE_BODY = "Запись не отправлена. Восстановить её после удаления нельзя."
     const val CANCEL = "Отмена"
     const val COMMENT = "Комментарий"
-    const val COMMENT_TITLE = "Комментарий к записи"
-    const val COMMENT_BODY = "Комментарий хранится вместе с записью и входит в отчёт."
-    const val SAVE = "Сохранить"
 
     const val SHEET = "Отчёт разработчику"
     const val WORDS = "Что произошло"
-    const val NO_PICTURE = "Изображение экрана в отчёт не входит. Неверное отображение можно описать словами."
-    const val CHECK = "Личные данные удалены."
+    const val CONTENTS = "Что будет отправлено"
+    const val LOOK = "Посмотреть"
+    const val DEVICE = "Устройство и приложение"
+    const val DEVICE_BODY = "Модель, версии, настройки, сигнал сети и история подключения за 3 дня."
+    const val CHECK = "Личные данные удалены.\nИзображение экрана в отчёт не входит."
     const val FULL_TEXT = "Полный текст отчёта"
     const val SEND = "Отправить"
     const val DELETE = "Удалить"
@@ -116,8 +126,23 @@ internal object ReportText {
     const val NOT_READY = "Не удалось подготовить отчёт."
     const val REFUSED = "Отчёт не отправлен: приём отчётов недоступен."
     const val KEPT = "\nЗапись хранится на устройстве."
-    const val NUMBER_HINT = "По этому номеру разработчик найдёт отчёт."
+    const val NUMBER_HINT = "Ответ разработчика появится в разделе «Обратная связь»."
     fun sent(number: Int) = "Отчёт №$number отправлен"
+
+    const val ANSWER = "Ответ разработчика"
+    const val NO_ANSWER = "Ответа пока нет."
+    const val FRESH = "Новый ответ"
+    const val ANSWER_OPEN = "Открыть на GitHub"
+    /** The state in words, with what the developer has called the problem. */
+    fun told(a: ReportAnswers.Answer): String {
+        val about = a.about.trim().trimEnd('.').ifEmpty { null }?.let { "$it.\n" }.orEmpty()
+        val status = when (a.state) {
+            ReportAnswers.State.Working -> "Отчёт взят в работу."
+            ReportAnswers.State.Fixed -> "Исправлено в версии ${a.version}."
+            ReportAnswers.State.Reviewed -> "Отчёт рассмотрен."
+        }
+        return about + status + if (a.comment.isBlank()) "" else "\n\n${a.comment}"
+    }
 
     const val CRASH = "Приложение было закрыто из-за ошибки"
     const val CRASH_BODY = "Отчёт об ошибке можно отправить разработчику.\nПеред отправкой приложение покажет его полный текст."
@@ -131,7 +156,8 @@ internal object ReportText {
     /** For TalkBack: which recording a button is about. */
     fun day(at: Long): String = date("d MMMM, HH:mm", at)
     fun date(at: Long): String = date("d MMMM", at)
-    fun hour(at: Long): String = date("HH:mm", at)
+    /** In a line of the history: the time today, before that the day. */
+    fun moment(at: Long, now: Long = System.currentTimeMillis()): String = if (date(at) == date(now)) date("HH:mm", at) else date(at)
     fun kind(e: SentReports.Entry): String = when (e.kind) {
         SentReports.Kind.Recording -> "Запись, ${length(e.length)}"
         SentReports.Kind.Journal -> "Журнал"
@@ -141,8 +167,8 @@ internal object ReportText {
 
 /** What a report is made of. */
 sealed interface ReportSource {
-    /** The journal alone, without a recording. */
-    data object Journal : ReportSource
+    /** The journal alone, without a recording: of what the user has chosen. */
+    data class Journal(val topic: ReportTopic, val previous: Int? = null) : ReportSource
     data object Crash : ReportSource
     data class Recording(val saved: ReportRecorder.Saved) : ReportSource
 }
@@ -154,220 +180,9 @@ internal object ReportWindows {
     val crash = MutableStateFlow(false)
 }
 
-/**
- * The tab «Запись»: the recordings kept on the device and a new one. The first one asks for
- * the agreement ([RecordingAgreementSheet]).
- */
+/** One height for «Обратная связь» and the report over it (the owner's decision for its pages); on a tablet the window is not the whole screen. */
 @Composable
-internal fun ColumnScope.RecordsPane(onLeave: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val lite = remember { LiteSettings(context) }
-    val state by ReportRecorder.state.collectAsStateWithLifecycle()
-    val saved by ReportRecorder.saved.collectAsStateWithLifecycle()
-    val agreed by lite.reportConsent.collectAsState(null)
-    val guideHidden by lite.recordingGuideHidden.collectAsState(null)
-    /** «Как работает запись» is open: before a recording or just to be looked at. */
-    var guide by rememberSaveable { mutableStateOf(false) }
-    var guideStarts by rememberSaveable { mutableStateOf(false) }
-    var rules by rememberSaveable { mutableStateOf(false) }
-    var begin by rememberSaveable { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
-    var commenting by remember { mutableStateOf<ReportRecorder.Saved?>(null) }
-    val words by ReportRecorder.words.collectAsStateWithLifecycle()
-    var clearing by rememberSaveable { mutableStateOf(false) }
-    val sent by SentReports.list.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { SentReports.load(context) }
-    val on = state as? ReportRecorder.State.On
-
-    fun open(it: ReportRecorder.Saved) { onLeave(); ReportWindows.open.value = ReportSource.Recording(it) }
-    // The window gives way: what is being recorded is behind it.
-    fun record() { if (ReportRecorder.start(context)) onLeave() }
-    fun start() { if (guideHidden == true) record() else { guideStarts = true; guide = true } }
-
-    // All the height the buttons leave: the window is as tall as with the journal.
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Muted(if (on != null) ReportText.ON_HINT else ReportText.HINT)
-        if (on != null) RunningRow(on.since)
-        else RowPlate(Modifier.clickable(role = Role.Button) { guideStarts = false; guide = true }.padding(horizontal = 14.dp)) {
-            Text(GuideText.TITLE, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        saved.forEach { SavedRow(it, words[it].orEmpty(), onComment = { commenting = it }, onOpen = { open(it) }, onRemove = { removing = it }) }
-        if (saved.isEmpty() && on == null) Muted(ReportText.NONE)
-        if (saved.size >= ReportRecorder.MAX_SAVED && on == null) Muted(ReportText.FULL)
-        if (sent.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    ReportText.HISTORY, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                Box(
-                    Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { clearing = true }.heightIn(min = 48.dp).padding(horizontal = 10.dp)
-                        .semantics { contentDescription = ReportText.HISTORY_TITLE },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        ReportText.HISTORY_CLEAR, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = com.wdtt.client.ui.theme.mainColor(), modifier = Modifier.clearAndSetSemantics {},
-                    )
-                }
-            }
-            sent.forEach { SentRow(it) }
-        }
-    }
-    if (on != null) {
-        ArdttButton(text = ReportText.STOP, onClick = { ReportRecorder.stop(context)?.let(::open) }, modifier = Modifier.fillMaxWidth())
-    } else {
-        ArdttButton(
-            text = ReportText.START, enabled = agreed != null && guideHidden != null && saved.size < ReportRecorder.MAX_SAVED, modifier = Modifier.fillMaxWidth(),
-            onClick = { if (agreed == true) start() else { begin = true; rules = true } },
-        )
-    }
-    ArdttButton(text = ReportText.RULES, variant = ArdttButtonVariant.Outlined, enabled = agreed != null, onClick = { begin = false; rules = true }, modifier = Modifier.fillMaxWidth())
-    if (rules) RecordingAgreementSheet(
-        accepted = agreed == true,
-        // Asked for by «Начать запись», it starts at once; opened by its own button, it starts nothing.
-        onAccept = { scope.launch { lite.saveReportConsent(); rules = false; if (begin) start() } },
-        onRevoke = { scope.launch { lite.saveReportConsent(false); rules = false } },
-        onDismiss = { rules = false },
-    )
-    if (guide) RecordingGuideSheet(
-        onStart = if (guideStarts) ({ never -> scope.launch { lite.saveRecordingGuideHidden(never); guide = false; record() } }) else null,
-        onDismiss = { guide = false },
-    )
-    if (clearing) com.wdtt.client.ui.components.surface.ArdttDialog(
-        title = ReportText.HISTORY_TITLE,
-        onDismissRequest = { clearing = false },
-        confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.HISTORY_CLEAR, onClick = { clearing = false; scope.launch { SentReports.clear(context) } }),
-        dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = { clearing = false }),
-    ) { Text(ReportText.HISTORY_BODY, style = MaterialTheme.typography.bodyMedium) }
-    commenting?.let { one -> CommentDialog(words[one].orEmpty(), onSave = { ReportRecorder.saveWords(context, one, it); commenting = null }, onCancel = { commenting = null }) }
-    removing?.let { gone ->
-        com.wdtt.client.ui.components.surface.ArdttDialog(
-            title = ReportText.REMOVE,
-            onDismissRequest = { removing = null },
-            confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.DELETE, onClick = { ReportRecorder.delete(context, gone); removing = null }),
-            dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = { removing = null }),
-        ) { Text(ReportText.REMOVE_BODY, style = MaterialTheme.typography.bodyMedium) }
-    }
-}
-
-@Composable
-private fun Muted(text: String, modifier: Modifier = Modifier) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
-
-@Composable
-private fun RowPlate(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).then(modifier).heightIn(min = 60.dp),
-    verticalAlignment = Alignment.CenterVertically, content = content,
-)
-
-@Composable
-private fun RunningRow(since: Long) {
-    var time by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(since) { while (true) { time = System.currentTimeMillis(); delay(1000) } }
-    RowPlate(Modifier.padding(horizontal = 14.dp)) {
-        Box(Modifier.size(10.dp).background(Color(0xFFFF453A), CircleShape))
-        Text(ReportText.ON, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f).padding(start = 12.dp))
-        Text(ReportText.clock(time - since), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
-    }
-}
-
-/** A recording with the user's comment under it. The row and «Отправить» both open the report: it goes out only from there. */
-@Composable
-private fun SavedRow(
-    saved: ReportRecorder.Saved, words: String, onComment: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit,
-) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))) {
-    val day = ReportText.day(saved.since)
-    Row(verticalAlignment = Alignment.CenterVertically) { SavedLine(saved, day, onOpen) }
-    // Deleting is kept away from «Отправить»: on the line of the comment.
-    Row(Modifier.padding(start = 10.dp, end = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        CommentField(words, day, onComment, Modifier.weight(1f))
-        androidx.compose.material3.IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.Delete, contentDescription = ReportText.REMOVE + " " + day,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-}
-
-/** Looks like a field and shows what has been written; a press opens it for writing (as in ARDTT). */
-@Composable
-private fun CommentField(words: String, day: String, onOpen: () -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier.clip(shape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
-            .clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)
-            // The words are the state: a recording going on writes down the name of what is pressed.
-            .semantics { contentDescription = "${ReportText.COMMENT_TITLE} $day"; if (words.isNotBlank()) stateDescription = words },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            words.trim().ifEmpty { ReportText.COMMENT }, style = MaterialTheme.typography.bodySmall,
-            color = if (words.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {},
-        )
-    }
-}
-
-/** A press beside the window keeps what has been typed; only «Отмена» gives it up. */
-@Composable
-internal fun CommentDialog(before: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(before) }
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    com.wdtt.client.ui.components.surface.ArdttDialog(
-        title = ReportText.COMMENT_TITLE,
-        onDismissRequest = { onSave(text) },
-        confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.SAVE, onClick = { onSave(text) }),
-        dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = onCancel),
-    ) {
-        Text(ReportText.COMMENT_BODY, style = MaterialTheme.typography.bodyMedium)
-        ArdttTextField(
-            value = text, onValueChange = { text = it.take(Report.MAX_COMMENT) }, label = ReportText.WORDS,
-            singleLine = false, minLines = 3, maxLines = 6, modifier = Modifier.focusRequester(focus),
-        )
-    }
-}
-
-@Composable
-private fun RowScope.SavedLine(saved: ReportRecorder.Saved, day: String, onOpen: () -> Unit) {
-    Column(
-        Modifier.weight(1f)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .heightIn(min = 60.dp).padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-    ) {
-        Text(ReportText.date(saved.since), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        Muted("в ${ReportText.hour(saved.since)} · ${ReportText.length(saved.until - saved.since)}")
-    }
-    Box(
-        Modifier.heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onOpen).padding(start = 10.dp, end = 14.dp)
-            .semantics { contentDescription = "${ReportText.SEND} $day" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            ReportText.SEND, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = com.wdtt.client.ui.theme.mainColor(), maxLines = 1, modifier = Modifier.clearAndSetSemantics {},
-        )
-    }
-}
-
-/** A report that has gone: its number, when, of what and the user's own words. Nothing to press. */
-@Composable
-private fun SentRow(e: SentReports.Entry) = RowPlate(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).semantics(mergeDescendants = true) {}) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Отчёт №${e.number}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        Muted("${ReportText.day(e.at)} · ${ReportText.kind(e)}")
-        if (e.words.isNotBlank()) Text(
-            e.words, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
-    }
-}
+internal fun reportSheetHeight(): androidx.compose.ui.unit.Dp = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f, 820f).dp
 
 /**
  * The agreement in a window of its own (as in ARDTT): the whole text, scrolled to its end, a tick
@@ -402,7 +217,7 @@ internal fun RecordingAgreementSheet(accepted: Boolean, onAccept: () -> Unit, on
             com.wdtt.client.ui.components.control.ArdttCheckboxRow(
                 label = com.wdtt.client.report.RecordingAgreement.READ, checked = read, enabled = seen, onCheckedChange = { read = it },
             )
-            ArdttButton(text = ReportText.AGREE, enabled = seen && read, onClick = onAccept, modifier = Modifier.fillMaxWidth())
+            ArdttButton(text = ReportText.AGREE, enabled = seen && read, onClick = hapticClick(onAccept), modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -436,54 +251,63 @@ internal fun ReportSheet(
         }
     }
     var whole by rememberSaveable { mutableStateOf(false) }
+    var removing by rememberSaveable { mutableStateOf(false) }
+    val topic = when (source) { is ReportSource.Journal -> source.topic; ReportSource.Crash -> ReportTopic.Crash; is ReportSource.Recording -> null }
 
     ArdttBottomSheet(
         // While it is being sent the window stays: its number would be lost.
         onDismissRequest = { if (!sending) onDismiss() },
-        scrollable = false, maxHeightFraction = 0.92f, modifier = Modifier.padding(horizontal = 20.dp),
+        onBack = { if (whole) { whole = false; true } else sending },
+        scrollable = false, modifier = Modifier.padding(horizontal = 20.dp).height(reportSheetHeight()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         number?.let { n ->
             Column(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.weight(1f).fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             ) {
-                Text(ReportText.sent(n), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                Text(ReportText.NUMBER_HINT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                StateRing(ReportTone.Going, RingSign.Sent, 1, 88.dp)
+                Text(ReportText.sent(n), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(ReportText.NUMBER_HINT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             ArdttButton(text = ReportText.CLOSE, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
             return@ArdttBottomSheet
         }
         val ready = report
         if (whole) {
-            Text(ReportText.FULL_TEXT, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+            PageHeader(ReportText.FULL_TEXT, onBack = { whole = false })
             val paper = if (com.wdtt.client.ui.LocalSimpleMode.current || com.wdtt.client.ui.theme.isDarkSurface()) JournalColors.Night else JournalColors.Day
-            LazyColumn(
-                Modifier.weight(1f, fill = false).fillMaxWidth().height(520.dp).clip(RoundedCornerShape(16.dp)).background(paper.ground).padding(10.dp),
-            ) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(paper.ground).padding(10.dp)) {
                 if (ready == null) item { ReportLine("Подготовка отчёта…", paper) }
                 else {
                     item { ReportLine(ready.comment(words), paper) }
                     items(ready.lines) { ReportLine(it, paper) }
                 }
             }
-            ArdttButton(text = ReportText.BACK, variant = ArdttButtonVariant.Tonal, onClick = { whole = false }, modifier = Modifier.fillMaxWidth())
             return@ArdttBottomSheet
         }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(ReportText.SHEET, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-            Text(
-                (recording?.let { "${ReportText.TITLE}, ${ReportText.length(it.until - it.since)}.\n" } ?: "") + ReportText.CHECK,
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val previous = (source as? ReportSource.Journal)?.previous
+        PageHeader(previous?.let { "К отчёту №$it" } ?: topic?.title ?: ReportText.SHEET, onBack = { if (!sending) onDismiss() }) {
+            // Away from «Отправить» (the owner's decision), and asked about.
+            if (recording != null) RoundAction(androidx.compose.material.icons.Icons.Outlined.Delete, ReportText.REMOVE, enabled = !sending, onClick = hapticClick { removing = true })
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ArdttTextField(
-                value = words, onValueChange = { words = it.take(Report.MAX_COMMENT); recording?.let { one -> ReportRecorder.saveWords(context, one, words) } }, label = ReportText.WORDS,
-                singleLine = false, minLines = 3, maxLines = 5, enabled = !sending,
+                value = words, onValueChange = { words = it.take(Report.MAX_COMMENT); recording?.let { one -> ReportRecorder.saveWords(context, one, words) } },
+                label = ReportText.COMMENT, placeholder = topic?.hint ?: ReportText.WORDS,
+                singleLine = false, minLines = 4, maxLines = 6, enabled = !sending,
             )
-            Muted(if (source == ReportSource.Journal) ReportText.JOURNAL_HINT else ReportText.NO_PICTURE)
-            RowPlate(Modifier.clickable(role = Role.Button) { whole = true }.padding(horizontal = 14.dp)) {
-                Text(ReportText.FULL_TEXT, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            PartTitle(ReportText.CONTENTS)
+            val (what, about) = remember(source) { contents(context, source) }
+            Row(
+                Modifier.plate().clickable(role = Role.Button, onClick = hapticClick { whole = true }).padding(horizontal = 14.dp, vertical = 12.dp).semantics { contentDescription = ReportText.FULL_TEXT },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Content(what, about, Modifier.weight(1f))
+                Text(ReportText.LOOK, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = com.wdtt.client.ui.theme.mainColor())
             }
+            Content(ReportText.DEVICE, ReportText.DEVICE_BODY, Modifier.plate().padding(horizontal = 14.dp, vertical = 12.dp))
+            Muted(ReportText.CHECK)
         }
         problem?.let {
             Text(
@@ -498,13 +322,14 @@ internal fun ReportSheet(
                 sending = true
                 problem = null
                 scope.launch {
-                    when (val r = send(text)) {
+                    val r = send(text)
+                    when (r) {
                         is ReportSender.Result.Sent -> {
                             number = r.number
                             when (source) {
                                 is ReportSource.Recording -> ReportRecorder.delete(context, source.saved)
                                 ReportSource.Crash -> CrashLog.clear(context)
-                                ReportSource.Journal -> Unit
+                                is ReportSource.Journal -> Unit
                             }
                             SentReports.add(
                                 context,
@@ -513,25 +338,49 @@ internal fun ReportSheet(
                                     when (source) {
                                         is ReportSource.Recording -> SentReports.Kind.Recording
                                         ReportSource.Crash -> SentReports.Kind.Crash
-                                        ReportSource.Journal -> SentReports.Kind.Journal
+                                        is ReportSource.Journal -> SentReports.Kind.Journal
                                     },
-                                    recording?.let { it.until - it.since } ?: 0, words.trim(),
+                                    recording?.let { it.until - it.since } ?: 0,
+                                    // Without a comment the line of the history says what was chosen.
+                                    words.trim().ifEmpty { (source as? ReportSource.Journal)?.topic?.takeIf { it != ReportTopic.Other }?.title.orEmpty() },
+                                    previous,
                                 ),
                             )
-                            haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
                         }
                         ReportSender.Result.NoConnection -> problem = ReportText.NO_CONNECTION + if (recording != null) ReportText.KEPT else ""
                         ReportSender.Result.Refused -> problem = ReportText.REFUSED + if (recording != null) ReportText.KEPT else ""
                     }
+                    haptics.perform(if (r is ReportSender.Result.Sent) Haptic.Confirm else Haptic.Reject)
                     sending = false
                 }
             },
         )
-        ArdttButton(
-            text = if (recording != null) ReportText.CLOSE else ReportText.CRASH_NO, variant = ArdttButtonVariant.Outlined, enabled = !sending, modifier = Modifier.fillMaxWidth(),
-            // A recording is deleted from the list, where it is asked about.
-            onClick = { if (source == ReportSource.Crash) CrashLog.clear(context); onDismiss() },
+        if (source == ReportSource.Crash) ArdttButton(
+            text = ReportText.CRASH_NO, variant = ArdttButtonVariant.Tonal, enabled = !sending, modifier = Modifier.fillMaxWidth(),
+            onClick = { CrashLog.clear(context); onDismiss() },
         )
+    }
+    if (removing && recording != null) com.wdtt.client.ui.components.surface.ArdttDialog(
+        title = ReportText.REMOVE,
+        onDismissRequest = { removing = false },
+        confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.DELETE, onClick = { removing = false; ReportRecorder.delete(context, recording); onDismiss() }),
+        dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction(ReportText.CANCEL, onClick = { removing = false }),
+    ) { Text(ReportText.REMOVE_BODY, style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+private fun Content(title: String, about: String, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+    Muted(about)
+}
+
+/** What the report is about, in two lines. */
+private fun contents(context: android.content.Context, source: ReportSource): Pair<String, String> = when (source) {
+    is ReportSource.Recording -> "Запись, ${ReportText.length(source.saved.until - source.saved.since)}" to ReportText.day(source.saved.since)
+    ReportSource.Crash -> "Сведения о сбое" to (CrashLog.read(context)?.let { CrashLog.told(it) } ?: "Последний сбой приложения.")
+    is ReportSource.Journal -> ReportText.JOURNAL_TITLE to com.wdtt.client.lite.RawLog.snapshot().let { all ->
+        val errors = all.count(com.wdtt.client.lite.LogErrors::isError)
+        if (all.isEmpty()) "Журнал пуст: подключение ещё не запускалось." else if (errors > 0) "Ошибок: $errors." else "Ошибок не обнаружено."
     }
 }
 

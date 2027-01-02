@@ -12,7 +12,7 @@ import com.wdtt.client.lite.PowerLevel
 import com.wdtt.client.ui.LocalSimpleMode
 import com.wdtt.client.ui.festive.GarlandColors
 import com.wdtt.client.ui.festive.garlandAccent
-import com.wdtt.client.ui.home.Neon
+import com.wdtt.client.ui.home.maximumAccent
 
 /**
  * What the normal look takes from the power level (the owner's choice, 1.6.0): one colour for
@@ -64,15 +64,16 @@ internal data class LevelLook(
                     onButton = if (dark) Color(0xFF241A00) else Color.White, soft = gold.copy(alpha = SOFT),
                 )
             } else {
-                val neon = if (dark) Neon.Dark else Neon.Light
+                // The northern lights: teal nearest, violet and green at the sides.
                 LevelLook(
-                    near = if (dark) neon[1] else neon[3], left = neon[0], right = neon[2],
-                    main = if (dark) Color(0xFFE8B8FF) else Color(0xFF6A1FD0),
-                    onMain = if (dark) Color(0xFF2A0B45) else Color.White,
-                    // On a light ground the pink end is too weak for letters: a deeper one.
-                    heading = if (dark) listOf(neon[0], neon[2]) else listOf(Color(0xFF7A1FE0), Color(0xFFC3179F)),
-                    button = Color(0xFF5B45F5), onButton = Color.White,
-                    soft = Color(0xFF8A4DFF).copy(alpha = if (dark) 0.20f else SOFT),
+                    near = if (dark) Color(0xFF1FD6C8) else Color(0xFF12B5B0),
+                    left = if (dark) Color(0xFF8F63FF) else Color(0xFF7A4DFF),
+                    right = if (dark) Color(0xFF3BE58C) else Color(0xFF25C274),
+                    main = if (dark) Color(0xFFB9B4FF) else Color(0xFF4F38DC),
+                    onMain = if (dark) Color(0xFF14102A) else Color.White,
+                    heading = if (dark) listOf(Color(0xFFA995FF), Color(0xFF4BE0C4)) else listOf(Color(0xFF5B34E0), Color(0xFF0B7A78)),
+                    button = Color(0xFF5740E6), onButton = Color.White,
+                    soft = maximumAccent(dark, festive = false).copy(alpha = if (dark) 0.20f else SOFT),
                 )
             }
         }

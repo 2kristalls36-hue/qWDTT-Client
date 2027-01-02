@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -156,8 +159,11 @@ internal object WelcomeShow {
     const val TITLE = "Приветствие"
 }
 
-/** Waits until the film is over, or until it is known that it does not come. */
-internal suspend fun welcomeOver() { androidx.compose.runtime.snapshotFlow { WelcomeShow.open || com.wdtt.client.lite.StartupSettings.loading }.first { !it } }
+/** Other startup prompts wait for both the film and the optional phone permission result. */
+internal suspend fun welcomeOver() {
+    val startup = com.wdtt.client.lite.StartupSettings
+    androidx.compose.runtime.snapshotFlow { startup.loading || WelcomeShow.open }.first { !it }
+}
 
 /** Does not draw what the film covers whole. */
 internal fun Modifier.underWelcome() = drawWithContent { if (!WelcomeShow.covers) drawContent() }
@@ -249,7 +255,8 @@ internal fun WelcomeFilm(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 76.dp)
+                    // Under the services on a low screen (a head unit) too.
+                    .padding(bottom = if (LocalConfiguration.current.screenHeightDp < 560) 28.dp else 76.dp)
                     .graphicsLayer {
                         val t = scene.time
                         alpha = pt(t, 5.2f, 5.45f) * (1f - pt(t, 7.35f, 7.6f))
@@ -370,7 +377,7 @@ private fun BoxScope.FilmHome(scene: Scene, wander: LightWander, beat: ButtonBea
             ) {
                 BrandTitle({ pos.value }, Modifier.padding(start = 6.dp, end = 8.dp).wrapContentHeight())
                 Box(
-                    Modifier.weight(1f, fill = false).onPlaced { c ->
+                    Modifier.weight(1f).wrapContentWidth(Alignment.End).onPlaced { c ->
                         scene.find(c)?.let(onChip)
                     },
                 ) {
@@ -380,6 +387,9 @@ private fun BoxScope.FilmHome(scene: Scene, wander: LightWander, beat: ButtonBea
                         name = if (chosen) "Работа" else "Дом", value = if (chosen) "16 дней" else "23 дня",
                         tone = SubscriptionTone.Normal, daysLeft = if (chosen) 16 else 23, onChoose = {}, onClick = {},
                     )
+                }
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.NotificationsNone, contentDescription = null)
                 }
             }
             ConnectButton(
@@ -423,7 +433,7 @@ private fun BoxScope.FilmHome(scene: Scene, wander: LightWander, beat: ButtonBea
             accent = when (level) {
                 PowerLevel.Stable -> NavAccent.Plain
                 PowerLevel.Balanced -> NavAccent.Sheen(levelColors(level).accent)
-                PowerLevel.Maximum -> NavAccent.Neon(levelColors(level).neon)
+                PowerLevel.Maximum -> NavAccent.Neon(levelColors(level).letters)
             },
         )
     }

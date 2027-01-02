@@ -109,7 +109,7 @@ class WallpaperShots {
     @Test fun driftIsSlowButSeen() {
         val glows = listOf<(Float) -> com.wdtt.client.ui.components.layout.GlowDrift.Glow>(
             com.wdtt.client.ui.components.layout.GlowDrift::violet,
-            com.wdtt.client.ui.components.layout.GlowDrift::pink,
+            com.wdtt.client.ui.components.layout.GlowDrift::side,
             com.wdtt.client.ui.components.layout.GlowDrift::blue,
         )
         for (g in glows) {

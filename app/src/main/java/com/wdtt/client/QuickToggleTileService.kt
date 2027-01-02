@@ -94,28 +94,27 @@ class QuickToggleTileService : TileService() {
                 )
                 startActivityAndCollapse(pendingIntent)
             } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(intent)
+                openLegacyTile(intent)
             }
         }.onFailure { e ->
             Log.e(TAG, "Failed to open activity", e)
         }
     }
 
+    // The PendingIntent overload only exists on Android 14 and later.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun openLegacyTile(intent: Intent) = startActivityAndCollapse(intent)
+
     companion object {
         private const val TAG = "QuickToggleTile"
         const val LABEL = "qWDTT Client"
 
         fun requestTileUpdate(context: Context) {
-            if (Build.VERSION.SDK_INT >= 24) {
-                try {
-                    requestListeningState(
-                        context,
-                        ComponentName(context, QuickToggleTileService::class.java),
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "requestListeningState failed", e)
-                }
+            try {
+                requestListeningState(context, ComponentName(context, QuickToggleTileService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "requestListeningState failed", e)
             }
         }
     }

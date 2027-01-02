@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +46,10 @@ import com.wdtt.client.lite.LiteSettings
 import com.wdtt.client.lite.TrustedWifi
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
+import com.wdtt.client.ui.motion.hapticClick
 import kotlinx.coroutines.launch
+
+private enum class WifiRequest { Enable, AddNetwork, Background }
 
 /**
  * «Пауза в доверенных сетях Wi‑Fi»: the switch, the list of networks and adding the
@@ -92,8 +96,8 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
         onDispose { if (registered) runCatching { cm?.unregisterNetworkCallback(callback) } }
     }
 
-    var addAfterPermission by remember { mutableStateOf(false) }
-    var backgroundAfterPermission by remember { mutableStateOf(false) }
+    var explanation by rememberSaveable { mutableStateOf<WifiRequest?>(null) }
+    var pending by rememberSaveable { mutableStateOf<WifiRequest?>(null) }
 
     fun addCurrent() {
         val now = TrustedWifi.read(context, requireBackground = false)
@@ -101,41 +105,70 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
         if (now.ssidKnown) scope.launch { lite.addTrustedSsid(now.ssid) }
     }
 
-    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    fun finishAccess() {
         refresh()
-    }
-    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        refresh()
-        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted && addAfterPermission) addCurrent()
-        if (granted && backgroundAfterPermission && !TrustedWifi.hasBackgroundPermission(context) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        ) {
-            backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        val action = pending
+        pending = null
+        if (wifiLocationAccess(context) == AccessState.Allowed) {
+            when (action) {
+                WifiRequest.Enable -> scope.launch { lite.saveTrustedWifi(true) }
+                WifiRequest.AddNetwork -> addCurrent()
+                else -> Unit
+            }
         }
-        addAfterPermission = false
-        backgroundAfterPermission = false
     }
 
-    /** Location first; the background access is a separate step (Android shows it on its own page). */
-    fun askAccess(wantBackground: Boolean, addAfter: Boolean) {
-        when {
-            !TrustedWifi.hasLocationPermission(context) -> {
-                addAfterPermission = addAfter
-                backgroundAfterPermission = wantBackground
-                locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { finishAccess() }
+    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        recordPermissionResult(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION, it)
+        finishAccess()
+    }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        grants.forEach { (permission, granted) -> recordPermissionResult(context, permission, granted) }
+        finishAccess()
+    }
+
+    // Background permission is requested separately, never as a follow-up prompt.
+    fun askAccess(action: WifiRequest) {
+        if (action == WifiRequest.Background || wifiLocationAccess(context) != AccessState.Allowed) {
+            explanation = action
+        } else if (action == WifiRequest.AddNetwork) addCurrent()
+        else scope.launch { lite.saveTrustedWifi(true) }
+    }
+    explanation?.let { action ->
+        val backgroundOnly = action == WifiRequest.Background
+        val requestBackground = backgroundOnly && Build.VERSION.SDK_INT == 29 &&
+            runtimeAccess(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != AccessState.Blocked
+        val guide = when {
+            requestBackground -> null
+            backgroundOnly -> AccessGuide.Background
+            wifiLocationAccess(context) in setOf(AccessState.Blocked, AccessState.Partial) -> AccessGuide.Location
+            else -> null
+        }
+        if (guide != null) {
+            SettingsGuide(guide, { explanation = null }) {
+                pending = action
+                runCatching { settings.launch(appAccessIntent(context)) }.onFailure {
+                    pending = null
+                    openAppAccess(context)
+                }
             }
-            wantBackground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !TrustedWifi.hasBackgroundPermission(context) ->
-                backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            addAfter -> addCurrent()
+        } else {
+            PermissionExplanation(
+                if (backgroundOnly) "Геолокация в фоне" else "Геолокация для Wi-Fi",
+                if (backgroundOnly) BACKGROUND_WHY else WIFI_WHY,
+                { explanation = null },
+            ) {
+                pending = action
+                if (requestBackground) backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                else locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SwitchLine("Пауза в доверенных сетях Wi‑Fi", enabled) { on ->
-            scope.launch { lite.saveTrustedWifi(on) }
-            if (on) askAccess(wantBackground = true, addAfter = false)
+        SwitchLine(wifiTarget.title, enabled) { on ->
+            if (on) askAccess(WifiRequest.Enable) else scope.launch { lite.saveTrustedWifi(false) }
         }
         Hint(
             if (enabled) "Приложение приостанавливает подключение в доверенных сетях Wi‑Fi.\nПосле выхода из сети подключение восстанавливается."
@@ -158,14 +191,14 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
                 text = if (wifi.ssidKnown) "Добавить текущую сеть «${wifi.ssid}»" else "Добавить текущую сеть",
                 variant = ArdttButtonVariant.Tonal,
                 enabled = wifi.connected && !already,
-                onClick = { askAccess(wantBackground = false, addAfter = true) },
+                onClick = hapticClick { askAccess(WifiRequest.AddNetwork) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (!background && TrustedWifi.hasLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (!background && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && wifiLocationAccess(context) == AccessState.Allowed) {
                 ArdttButton(
                     text = "Доступ к геолокации в фоновом режиме",
                     variant = ArdttButtonVariant.Tonal,
-                    onClick = { askAccess(wantBackground = true, addAfter = false) },
+                    onClick = hapticClick { askAccess(WifiRequest.Background) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

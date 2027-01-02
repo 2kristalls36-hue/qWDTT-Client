@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.wdtt.client.ui.components.layout.ArdttBottomAccessory
+import com.wdtt.client.ui.motion.hapticClick
+import com.wdtt.client.ui.motion.Haptic
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.clip
@@ -97,7 +99,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { ProfilesStore(context) }
-    val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
+    val storedProfiles by store.profiles.collectAsStateWithLifecycle(emptyList())
+    val profiles = remember(storedProfiles) { storedProfiles.sortedByDescending { it.pinned } }
     val activeId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
     val running by TunnelManager.running.collectAsStateWithLifecycle()
     val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
@@ -119,7 +122,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
 
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     fun use(id: String) {
-        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+        haptics.perform(Haptic.Click)
         com.wdtt.client.lite.TunnelActions.useProfile(context, context as? MainActivity, id) { problem ->
             Toast.makeText(context, com.wdtt.client.lite.TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()
         }
@@ -159,7 +162,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,
                 contentDescription = "Как работать с профилями",
                 variant = ArdttButtonVariant.Icon,
-                onClick = { guideOpen = true },
+                onClick = hapticClick { guideOpen = true },
             )
         },
         overlay = {
@@ -169,7 +172,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     com.wdtt.client.ui.components.control.ArdttBarButton(
                         text = "Добавить профиль",
                         icon = Icons.Outlined.Add,
-                        onClick = { addOpen = true },
+                        onClick = hapticClick { addOpen = true },
                     )
                 }
             }
@@ -225,7 +228,12 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                             active = p.id == activeId,
                             ping = pingShown(if (running && p.id == activeId) ping else 0L, direct).first,
                             // Let go without moving: that was a hold, not a tap.
-                            onClick = { if (order.held == null) detailsId = p.id },
+                            onClick = {
+                                if (order.held == null) {
+                                    haptics.perform(Haptic.Click)
+                                    detailsId = p.id
+                                }
+                            },
                             lifted = order.raised(p.id),
                         )
                     }
@@ -266,6 +274,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             onDismissRequest = { if (!busy) subscriptionInput = null },
             confirmAction = ArdttDialogAction("Загрузить", enabled = url.isNotBlank() && !busy, onClick = {
                 if (ProfileImport.isCallLink(url)) {
+                    haptics.perform(Haptic.Reject)
                     subscriptionInput = null
                     callLinkOffered = true
                     return@ArdttDialogAction
@@ -275,11 +284,13 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     val result = store.loadSubscription(url)
                     busy = false
                     result.onSuccess {
+                        haptics.perform(Haptic.Click)
                         // Its servers are checked like those of a link before anything is added.
                         subscriptionInput = null
                         pendingSubscription = it
                         pending = it.content
                     }.onFailure {
+                        haptics.perform(Haptic.Reject)
                         Toast.makeText(context, (it as? com.wdtt.client.SubscriptionError)?.message ?: "Не удалось загрузить подписку.", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -328,6 +339,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                         single != null -> "Профиль добавлен."
                         else -> "Профили добавлены."
                     }
+                    haptics.perform(Haptic.Confirm)
                     Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
                 }
             },
@@ -359,6 +371,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     store.deleteProfile(p.id)
                     if (p.id == activeId) settingsStore.saveCurrentProfile("", "")
                     ensureActive(context, settingsStore, store)
+                    haptics.perform(Haptic.Confirm)
                     deleting = null
                 }
             }),
@@ -431,7 +444,8 @@ internal fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (simple) Box(
+        if (profile.symbol != 0 || profile.pinned) ProfileMark(profile)
+        else if (simple) Box(
             Modifier
                 .size(12.dp)
                 .background(PingColors.of(ping) ?: if (active) scheme.primary else scheme.outline.copy(alpha = 0.3f), CircleShape),
@@ -445,7 +459,7 @@ internal fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long,
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // The answer of the server, once measured, stands by its address.
                 val quality = PingColors.of(ping)
-                if (!simple && quality != null) Box(Modifier.size(7.dp).background(quality, CircleShape))
+                if ((!simple || profile.symbol != 0 || profile.pinned) && quality != null) Box(Modifier.size(7.dp).background(quality, CircleShape))
                 Text(
                     PeerAddress.host(profile.peer),
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -467,7 +481,7 @@ private fun AddOption(icon: ImageVector, text: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = hapticClick(onClick))
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

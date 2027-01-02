@@ -6,6 +6,7 @@ import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.ProfilesStore
 import com.wdtt.client.SubscriptionError
 import com.wdtt.client.testing.FakeAndroidKeyStore
+import com.wdtt.client.ui.profiles.homeTitle
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
@@ -97,13 +98,25 @@ class ProfilesStoreTest {
             val first = store.profiles.first()
             assertEquals(listOf("А", "Б"), first.map { it.name })
             assertEquals(first.map { it.id }, loaded.content.profiles.map { ids[it.id] })
-            store.incrementProfileTraffic(first[1].id, 12.0)
+            val id = first[1].id
+            assertEquals(0, first[1].symbol)
+            store.personalize(id, 0, 2, true, newName = "Личное имя")
+            assertEquals("Б", store.getProfileOnce(id)!!.homeTitle())
+            store.personalize(id, 5, 2, true)
+            assertEquals("Личное имя", store.getProfileOnce(id)!!.homeTitle())
+            store.personalize(id, 24, 0xFF3377AA.toInt(), false, mapOf(24 to "В пути"))
+            assertEquals("В пути", store.getProfileOnce(id)!!.homeTitle())
+            store.incrementProfileTraffic(id, 12.0)
 
             list = """{"subscriptionName":"Сеть","profiles":[{"name":"Б2","peer":"203.0.113.2","password":"новый"}]}"""
             store.addSubscription(store.loadSubscription(url).getOrThrow())
             val kept = store.profiles.first().single()
             assertEquals(first[1].id, kept.id)
             assertEquals("Б2", kept.name)
+            assertEquals("В пути", kept.homeTitle())
+            assertEquals(0xFF3377AA.toInt(), kept.tint)
+            assertEquals("Б2", kept.copy(symbol = 0).homeTitle())
+            assertEquals("Б2", kept.copy(symbol = Int.MAX_VALUE).homeTitle())
             assertEquals("новый", kept.password)
             assertEquals(12.0, kept.trafficMb, 0.001)
             assertEquals(1, store.subscriptions.first().size)
@@ -113,6 +126,56 @@ class ProfilesStoreTest {
             store.deleteProfile(kept.id)
             assertTrue(store.subscriptions.first().isEmpty())
         }
+    }
+
+    @Test fun resetLooksUpOnlyThisAccountAndKeepsANameForOfflineUse() = runBlocking {
+        var body = """{"subscriptionName":"Сеть","profiles":[{"peer":"203.0.113.1","name":"А","password":"1"},{"peer":"203.0.113.1","name":"Б","password":"2"}]}"""
+        val (socket, url) = server { 200 to body }
+        socket.use {
+            store.addSubscription(store.loadSubscription(url).getOrThrow())
+            val (a, b) = store.profiles.first()
+            store.personalize(b.id, 4, 3, true, mapOf(4 to "Мой"), "Своё имя")
+            store.incrementProfileTraffic(b.id, 12.5)
+            val before = store.getProfileOnce(b.id)!!
+            body = """{"profiles":[{"peer":"203.0.113.1","name":"Другое","password":"1"}]}"""
+            assertEquals("Б", store.defaultProfileName(before).name)
+            body = """{"profiles":[{"peer":"203.0.113.1:56000","name":"С сервера","password":"2","workers":100}]}"""
+            val preview = store.defaultProfileName(before)
+            assertTrue(preview.fromServer)
+            assertEquals("С сервера", preview.name)
+            assertEquals(before, store.getProfileOnce(b.id))
+            store.personalize(b.id, 0, 0, false, emptyMap(), preview.name, refreshedName = preview.name)
+            val saved = store.getProfileOnce(b.id)!!
+            assertEquals(before.copy(name = preview.name, subscriptionProfileName = preview.name,
+                symbol = 0, tint = 0, pinned = false, iconNames = emptyMap()), saved)
+            assertEquals(a, store.getProfileOnce(a.id))
+            assertEquals("С сервера", saved.homeTitle())
+            socket.close()
+            store.personalize(b.id, 1, 1, true, newName = "Ещё раз")
+            val offline = store.defaultProfileName(store.getProfileOnce(b.id)!!)
+            assertTrue(!offline.fromServer)
+            assertEquals(preview.name, offline.name)
+        }
+    }
+
+    @Test fun buttonPreservesNameAndGivesCustomCaptionPriority() {
+        val local = p("local", "203.0.113.1", name = "  анна  борисова ").copy(symbol = 21)
+        assertEquals("анна  борисова", local.homeTitle())
+        assertEquals("анна  борисова", local.copy(iconNames = mapOf(21 to "  ", 22 to "Ключ")).homeTitle())
+        assertEquals("Офис VPN", local.copy(iconNames = mapOf(21 to "Офис VPN")).homeTitle())
+        assertEquals("Дом  2  /  Восток", local.copy(name = "Дом  2  /  Восток").homeTitle())
+        assertEquals("Дальний Восток", local.copy(symbol = 0, subscriptionProfileName = "Дальний Восток").homeTitle())
+        assertEquals("А. Б.", local.copy(name = "А. Б.").homeTitle())
+    }
+
+    @Test fun localProfileKeepsItsFirstNameWithoutChangingItsHomeLabel() = runBlocking {
+        val local = p("local", "203.0.113.3", name = "Первое")
+        store.saveProfile(local)
+        store.saveProfile(local.copy(name = "Второе"))
+        store.personalize(local.id, 0, 0, false, newName = "Третье")
+        val edited = store.getProfileOnce(local.id)!!
+        assertEquals("Третье", edited.homeTitle())
+        assertEquals("Первое", store.defaultProfileName(edited).name)
     }
 
     @Test fun subscriptionErrorsAreInWords() = runBlocking {

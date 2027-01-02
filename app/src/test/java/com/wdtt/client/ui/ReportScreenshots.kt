@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,6 +15,7 @@ import com.wdtt.client.report.RecordingAgreement
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,8 +38,12 @@ import com.wdtt.client.ui.home.LogsSheet
 import com.wdtt.client.ui.home.ReportSource
 import com.wdtt.client.ui.home.ReportSheet
 import com.wdtt.client.ui.home.ReportText
+import com.wdtt.client.ui.home.ReportTopic
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.After
+import com.wdtt.client.ui.motion.AppHaptics
+import com.wdtt.client.ui.motion.Haptic
+import com.wdtt.client.ui.motion.LocalAppHaptics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,6 +60,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w400dp-h860dp-xhdpi")
 class ReportScreenshots {
     @get:Rule val compose = createComposeRule()
+    private val felt = mutableListOf<Haptic>()
+    private val feedback = AppHaptics(null, { felt += it }) { true }
     private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
 
     @Before fun on() {
@@ -61,7 +69,7 @@ class ReportScreenshots {
         // The settings outlive a test.
         kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).run { saveReportConsent(false); saveRecordingGuideHidden(false) } }
     }
-    @After fun off() { ReportSender.available = false; com.wdtt.client.ui.home.ReportWindows.run { open.value = null; crash.value = false }; com.wdtt.client.ui.home.cutoutOverride = null; ReportRecorder.clear(context); CrashLog.clear(context); RawLog.clear(); kotlinx.coroutines.runBlocking { com.wdtt.client.report.SentReports.clear(context) } }
+    @After fun off() { ReportSender.available = false; com.wdtt.client.ui.home.ReportWindows.run { open.value = null; crash.value = false }; com.wdtt.client.ui.home.cutoutOverride = null; ReportRecorder.clear(context); CrashLog.clear(context); RawLog.clear(); kotlinx.coroutines.runBlocking { com.wdtt.client.report.SentReports.clear(context); com.wdtt.client.report.ReportAnswers.clear(context) } }
 
     private fun shot(name: String) = captureScreenRoboImage("build/outputs/roborazzi/report_$name.png")
 
@@ -77,7 +85,9 @@ class ReportScreenshots {
     private fun sheet(theme: String, source: ReportSource = ReportSource.Recording(ReportRecorder.Saved(0, 135_000)), send: suspend (String) -> ReportSender.Result = { ReportSender.Result.NoConnection }) = compose.setContent {
         ArdttTheme(theme) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                ReportSheet(source, onDismiss = {}, load = { report() }, send = send)
+                androidx.compose.runtime.CompositionLocalProvider(LocalAppHaptics provides feedback) {
+                    ReportSheet(source, onDismiss = {}, load = { report() }, send = send)
+                }
             }
         }
     }
@@ -88,17 +98,20 @@ class ReportScreenshots {
 
     private fun agree() = kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).saveReportConsent() }
 
-    @Test fun oneEntryWithTwoTabsAndTheConsentFirst() {
-        RawLog.add("[СЕТЬ] dial udp 203.0.113.1:56000: i/o timeout")
+    private val click = androidx.compose.ui.semantics.SemanticsActions.OnClick
+    private fun waitFor(what: androidx.compose.ui.test.SemanticsMatcher) = compose.waitUntil(5000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+    private fun press(text: String) { compose.onNode(hasText(text) and hasClickAction()).performSemanticsAction(click); settle() }
+    private fun named(name: String) = compose.onNodeWithContentDescription(name)
+    private fun back() { named(ReportText.BACK).performSemanticsAction(click); settle() }
+
+    @Test fun oneWindowAndTheConsentFirst() {
         journal()
-        compose.waitForIdle()
-        shot("journal")
-        compose.onNodeWithText(ReportText.TAB_RECORDS).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
-        shot("records_empty")
-        compose.onNodeWithText(ReportText.START).performClick()
         settle()
+        shot("feedback_empty")
+        press(ReportTopic.Screen.title)
+        waitFor(hasText(ReportText.START) and isEnabled())
+        shot("feedback_topic")
+        press(ReportText.START)
         // The agreement first; without the tick it cannot be accepted.
         assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
         compose.onNodeWithText(ReportText.AGREE).assertIsNotEnabled().performClick()
@@ -113,22 +126,66 @@ class ReportScreenshots {
         compose.mainClock.autoAdvance = false
         repeat(40) { if (compose.onAllNodes(never).fetchSemanticsNodes().isEmpty()) { compose.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(20) } }
         assertEquals(ReportRecorder.State.Idle, ReportRecorder.state.value)
-        compose.onAllNodes(hasText(ReportText.START)).let { all -> all[all.fetchSemanticsNodes().size - 1] }
-            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onAllNodes(hasText(ReportText.START)).let { all -> all[all.fetchSemanticsNodes().size - 1] }.performSemanticsAction(click)
         compose.waitUntil(5000) { ReportRecorder.state.value is ReportRecorder.State.On }
     }
 
-    /** Seen once with the mark on: the next recording starts at once; from its row it can be seen again. */
+    /** Seen once with the mark on: the next recording starts at once and says what it is about; from its row the film can be seen again. */
     @Test fun theGuideIsNotShownAgain() {
         agree()
         kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(context).saveRecordingGuideHidden(true) }
         journal("light")
-        compose.onNodeWithText(ReportText.TAB_RECORDS).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        settle()
+        press(ReportTopic.Other.title)
+        waitFor(hasText(ReportText.START) and isEnabled())
         compose.onNodeWithText(com.wdtt.client.ui.home.GuideText.TITLE).assertIsDisplayed()
-        compose.onNodeWithText(ReportText.START).performClick()
+        press(ReportText.START)
         compose.waitUntil(5000) { ReportRecorder.state.value is ReportRecorder.State.On }
         compose.onNodeWithText(com.wdtt.client.ui.home.GuideText.NEVER).assertDoesNotExist()
+        ReportRecorder.stop(context)
+        assertTrue("Что произошло: Другое" in ReportRecorder.read(context, ReportRecorder.saved.value.single()).joinToString("\n"))
+    }
+
+    /** What each tile needs: the journal, the crash if there is one, a recording. */
+    @Test fun eachTopicOpensWhatItNeeds() {
+        val open = com.wdtt.client.ui.home.ReportWindows.open
+        journal()
+        settle()
+        press(ReportTopic.Connection.title)
+        assertEquals(ReportSource.Journal(ReportTopic.Connection), open.value)
+        press(ReportTopic.Crash.title)
+        compose.onNodeWithText(ReportText.NO_CRASH).assertIsDisplayed()
+        press(ReportText.NO_RECORDING)
+        assertEquals(ReportSource.Journal(ReportTopic.Crash), open.value)
+        java.io.File(context.filesDir, "last_crash.txt").writeText("2026-12-28 21:24:13\nВерсия: 1.6.1b\n\nboom")
+        press(ReportTopic.Crash.title)
+        assertEquals(ReportSource.Crash, open.value)
+    }
+
+    @Test fun theJournalIsInTheMenu() {
+        RawLog.add("[СЕТЬ] dial udp 203.0.113.1:56000: i/o timeout")
+        journal()
+        settle()
+        named(ReportText.MORE).performSemanticsAction(click)
+        settle()
+        press(ReportText.JOURNAL_TITLE)
+        shot("journal")
+        press(ReportText.JOURNAL)
+        assertEquals(ReportSource.Journal(ReportTopic.Connection), com.wdtt.client.ui.home.ReportWindows.open.value)
+    }
+
+    /** «Назад» of the phone: a step back, and only from the first page out of the window. */
+    @Test fun backGoesOneStepBack() {
+        var closed = false
+        compose.setContent { ArdttTheme("dark") { LogsSheet(onDismiss = { closed = true }) } }
+        settle()
+        press(ReportTopic.Screen.title)
+        fun key() { androidx.test.espresso.Espresso.pressBackUnconditionally(); settle() }
+        key()
+        compose.onNodeWithText(ReportText.ENTRY).assertIsDisplayed()
+        assertTrue(!closed)
+        key()
+        assertTrue(closed)
     }
 
     private fun agreement(theme: String, name: String, accepted: Boolean = false) {
@@ -183,70 +240,52 @@ class ReportScreenshots {
         repeat(3) { i -> ReportRecorder.start(context, at + i * 7_000_000L); ReportRecorder.stop(context, at + i * 7_000_000L + 135_000 * (i + 1)) }
     }
 
-    @Test fun recordingsAreAListToOpenAndDelete() {
+    @Test fun recordingsAreAListToOpen() {
         three()
         journal()
-        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START)).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
+        settle()
         shot("records")
         val newest = ReportRecorder.saved.value.first()
-        compose.onNodeWithContentDescription(ReportText.REMOVE + " " + ReportText.day(newest.since)).performClick()
-        compose.waitForIdle()
-        // Not sent: asked first.
-        assertEquals(3, ReportRecorder.saved.value.size)
-        settle()
-        // The pictures put the older window on top; on a device the one added last is over the others.
-        fun has(v: android.view.View, text: String): Boolean = (v as? androidx.compose.ui.node.RootForTest)?.semanticsOwner
-            ?.let { o -> fun walk(n: androidx.compose.ui.semantics.SemanticsNode): Boolean =
-                n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().any { it.text == text } || n.children.any(::walk)
-                walk(o.unmergedRootSemanticsNode) } == true ||
-            (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).any { has(g.getChildAt(it), text) } } == true
-        val windows = android.view.inspector.WindowInspector.getGlobalWindowViews()
-        assertEquals(windows.size - 1, windows.indexOfFirst { has(it, ReportText.REMOVE_BODY) })
-        assertTrue(windows.indexOfFirst { has(it, ReportText.ENTRY) } < windows.size - 1)
-        shot("remove")
-        compose.onNodeWithText(ReportText.DELETE).performClick()
-        compose.waitForIdle()
-        assertEquals(2, ReportRecorder.saved.value.size)
-        compose.onNodeWithContentDescription("${ReportText.SEND} ${ReportText.day(ReportRecorder.saved.value.first().since)}").performClick()
-        assertEquals(ReportSource.Recording(ReportRecorder.saved.value.first()), com.wdtt.client.ui.home.ReportWindows.open.value)
+        named("Запись, ${ReportText.day(newest.since)}").performScrollTo().performSemanticsAction(click)
+        assertEquals(ReportSource.Recording(newest), com.wdtt.client.ui.home.ReportWindows.open.value)
     }
 
-    /** Pressed, written and seen in the same place; the report takes it from there. */
-    @Test fun aCommentIsWrittenInTheList() {
+    /** A recording is deleted from its report, away from «Отправить», and only after a question. */
+    @Test fun aRecordingIsDeletedFromItsReport() {
         three()
-        journal()
-        val top = { compose.onNodeWithText(ReportText.ENTRY).fetchSemanticsNode().positionInRoot.y }
-        compose.waitForIdle()
-        val journalTop = top()
-        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START)).fetchSemanticsNodes().isNotEmpty() }
-        settle()
-        assertEquals("one height for both tabs", journalTop, top(), 1f)
         val one = ReportRecorder.saved.value.first()
-        val field = "${ReportText.COMMENT_TITLE} ${ReportText.day(one.since)}"
-        compose.onNodeWithContentDescription(field).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        sheet("dark", ReportSource.Recording(one))
         settle()
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("После поворота экрана панель вкладок не отвечает")) }
+        named(ReportText.REMOVE).performSemanticsAction(click)
         settle()
-        compose.onNodeWithText(ReportText.SAVE).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        settle()
-        assertEquals("После поворота экрана панель вкладок не отвечает", ReportRecorder.words.value[one])
-        shot("records_comment")
+        assertEquals(3, ReportRecorder.saved.value.size)
+        compose.onNodeWithText(ReportText.REMOVE_BODY).assertIsDisplayed()
+        press(ReportText.DELETE)
+        assertEquals(2, ReportRecorder.saved.value.size)
+        assertTrue(one !in ReportRecorder.saved.value)
     }
 
-    /** Alone: the pictures put the older window over the newer one. */
-    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
-    fun theWindowOfTheComment() {
-        var saved: String? = null
-        compose.setContent {
-            ArdttTheme("light") { com.wdtt.client.ui.home.CommentDialog("После поворота экрана панель вкладок не отвечает", onSave = { saved = it }, onCancel = {}) }
-        }
+    /** What is written in the report stays with the recording, sent or not. */
+    @Test fun aCommentStaysWithTheRecording() {
+        three()
+        val one = ReportRecorder.saved.value.first()
+        sheet("light", ReportSource.Recording(one))
         settle()
-        shot("comment_dialog")
-        compose.onNodeWithText(ReportText.SAVE).performClick()
-        assertEquals("После поворота экрана панель вкладок не отвечает", saved)
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("Панель вкладок не отвечает")) }
+        settle()
+        assertEquals("Панель вкладок не отвечает", ReportRecorder.words.value[one])
+    }
+
+    /** While it is being recorded the other topics wait. */
+    @Test fun aRecordingGoesOn() {
+        ReportRecorder.start(context)
+        compose.mainClock.autoAdvance = false
+        journal()
+        repeat(6) { compose.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        shot("feedback_recording")
+        compose.onNodeWithText(ReportTopic.Screen.title).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(ReportText.STOP).performSemanticsAction(click)
+        assertTrue(com.wdtt.client.ui.home.ReportWindows.open.value is ReportSource.Recording)
     }
 
     @Test fun theReportOpensWithTheCommentOfTheList() {
@@ -261,7 +300,7 @@ class ReportScreenshots {
     /** What cannot be prepared is not sent, and the app stays open. */
     @Test fun aReportThatFailsDoesNotCloseTheApp() {
         compose.setContent {
-            ArdttTheme("light") { ReportSheet(ReportSource.Journal, onDismiss = {}, load = { throw ExceptionInInitializerError(IllegalStateException("x")) }) }
+            ArdttTheme("light") { ReportSheet(ReportSource.Journal(ReportTopic.Connection), onDismiss = {}, load = { throw ExceptionInInitializerError(IllegalStateException("x")) }) }
         }
         compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.NOT_READY)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(ReportText.SEND).assertIsNotEnabled()
@@ -283,6 +322,93 @@ class ReportScreenshots {
         assertEquals(gone.until - gone.since, line.length)
     }
 
+    @Test fun noticeOpensCachedReplyOffline() {
+        val reports = com.wdtt.client.report.SentReports
+        val answers = com.wdtt.client.report.ReportAnswers
+        val message = "Исправили сбой при открытии настроек. Проверьте экран после обновления."
+        kotlinx.coroutines.runBlocking {
+            reports.add(context, com.wdtt.client.report.SentReports.Entry(12, 1798530880000L,
+                com.wdtt.client.report.SentReports.Kind.Journal, 0L, "Не открываются настройки"))
+            val item = org.json.JSONObject().put("n", 12).put("state", "Fixed").put("url", "")
+                .put("version", "1.6.2b №38").put("comment", message).put("new", true)
+                .put("taken", 1798534480000L).put("done", 1798620880000L)
+            java.io.File(context.filesDir, "reports_answers.txt").writeText(org.json.JSONArray().put(item).toString())
+            answers.refresh(context, setOf(12)) { "[]" }
+        }
+        com.wdtt.client.MainActivity.pendingReport.value = 12
+        compose.setContent {
+            ArdttTheme("dark") { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { LogsSheet(onDismiss = {}) } }
+        }
+        waitFor(hasText(message, substring = true))
+        settle()
+        shot("reply")
+        assertTrue(answers.fresh.value.isEmpty())
+        compose.onNode(hasText(ReportText.ANSWER_OPEN)).assertDoesNotExist()
+        press("Проблема осталась")
+        assertEquals(ReportSource.Journal(ReportTopic.Other, 12), com.wdtt.client.ui.home.ReportWindows.open.value)
+    }
+
+    @Test fun answersDark() = answers("dark", "answers")
+
+    @Test fun answersLight() = answers("light", "answers_light")
+
+    @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    fun answersOnANarrowPhone() = answers("light", "answers_narrow")
+
+    @Test fun answersInTheSimpleMode() = answers("dark", "answers_simple", simple = true)
+
+    @Test fun answersInTheSimpleModeLight() = answers("light", "answers_simple_light", simple = true)
+
+    /** The newest answer on top, the report with its way, the whole history. */
+    private fun answers(theme: String, name: String, simple: Boolean = false) {
+        val at = 1_798_530_880_000L
+        fun card(title: String, more: String) = """{"title":"$title","user":{"login":"2kristalls36-hue"},"html_url":"https://github.com/2kristalls36-hue/qWDTT-Client/issues/9",$more}"""
+        kotlinx.coroutines.runBlocking {
+            com.wdtt.client.report.SentReports.run {
+                val recording = com.wdtt.client.report.SentReports.Kind.Recording
+                add(context, com.wdtt.client.report.SentReports.Entry(6, at - 260_000_000, com.wdtt.client.report.SentReports.Kind.Journal, 0, ""))
+                add(context, com.wdtt.client.report.SentReports.Entry(7, at - 170_000_000, recording, 48_000, "Панель вкладок не отвечает после поворота экрана"))
+                add(context, com.wdtt.client.report.SentReports.Entry(8, at - 80_000_000, recording, 135_000, "Подключение пропадает в метро"))
+                add(context, com.wdtt.client.report.SentReports.Entry(9, at, com.wdtt.client.report.SentReports.Kind.Journal, 0, ""))
+            }
+            com.wdtt.client.report.ReportAnswers.refresh(context, setOf(6, 7, 8, 9)) {
+                "[" + card("Отчёт №8: взят в работу", "\"state\":\"open\"") + "," +
+                    card("Отчёт №7: панель вкладок", "\"state\":\"closed\",\"milestone\":{\"title\":\"1.6.2\"}") + "," +
+                    card("Отчёт №6: вопрос", "\"state\":\"closed\"") + "]"
+            }
+        }
+        compose.setContent {
+            ArdttTheme(theme) { androidx.compose.runtime.CompositionLocalProvider(LocalSimpleMode provides simple) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { LogsSheet(onDismiss = {}) } } }
+        }
+        waitFor(hasText(ReportText.FRESH))
+        settle()
+        shot(name)
+        // The newest answer is on top; seen, it gives way to the next one.
+        named("${ReportText.FRESH}. Отчёт №8").performSemanticsAction(click)
+        settle()
+        compose.onNodeWithText("Отчёт взят в работу.").assertIsDisplayed()
+        back()
+        assertEquals(setOf(6, 7), com.wdtt.client.report.ReportAnswers.fresh.value)
+        named("${ReportText.FRESH}. Отчёт №7").performSemanticsAction(click)
+        settle()
+        shot("${name}_card")
+        compose.onNodeWithText("Панель вкладок.\nИсправлено в версии 1.6.2.").assertIsDisplayed()
+        press(ReportText.ANSWER_OPEN)
+        val app = org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>())
+        assertEquals("https://github.com/2kristalls36-hue/qWDTT-Client/issues/9", app.nextStartedActivity?.dataString)
+        back()
+        // The list shows a status but not the reply. Only opening the report marks it read.
+        named(ReportText.HISTORY_OPEN).performSemanticsAction(click)
+        settle()
+        shot("${name}_all")
+        assertEquals(setOf(6), com.wdtt.client.report.ReportAnswers.fresh.value)
+        named("Отчёт №6").performScrollTo().assert(androidx.compose.ui.test.hasStateDescription("Журнал, рассмотрен"))
+        named("Отчёт №6").performSemanticsAction(click)
+        settle()
+        press("Проблема осталась")
+        assertEquals(ReportSource.Journal(ReportTopic.Other, 6), com.wdtt.client.ui.home.ReportWindows.open.value)
+    }
+
     @Test fun historyDark() = history("dark", "history")
 
     @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
@@ -296,12 +422,13 @@ class ReportScreenshots {
                 add(context, com.wdtt.client.report.SentReports.Entry(3, at + 8_700_000, com.wdtt.client.report.SentReports.Kind.Journal, 0, ""))
             }
         }
+        three()
         journal(theme)
-        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Отчёт №3", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
+        settle()
+        named(ReportText.HISTORY_OPEN).performSemanticsAction(click)
+        settle()
         shot(name)
-        compose.onNodeWithContentDescription(ReportText.HISTORY_TITLE).performScrollTo().performClick()
+        named(ReportText.HISTORY_TITLE).performSemanticsAction(click)
         settle()
         compose.onNodeWithText(ReportText.HISTORY_BODY).assertIsDisplayed()
         compose.onNodeWithText(ReportText.HISTORY_CLEAR).performClick()
@@ -316,18 +443,16 @@ class ReportScreenshots {
     private fun recordsLight(name: String) {
         three()
         journal("light")
-        compose.onNodeWithText(ReportText.TAB_RECORDS, substring = true).performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText(ReportText.START)).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
+        settle()
         shot(name)
     }
 
     @Test fun previewLight() { sheet("light"); compose.waitForIdle(); shot("sheet_light")
-        compose.onNodeWithText(ReportText.FULL_TEXT).performClick()
+        named(ReportText.FULL_TEXT).performClick()
         compose.waitForIdle()
         shot("full_text")
         compose.onNodeWithText("Способ подключения", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(ReportText.BACK).performClick()
+        named(ReportText.BACK).performClick()
         compose.onNodeWithText(ReportText.SEND).assertIsDisplayed()
     }
 
@@ -336,6 +461,7 @@ class ReportScreenshots {
         compose.onNodeWithText(ReportText.SEND).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(ReportText.NO_CONNECTION + ReportText.KEPT).assertIsDisplayed()
+        assertEquals(listOf(Haptic.Reject), felt)
         shot("no_connection")
     }
 
@@ -345,9 +471,17 @@ class ReportScreenshots {
         compose.onNodeWithText(ReportText.SEND).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Отчёт №12 отправлен").assertIsDisplayed()
+        assertEquals(listOf(Haptic.Confirm), felt)
         // What was shown is what went.
         assertEquals((listOf("Что произошло: —") + report().lines).joinToString("\n"), text)
         shot("sent")
+    }
+
+    @Test fun refusedReportHasOneFailureSignal() {
+        sheet("dark", send = { ReportSender.Result.Refused })
+        compose.onNodeWithText(ReportText.SEND).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(Haptic.Reject), felt)
     }
 
     @Test fun tapsAreRecordedAndTheIslandEndsTheRecording() {
@@ -356,7 +490,7 @@ class ReportScreenshots {
         compose.setContent { ArdttTheme("dark") { AppRoot(SettingsStore(context)) } }
         compose.mainClock.advanceTimeBy(1500)
         shot("mark_home")
-        compose.onNode(hasText("Настройки") and hasClickAction()).performTouchInput { click() }
+        compose.onNode((hasText("Настройки") or hasContentDescription("Настройки")) and hasClickAction()).performTouchInput { click() }
         compose.mainClock.advanceTimeBy(2500)
         shot("mark_settings")
         ReportRecorder.flush()
@@ -377,7 +511,7 @@ class ReportScreenshots {
             compose.setContent { ArdttTheme("light") { AppRoot(SettingsStore(context)) } }
             compose.mainClock.advanceTimeBy(1500)
             shot("island_camera")
-            compose.onNode(hasText("Профили") and hasClickAction()).performTouchInput { click() }
+            compose.onNode((hasText("Профили") or hasContentDescription("Профили")) and hasClickAction()).performTouchInput { click() }
             compose.mainClock.advanceTimeBy(2500)
             shot("island_profiles")
             val island = compose.onNodeWithContentDescription(ReportText.STOP).fetchSemanticsNode().boundsInRoot

@@ -59,6 +59,7 @@ class ExpiryWarningWorker(context: Context, params: WorkerParameters) : Coroutin
             if (info.expiresAt <= 0L || info.expiresAt * 1000 <= System.currentTimeMillis()) continue
             val left = SubscriptionText.daysLeft(info.expiresAt, LocalDate.now(zone), zone)
             if (left > warnDays) continue
+            NoticeHistory.record(ctx, NoticeHistory.Kind.Expiry, profile.id, info.expiresAt.toString())
             if (lite.warnedFor(profile.id) == info.expiresAt) continue
             val text = SubscriptionText.view(info, warnDays).hint
             if (notify(ctx, profile.id, profile.name.ifBlank { "Профиль" }, text)) {

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.wdtt.client.ui.components.layout.ArdttBottomAccessory
+import com.wdtt.client.ui.motion.hapticClick
 import com.wdtt.client.ui.theme.liteCard
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
@@ -91,18 +92,22 @@ import java.util.Locale
 internal data class AppItem(val packageName: String, val name: String, val system: Boolean)
 
 /**
- * The installed apps for «Обход», kept in memory: read in the background soon after the app
- * starts and again whenever the screen opens (an app may have been installed meanwhile),
- * so the list is there at once instead of after the seconds reading every app's name can
- * take (a Huawei phone with many apps). The icons read for its rows are kept too.
+ * «Обход» reads installed apps on entry. The full interface also prefetches the list
+ * after launch so even a phone with many apps can display the first rows immediately.
  */
 internal object InstalledApps {
     private val state = kotlinx.coroutines.flow.MutableStateFlow<Result<List<AppItem>>?>(null)
     val list: kotlinx.coroutines.flow.StateFlow<Result<List<AppItem>>?> = state
     private val lock = kotlinx.coroutines.sync.Mutex()
     private var readAt = 0L
-    private val icons = object : android.util.LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+    private const val FULL_ICON_BYTES = 8 * 1024 * 1024
+    private const val SIMPLE_ICON_BYTES = 2 * 1024 * 1024
+    private val icons = object : android.util.LruCache<String, ImageBitmap>(FULL_ICON_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+
+    fun setSimpleMode(simple: Boolean) {
+        icons.resize(if (simple) SIMPLE_ICON_BYTES else FULL_ICON_BYTES)
     }
 
     /** Reads the list again, unless it was read a moment ago (two callers at once read it once). */
@@ -231,13 +236,13 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,
                 contentDescription = "Как настроить обход",
                 variant = ArdttButtonVariant.Icon,
-                onClick = { guideOpen = true },
+                onClick = hapticClick { guideOpen = true },
             )
             ArdttButton(
                 icon = com.wdtt.client.ui.components.icons.TransferIcon,
                 contentDescription = "Экспорт и импорт",
                 variant = ArdttButtonVariant.Icon,
-                onClick = { transferOpen = true },
+                onClick = hapticClick { transferOpen = true },
             )
         },
         overlay = {
@@ -260,6 +265,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                             ArdttChoiceChip(
                                 label = "С поддоменами",
                                 selected = subdomains,
+                                canDeselect = true,
                                 enabled = true,
                                 onClick = { subdomains = !subdomains },
                             )
@@ -290,7 +296,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
     ) { top ->
         // One band for all stubs, sweeping left to right; only while loading, so the
         // loaded list is not redrawn every frame.
-        val shift = if (result == null && shown) {
+        val shift = if (result == null && shown && !com.wdtt.client.ui.LocalSimpleMode.current) {
             val shimmerT = androidx.compose.animation.core.rememberInfiniteTransition(label = "appsLoading")
             shimmerT.animateFloat(
                 -400f, 1400f,

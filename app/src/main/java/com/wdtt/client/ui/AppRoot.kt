@@ -54,18 +54,27 @@ internal const val KEEP_PAGES_STEP_MS = 300L
 
 @Composable
 fun AppRoot(settingsStore: SettingsStore) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
+    val startup = com.wdtt.client.lite.StartupSettings
+    val simpleSaved by lite.simpleMode.collectAsState(null)
+    val simple = simpleSaved ?: startup.simpleMode ?: false
+    val glassOn = !simple
     var route by rememberSaveable { mutableStateOf(Routes.HOME) }
     var openInterface by rememberSaveable { mutableStateOf(false) }
     val pageOrder = listOf(Routes.HOME, Routes.PROFILES, Routes.APPS, Routes.SETTINGS)
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = pageOrder.indexOf(route).coerceAtLeast(0)) { pageOrder.size }
     // Position of the tab bar droplet, in tabs; the page strip is kept at the same place.
     var dropletPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageOrder.indexOf(route).coerceAtLeast(0).toFloat()) }
-    // How many screens beside the shown one stay composed: none with the first frame, then
-    // one more every few frames until all are (see the pager below).
+    // Keep visited screens in the pager, including their drafts and ongoing operations.
+    // In simple mode the other pages are empty until the first visit.
     var keptPages by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        // Nothing heavy is made while the welcome film runs.
+    androidx.compose.runtime.LaunchedEffect(simple) {
         welcomeOver()
+        if (simple) {
+            keptPages = pageOrder.lastIndex
+            return@LaunchedEffect
+        }
         kotlinx.coroutines.delay(KEEP_PAGES_AFTER_MS)
         while (keptPages < pageOrder.size - 1) {
             keptPages++
@@ -94,7 +103,6 @@ fun AppRoot(settingsStore: SettingsStore) {
             jump = null
         }
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val update by com.wdtt.client.lite.AppUpdate.available.collectAsState()
     androidx.compose.runtime.LaunchedEffect(Unit) {
         // The version the update notification told about is installed: the notice goes.
@@ -113,7 +121,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         } ?: return@LaunchedEffect
         if (com.wdtt.client.lite.AppUpdate.LaunchOffer.claim()) updateOffer = found
     }
-    updateOffer?.takeIf { !WelcomeShow.open }?.let { release ->
+    updateOffer?.takeIf { !WelcomeShow.open && !com.wdtt.client.lite.StartupSettings.loading }?.let { release ->
         com.wdtt.client.ui.components.surface.ArdttDialog(
             title = "Доступно обновление",
             onDismissRequest = { updateOffer = null },
@@ -138,22 +146,19 @@ fun AppRoot(settingsStore: SettingsStore) {
             }
         }
     }
-    // The installed apps read in the background once the first screen is up, so «Обход»
-    // shows its list at once.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    // Only prefetch the list for the full interface. AppsScreen also refreshes it on entry.
+    androidx.compose.runtime.LaunchedEffect(simple) {
+        com.wdtt.client.ui.apps.InstalledApps.setSimpleMode(simple)
+        if (simple) return@LaunchedEffect
         welcomeOver()
         kotlinx.coroutines.delay(1500)
         com.wdtt.client.ui.apps.InstalledApps.refresh(context)
     }
-    val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
-    // Until the settings are read here, as they were read at the start (see StartupSettings).
-    val startup = com.wdtt.client.lite.StartupSettings
-    val simpleSaved by lite.simpleMode.collectAsState(null)
-    val glassOn = !(simpleSaved ?: startup.simpleMode ?: false)
     val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val backdrop = androidx.compose.runtime.remember(glassLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(glassLayer) }
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
-    val hapticsOn by lite.haptics.collectAsState(true)
+    // Stay quiet until the saved preference is known, including on a cold start.
+    val hapticsOn by lite.haptics.collectAsState(false)
     // Motion in the background (the dot waves): not with the system's animations off or in
     // battery saver.
     val animationsOn = androidx.compose.runtime.remember {
@@ -194,7 +199,8 @@ fun AppRoot(settingsStore: SettingsStore) {
     androidx.compose.runtime.LaunchedEffect(incoming) { if (incoming != null) route = Routes.PROFILES }
     // The update notification opens the settings at «Обновления» (see SettingsScreen).
     val openUpdates by com.wdtt.client.MainActivity.pendingUpdates
-    androidx.compose.runtime.LaunchedEffect(openUpdates) { if (openUpdates) route = Routes.SETTINGS }
+    val report by com.wdtt.client.MainActivity.pendingReport
+    androidx.compose.runtime.LaunchedEffect(openUpdates, report) { if (openUpdates || report != null) route = Routes.SETTINGS }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
     ) {
@@ -209,7 +215,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     val tunnelPaused by com.wdtt.client.TunnelManager.trustedPause.collectAsState()
     val travelling = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     travelling.value = tunnelPaused == null && (tunnelOn || tunnelConnecting || tunnelReconnecting)
-    val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling, still = powerSave)
+    val festive = com.wdtt.client.ui.festive.rememberFestive(power, travelling, still = powerSave || simple)
     // Switches and the settings lens take the colour of the power level; it flows on a change.
     val recording by com.wdtt.client.report.ReportRecorder.state.collectAsState()
     val levelAccent = com.wdtt.client.ui.home.switchAccent(power, festive.active)
@@ -223,7 +229,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         com.wdtt.client.ui.motion.LocalPowerSave provides powerSave,
         com.wdtt.client.ui.components.layout.LocalScreenShape provides screenShape,
         com.wdtt.client.ui.components.layout.LocalBarDocked provides !glassOn,
-        LocalSimpleMode provides !glassOn,
+        LocalSimpleMode provides simple,
         com.wdtt.client.ui.home.LocalIslandRoom provides com.wdtt.client.ui.home.islandRoom(
             com.wdtt.client.report.ReportSender.available && recording is com.wdtt.client.report.ReportRecorder.State.On,
         ),
@@ -236,7 +242,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().underWelcome().glassBackdropSource(backdrop)) {
         ArdttBackdrop(
-            Modifier.fillMaxSize(), level = power, animate = animationsOn && !powerSave && !WelcomeShow.covers,
+            Modifier.fillMaxSize(), level = power, animate = !simple && animationsOn && !powerSave && !WelcomeShow.covers,
             lit = glassOn && tunnelOn && !tunnelConnecting && tunnelPaused == null,
         )
         // From the button: only where it is.
@@ -246,7 +252,7 @@ fun AppRoot(settingsStore: SettingsStore) {
         // content itself does not swipe between screens (lists and sliders keep the gesture).
         // The screens stay composed once made (see LocalScreenShown): a tab opens as it was
         // left, at once, instead of being made again from default values in front of the user.
-        // The others are made one by one a little after the start, not with the first frame.
+        // The full interface prepares the others one by one a little after the start.
         androidx.compose.foundation.pager.HorizontalPager(
             state = pager,
             userScrollEnabled = false,
@@ -259,10 +265,13 @@ fun AppRoot(settingsStore: SettingsStore) {
                     kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 0.999f || jump?.to == page
                 }
             }
+            var visited by androidx.compose.runtime.remember { mutableStateOf(false) }
+            if (simple && !shown && !visited) return@HorizontalPager
             // A screen that goes out of view gives up the keyboard (the search of «Обход»).
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
             var wasShown by androidx.compose.runtime.remember { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(shown) {
+                if (shown) visited = true
                 if (!shown && wasShown) focus.clearFocus()
                 wasShown = shown
             }
@@ -304,7 +313,9 @@ fun AppRoot(settingsStore: SettingsStore) {
                 }
                 // Wide windows: lists and settings in one column in the middle (Adaptive).
                 Routes.PROFILES -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.profiles.ProfilesScreen(settingsStore) }
-                Routes.SETTINGS -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.home.SettingsScreen(openInterface) { openInterface = false } }
+                Routes.SETTINGS -> com.wdtt.client.ui.components.layout.AdaptiveColumn {
+                    com.wdtt.client.ui.home.SettingsScreen(openInterface, onOpenBypass = { route = Routes.APPS }) { openInterface = false }
+                }
                 else -> com.wdtt.client.ui.components.layout.AdaptiveColumn { com.wdtt.client.ui.apps.AppsScreen(settingsStore) }
             }
             }
@@ -330,7 +341,7 @@ fun AppRoot(settingsStore: SettingsStore) {
                 com.wdtt.client.lite.PowerLevel.Balanced -> com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
                 // New Year: garland lights instead of the neon, the tab glints warm.
                 com.wdtt.client.lite.PowerLevel.Maximum -> if (festive.active) com.wdtt.client.ui.components.layout.NavAccent.Sheen(levelColors.accent)
-                    else com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.neon)
+                    else com.wdtt.client.ui.components.layout.NavAccent.Neon(levelColors.letters)
             },
         )
         // Simple mode turned on for a weak device: told once, on the main screen.

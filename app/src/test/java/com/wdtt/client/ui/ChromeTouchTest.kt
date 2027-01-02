@@ -203,14 +203,22 @@ class BottomAccessoryLineTest {
         val lite = com.wdtt.client.lite.LiteSettings(compose.activity)
         kotlinx.coroutines.runBlocking { lite.saveSimpleMode(!floating) }
         settle()
-        // The pages beside the main one are made a little after the start.
+        // In the full interface these pages are ready even before the first visit.
         compose.mainClock.advanceTimeBy(KEEP_PAGES_AFTER_MS + 4 * KEEP_PAGES_STEP_MS)
         settle()
         val bar = compose.onNode(androidx.compose.ui.test.hasTestTag("tabBar"), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertEquals("tab bar has a side margin", floating, bar.left > 0f)
+        if (!floating) {
+            compose.tab("Профили").performClick()
+            settle()
+        }
         val add = compose.onNode(androidx.compose.ui.test.hasText("Добавить профиль") and androidx.compose.ui.test.hasClickAction())
             .fetchSemanticsNode().boundsInRoot
+        if (!floating) {
+            compose.tab("Обход").performClick()
+            settle()
+        }
         val search = compose.onNode(androidx.compose.ui.test.hasContentDescription("Поиск"), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertEquals("tops differ", search.top, add.top, 1.5f)

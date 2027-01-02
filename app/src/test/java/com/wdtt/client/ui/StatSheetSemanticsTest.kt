@@ -57,6 +57,12 @@ class StatSheetSemanticsTest {
 
     @Test fun timeHeaderIsHeading() = headerIsHeading(StatKind.Time)
     @Test fun trafficHeaderIsHeading() = headerIsHeading(StatKind.Traffic)
+    @Test fun pingIncludesSessionPauses() {
+        render(StatKind.Ping)
+        compose.onNode(hasText("Пауз за сеанс")).assertExists()
+        compose.onNode(hasText("Всего на паузе")).assertExists()
+    }
+
     @Test fun pingHeaderIsHeading() = headerIsHeading(StatKind.Ping)
 
     private fun headerIsHeading(kind: StatKind) {

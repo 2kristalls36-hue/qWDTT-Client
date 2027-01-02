@@ -82,7 +82,7 @@ internal object GlowDrift {
         r = 1.10f * (1f + 0.07f * wave(t, 19f, 0.4f)),
     )
 
-    fun pink(t: Float) = Glow(
+    fun side(t: Float) = Glow(
         x = 0.98f + 0.08f * wave(t, 27f, 2.0f) + 0.04f * wave(t, 13f, 0.2f),
         y = 0.42f + 0.14f * wave(t, 37f, 1.1f) + 0.04f * wave(t, 21f, 2.7f),
         r = 0.80f * (1f + 0.09f * wave(t, 23f, 1.8f)),
@@ -97,10 +97,12 @@ internal object GlowDrift {
 
 internal data class GlowColors(val top: Color, val bottom: Color, val middle: Color)
 
-internal fun glowColors(level: PowerLevel): GlowColors = when (level) {
+internal fun glowColors(level: PowerLevel, festive: Boolean = false): GlowColors = when (level) {
     PowerLevel.Stable -> GlowColors(Color(0xFF2465D4), Color(0xFF2476AA), Color(0xFF129AAE))
     PowerLevel.Balanced -> GlowColors(Color(0xFF14834E), Color(0xFF167565), Color(0xFF35A977))
-    PowerLevel.Maximum -> GlowColors(Color(0xFFB026FF), Color(0xFF3D5AFE), Color(0xFFFF2BD6))
+    // The New Year decoration keeps its own (the owner's choice).
+    PowerLevel.Maximum -> if (festive) GlowColors(Color(0xFFB026FF), Color(0xFF3D5AFE), Color(0xFFFF2BD6))
+        else GlowColors(Color(0xFF6D6BFF), Color(0xFF12B5B0), Color(0xFF25C274))
 }
 
 /** Interpolate hue and opacity together, reading animation state only during drawing. */
@@ -112,14 +114,19 @@ fun ArdttBackdrop(
     /** The tunnel works: the glows are a little brighter (the owner's choice, 1.6.0). */
     lit: Boolean = false,
 ) {
-    val colors = glowColors(level)
+    val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
+    val colors = glowColors(level, festive)
     val dark = isDarkSurface()
     val duration = if (animate) 800 else 0
     val top = animateColorAsState(colors.top, tween(duration), label = "top glow")
     val bottom = animateColorAsState(colors.bottom, tween(duration), label = "bottom glow")
     val middle = animateColorAsState(colors.middle, tween(duration), label = "middle glow")
+    // The northern lights are quiet, the page stays nearly white; the New Year ones are the strongest.
     val strength = animateFloatAsState(
-        if (level == PowerLevel.Maximum) 1f else 0f, tween(duration), label = "wallpaper",
+        if (level == PowerLevel.Maximum && festive) 1f else 0f, tween(duration), label = "wallpaper",
+    )
+    val quiet = animateFloatAsState(
+        if (level == PowerLevel.Maximum && !festive) 0.8f else 1f, tween(duration), label = "wallpaper quiet",
     )
     val lamp = animateFloatAsState(if (lit) 1f else 0f, tween(if (animate) 1100 else 0), label = "lamp")
     val brush = rememberBackdropBrush()
@@ -148,11 +155,11 @@ fun ArdttBackdrop(
             .background(brush),
     ) {
         fun opacity(normal: Float, maximum: Float) =
-            androidx.compose.ui.util.lerp(normal, maximum, strength.value) * (1f + GLOW_LAMP * lamp.value)
+            androidx.compose.ui.util.lerp(normal, maximum, strength.value) * quiet.value * (1f + GLOW_LAMP * lamp.value)
         val t = time.floatValue
         fun at(g: GlowDrift.Glow) = Offset(size.width * g.x, size.height * g.y)
         val v = GlowDrift.violet(t)
-        val p = GlowDrift.pink(t)
+        val p = GlowDrift.side(t)
         val b = GlowDrift.blue(t)
         glow(top.value, if (dark) opacity(0.17f, 0.23f) else opacity(0.10f, 0.14f), at(v), size.width * v.r)
         glow(middle.value, if (dark) opacity(0.08f, 0.14f) else opacity(0.055f, 0.09f), at(p), size.width * p.r)

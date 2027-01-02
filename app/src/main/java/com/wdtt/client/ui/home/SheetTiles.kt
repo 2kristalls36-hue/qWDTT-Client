@@ -71,7 +71,7 @@ import com.wdtt.client.ui.components.surface.ArdttSheetDefaults
 /**
  * Fallback share of the screen (55 %) for the home-screen sheets (time, traffic, ping,
  * whitelists) when the position of the stats tiles is unknown. On the home screen the sheet
- * rises up to 12 dp below the bottom edge of the stats tiles, keeping «Время», «Трафик» and
+ * rises up to a little under the stats tiles, keeping «Время», «Трафик» and
  * «Пинг» fully visible above it; [SHEET_FRACTION] applies only while that position is unknown
  * (tests, other screens). A short sheet does not leave a gap at the bottom: the part marked
  * [SheetStretch] takes the rest. When the other content is taller (large font, landscape), no part
@@ -87,12 +87,16 @@ internal object SheetAnchor {
      * on its first frame, and the sheet used to open at the fallback height and then jump.
      */
     var windowPx by mutableStateOf<Int?>(null)
-    /** Window Y of the top edge of the «Режим» card, px: the sheets rise a little above it. */
+    /** Window Y of the top edge of the «Режим» card, px: the sheets end a little under it. */
     var powerTopPx by mutableStateOf<Float?>(null)
 }
 
-/** How far the sheet's top edge rises above the «Режим» card. */
-internal val SheetAbovePower = 4.dp
+/**
+ * How far under the stats tiles a sheet ends, so their figures stand clear of its edge and light;
+ * [SheetUnderPower] — but no lower than this under the top of the «Режим» card.
+ */
+internal val SheetUnderTiles = 16.dp
+internal val SheetUnderPower = 12.dp
 
 /** The part of a sheet that takes the spare height, never lower than its content. */
 internal object SheetStretch
@@ -169,10 +173,10 @@ internal fun HomeCard(
 }
 
 /**
- * The sheet height, without the navigation bar, that makes the sheet's top stand [SheetAbovePower] above the «Режим» card
- * (below the stats tiles), or 12 dp under the tiles when the card's position is unknown.
+ * The sheet height, without the navigation bar, that makes the sheet's top stand [SheetUnderTiles] under the stats tiles
+ * (no lower than [SheetUnderPower] under the top of the «Режим» card).
  * When the tiles' position is unknown (or the window is not measured yet), falls back to
- * [SHEET_FRACTION] of the screen. The anchored sheet height is clamped between 0.40 and 0.85
+ * [SHEET_FRACTION] of the screen. The anchored sheet height is clamped between 0.33 and 0.85
  * of the window so odd layouts stay sane.
  */
 @Composable
@@ -183,16 +187,14 @@ private fun homeSheetHeight(): Dp {
     val windowHeightPx = SheetAnchor.windowPx ?: LocalView.current.rootView.height
     val anchorPx = SheetAnchor.bottomPx
     if (anchorPx != null && windowHeightPx > 0) {
-        // Just above the «Режим» card when it stands under the tiles (not beside them in
-        // landscape), never over the tiles themselves; otherwise 12 dp under the tiles.
+        // The row already has bottom padding. Leave room for the chart minimum on short screens.
+        val gap = if (screen <= 640.dp) 4.dp else SheetUnderTiles
+        val under = anchorPx + with(density) { gap.toPx() }
+        // The card stands beside the tiles in landscape: then only the tiles count.
         val powerTop = SheetAnchor.powerTopPx?.takeIf { it > anchorPx }
-        val topPx = if (powerTop != null) {
-            maxOf(powerTop - with(density) { SheetAbovePower.toPx() }, anchorPx + with(density) { 2.dp.toPx() })
-        } else {
-            anchorPx + with(density) { 12.dp.toPx() }
-        }
+        val topPx = if (powerTop == null) under else minOf(under, powerTop + with(density) { SheetUnderPower.toPx() })
         val sheetHeightPx = (windowHeightPx - topPx)
-            .coerceIn(windowHeightPx * 0.40f, windowHeightPx * 0.85f)
+            .coerceIn(windowHeightPx * 0.33f, windowHeightPx * 0.85f)
         val sheetHeight = with(density) { sheetHeightPx.toDp() }
         return (sheetHeight - nav).coerceAtLeast(0.dp)
     }
@@ -337,13 +339,13 @@ internal fun StatTile(
         .let { if (rolling) it.copy(fontFeatureSettings = "tnum") else it }
     Column(
         modifier
-            .heightIn(min = if (tight) 52.dp else 64.dp)
+            .heightIn(min = if (tight) 46.dp else 64.dp)
             .semantics(mergeDescendants = true) {
                 if (sub != null) contentDescription = "$label, $value, $sub"
             }
             .clip(TileShape)
             .background(scheme.surfaceVariant)
-            .padding(horizontal = 12.dp, vertical = if (tight) 7.dp else 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (tight) 5.dp else 10.dp),
     ) {
         val name: @Composable (Modifier) -> Unit = {
             com.wdtt.client.ui.components.control.FitText(
@@ -399,7 +401,7 @@ internal fun StatTile(
                 style = valueStyle,
                 color = scheme.onSurface,
                 modifier = valueModifier,
-                maxSize = 28.sp,
+                maxSize = if (tight) 24.sp else 28.sp,
                 minSize = 14.sp,
                 rolling = rolling && !com.wdtt.client.ui.LocalSimpleMode.current,
             )

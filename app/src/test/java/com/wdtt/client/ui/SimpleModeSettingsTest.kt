@@ -44,13 +44,13 @@ class SimpleModeSettingsTest {
 
     @Test fun textsForEveryState() {
         assertEquals("Упрощённый режим", SimpleModeText.TITLE)
-        assertEquals("Панель вкладок отображается в виде стекла и парит над экраном.", SimpleModeText.hint(false, true, true))
+        assertEquals("Включите, чтобы убрать эффекты и снизить нагрузку.", SimpleModeText.hint(false, true, true))
         assertEquals(
-            "Панель вкладок отображается в виде стекла и парит над экраном.\nНа этом устройстве стекло отображается в упрощённом виде.",
+            "На этом устройстве доступен упрощённый эффект стекла.",
             SimpleModeText.hint(false, true, false),
         )
         assertEquals(
-            "Панель вкладок отображается у края экрана без эффекта стекла, вкладки переключаются без анимации.",
+            "Меньше анимаций. Вкладки загружаются при первом открытии.",
             SimpleModeText.hint(true, true, true),
         )
         assertEquals("Эффект стекла доступен на Android 13 и новее.", SimpleModeText.hint(false, false, false))

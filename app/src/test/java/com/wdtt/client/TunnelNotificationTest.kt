@@ -3,14 +3,13 @@ package com.wdtt.client
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.lite.LiteSettings
@@ -155,7 +154,7 @@ class TunnelNotificationTest {
     }
 }
 
-/** «Уведомление о подключении» in «Подключение»: the switch and its sentence. */
+/** «Уведомление о подключении» in «Разрешения». */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h900dp-night-xxhdpi")
@@ -165,28 +164,35 @@ class TunnelNotificationSettingTest {
 
     @After fun reset() { runBlocking { lite.saveTunnelNotification(true) } }
 
+    private fun awaitHint(text: String) {
+        // Opening the sheet and observing the saved preference both cross the main looper.
+        compose.waitUntil(10_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            compose.mainClock.advanceTimeBy(100)
+            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNode(hasText(text)).assertIsDisplayed()
+    }
+
     @Test fun switchesTheNotification() {
+        org.robolectric.Shadows.shadowOf(compose.activity.application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        org.robolectric.Shadows.shadowOf(compose.activity.getSystemService(NotificationManager::class.java))
+            .setNotificationsEnabled(true)
+        assertTrue(NotificationHelper.areNotificationsEnabled(compose.activity))
+        assertTrue(runBlocking { lite.tunnelNotification.first() })
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(800)
         compose.tab("Настройки").performClick()
         compose.mainClock.advanceTimeBy(1500)
-        compose.shownList().performScrollToNode(hasText(TunnelNotificationText.OFF.substringBefore('\n'), substring = true) or hasText(TunnelNotificationText.ON))
+        compose.shownList().performScrollToIndex(1)
         compose.mainClock.advanceTimeBy(600)
-        compose.onNode(hasText(TunnelNotificationText.ON)).assertExists()
-        // The switch on the line of the title (the section's switches are all siblings).
-        val title = compose.onNode(hasText(TunnelNotificationText.TITLE)).fetchSemanticsNode().boundsInRoot
-        val switches = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
-        val i = switches.fetchSemanticsNodes().withIndex()
-            .minBy { kotlin.math.abs(it.value.boundsInRoot.center.y - title.center.y) }.index
-        switches[i].performClick()
-        // The setting is saved on another thread and comes back through the main one.
-        repeat(10) {
-            Thread.sleep(50)
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
-            compose.mainClock.advanceTimeBy(150)
-        }
+        compose.onNode(hasText("Разрешения")).performSemanticsAction(SemanticsActions.OnClick)
+        awaitHint(TunnelNotificationText.ON)
+        compose.onNode(hasText(TunnelNotificationText.TITLE)).performSemanticsAction(SemanticsActions.OnClick)
+        awaitHint(TunnelNotificationText.OFF)
         assertFalse(runBlocking { lite.tunnelNotification.first() })
-        assertTrue(compose.onAllNodes(hasText(TunnelNotificationText.OFF)).fetchSemanticsNodes().isNotEmpty())
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_tunnel_notification.png")
+        compose.onNode(hasText(TunnelNotificationText.TITLE)).captureRoboImage("build/outputs/roborazzi/settings_tunnel_notification.png")
     }
 }

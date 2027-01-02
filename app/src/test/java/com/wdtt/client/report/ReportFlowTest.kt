@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -140,11 +141,131 @@ class ReportFlowTest {
         assertEquals(0, SentReports.list.value.size)
     }
 
+    private fun card(title: String, state: String = "open", login: String = "2kristalls36-hue", more: String = "") =
+        """{"title":"$title","state":"$state","user":{"login":"$login"},"html_url":"https://github.com/2kristalls36-hue/qWDTT-Client/issues/9"$more}"""
+
+    @Test fun onlyTheCardsOfTheOwnerAnswerReports() {
+        val done = ""","state_reason":"completed","milestone":{"title":"1.6.2"}"""
+        val all = ReportAnswers.parse("[" + listOf(
+            card("Отчёт №2: взят в работу"),
+            card("Отчёт №3, №4: панель вкладок", "closed", more = done),
+            card("Отчёт №5: вопрос", "closed", more = ""","state_reason":"not_planned","milestone":{"title":"1.6.2"}"""),
+            card("Отчёт №6: без версии", "closed", more = ""","state_reason":"completed","milestone":null"""),
+            card("Отчёт №7: исправлено", "closed", login = "stranger", more = done),
+            card("Краш, как в отчёте №8: опять"),
+            card("Отчёт №10: запрос", more = ""","pull_request":{}"""),
+            card("Отчёт №11: чужая ссылка").replace("https://github.com/2kristalls36-hue", "https://example.com"),
+            card("Отчёт №2: старая карточка", "closed", more = done),
+        ).joinToString(",") + "]")
+        assertEquals(setOf(2, 3, 4, 5, 6), all.keys)
+        assertEquals(ReportAnswers.State.Working, all[2]!!.state)
+        assertEquals("1.6.2", all[3]!!.version)
+        assertEquals(all[3], all[4])
+        assertEquals(ReportAnswers.State.Reviewed, all[5]!!.state)
+        assertEquals(ReportAnswers.State.Reviewed, all[6]!!.state)
+    }
+
+    @Test fun onlyStatusCommentsFromTheBotOnThatReportAreAccepted() {
+        fun comment(id: Long, n: Int, version: String) = org.json.JSONObject()
+            .put("user", org.json.JSONObject().put("login", "github-actions[bot]").put("id", id))
+            .put("issue_url", "https://api.github.com/repos/${ReportSender.REPO}/issues/8")
+            .put("created_at", "2026-12-30T10:00:00Z").put("updated_at", "2026-12-31T10:00:00Z")
+            .put("body", "qwdtt-status-v1\n" + org.json.JSONObject().put("number", n).put("state", "fixed")
+                .put("comment", "Проверено.").put("version", version))
+        val data = org.json.JSONArray().put(comment(111L, 8, "9.9.9")).put(comment(41898282L, 9, "9.9.9"))
+            .put(comment(41898282L, 8, "")).put(comment(41898282L, 8, "1.6.2b №37"))
+        val answers = ReportFeed.statuses(data.toString())
+        assertEquals(setOf(8), answers.keys)
+        val a = answers.getValue(8)
+        assertEquals("1.6.2b №37", a.version)
+        assertEquals("Проверено.", a.comment)
+        assertEquals("", a.url)
+        assertTrue(a.done > a.taken && a.taken > 0)
+        assertTrue(a.news != a.copy(comment = "Новый ответ.").news)
+    }
+
+    @Test fun noticeOpensOnlyItsReportWithoutExposingTheReply() {
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        shadowOf(nm).setNotificationsEnabled(true)
+        val a = ReportAnswers.Answer(ReportAnswers.State.Working, "", "", comment = "Не показывать")
+        ReportNoticeWorker.show(context, mapOf(8 to a))
+        ReportNoticeWorker.show(context, mapOf(8 to a.copy(state = ReportAnswers.State.Fixed, version = "1.6.2")))
+        val shown = shadowOf(nm).allNotifications.single()
+        assertEquals("Отчёт №8 · Исправлено в версии 1.6.2", shown.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
+        assertTrue("Не показывать" !in shown.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        val tap = shadowOf(shown.contentIntent).savedIntent
+        assertEquals(com.wdtt.client.MainActivity.ACTION_OPEN_REPORT, tap.action)
+        assertEquals(8, tap.getIntExtra("number", 0))
+        ReportNoticeWorker.cancel(context, 8)
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+    }
+
+    @Test fun ownerCommentsAreDisplayedAsText() {
+        val url = "https://api.github.com/repos/2kristalls36-hue/qWDTT-Client/issues/2"
+        val feed = """[{"issue_url":"$url","user":{"login":"stranger"},"body":"Спам"},
+            {"issue_url":"$url","user":{"login":"2kristalls36-hue"},"body":"Исправлено в [1.6.1](https://example.com).\n---\nПодпись"}]"""
+        assertEquals(listOf("Исправлено в 1.6.1."), ReportFeed.replies(feed).values.toList())
+    }
+
+    @Test fun followUpIsVisibleBeforeSendingAndKeptInHistory() = runBlocking {
+        val source = com.wdtt.client.ui.home.ReportSource.Journal(com.wdtt.client.ui.home.ReportTopic.Other, 8)
+        val report = ReportBuilder.build(context, source)
+        assertTrue(report.lines.contains("Повторный отчёт к №8"))
+        assertTrue(report.text("").contains("Повторный отчёт к №8"))
+        SentReports.add(context, SentReports.Entry(10, 1000, SentReports.Kind.Journal, 0, "", 8))
+        SentReports.load(context)
+        assertEquals(8, SentReports.list.value.first().previous)
+        SentReports.clear(context)
+    }
+
+    @Test fun answersAreKeptAndAskedForSeldom() = runBlocking {
+        ReportAnswers.clear(context)
+        var asked = 0
+        val t = 1_800_000_000_000L
+        val min = 60_000L
+        suspend fun ask(at: Long, vararg n: Int, reply: () -> String) = ReportAnswers.refresh(context, n.toSet(), at) { asked++; reply() }
+        val two = { "[" + card("Отчёт №2: взят в работу") + "," + card("Отчёт №30: чужой") + "]" }
+        ask(t, reply = two)
+        assertEquals("nothing sent, nothing asked", 0, asked)
+        ask(t, 2, reply = two)
+        assertEquals(setOf(2), ReportAnswers.of.value.keys)
+        ask(t + 29 * min, 2, reply = two)
+        assertEquals(1, asked)
+        // A report sent since does not wait; a failure keeps what is known and is tried again sooner.
+        ask(t + 29 * min, 2, 3) { throw java.io.IOException("offline") }
+        assertEquals(2, asked)
+        assertEquals(setOf(2), ReportAnswers.of.value.keys)
+        ask(t + 33 * min, 2, 3, reply = two)
+        assertEquals(2, asked)
+        ask(t + 34 * min, 2, 3) { "[]" }
+        assertEquals(3, asked)
+        assertEquals("a card beyond the list stays", setOf(2), ReportAnswers.of.value.keys)
+        // New until looked at, and new again when its state changes.
+        assertEquals(setOf(2), ReportAnswers.fresh.value)
+        ReportAnswers.seen(context, setOf(2))
+        ask(t + 70 * min, 2, 3, reply = two)
+        assertEquals(emptySet<Int>(), ReportAnswers.fresh.value)
+        val dates = ""","created_at":"2026-12-28T20:17:01Z","closed_at":"2026-12-29T09:18:04Z","milestone":{"title":"1.6.2"}"""
+        ask(t + 140 * min, 2, 3) { "[" + card("Отчёт №2: панель вкладок", "closed", more = dates) + "]" }
+        assertEquals(setOf(2), ReportAnswers.fresh.value)
+        val known = ReportAnswers.of.value[2]!!
+        assertEquals("Панель вкладок", known.about)
+        assertTrue(known.taken in 1 until known.done)
+        // From the file, without asking.
+        ask(t + 141 * min, 2, 3) { "[]" }
+        assertEquals(known, ReportAnswers.of.value[2])
+        assertEquals(setOf(2), ReportAnswers.fresh.value)
+        ReportAnswers.clear(context)
+        assertEquals(0, ReportAnswers.of.value.size)
+    }
+
     @Test fun theSignalIsToldInSecondsBeforeTheReport() = runBlocking {
         com.wdtt.client.ui.home.SignalHistory.clear()
         com.wdtt.client.ui.home.SignalHistory.add(android.os.SystemClock.elapsedRealtime(), 3, -88)
-        val text = ReportBuilder.build(context, com.wdtt.client.ui.home.ReportSource.Journal).text("")
+        val text = ReportBuilder.build(context, com.wdtt.client.ui.home.ReportSource.Journal(com.wdtt.client.ui.home.ReportTopic.Connection)).text("")
         com.wdtt.client.ui.home.SignalHistory.clear()
+        assertTrue("Вид проблемы: Нет подключения" in text)
         assertTrue(text, Regex("−[0-5] с: -88 дБм").containsMatchIn(text))
     }
 

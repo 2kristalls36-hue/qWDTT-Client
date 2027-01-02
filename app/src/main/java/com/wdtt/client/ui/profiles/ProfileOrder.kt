@@ -41,6 +41,7 @@ internal class ProfileOrder(
     /** The order on the screen while it is not saved yet; null — as stored. */
     private var order by mutableStateOf<List<String>?>(null)
     private var ids = emptyList<String>()
+    private var pinnedCount = 0
 
     /** The lifted row, until the finger lets go. */
     var held by mutableStateOf<String?>(null)
@@ -59,6 +60,7 @@ internal class ProfileOrder(
 
     fun arranged(profiles: List<ConnectionProfile>): List<ConnectionProfile> {
         val shown = order?.let { o -> profiles.sortedBy { p -> o.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } } } ?: profiles
+        pinnedCount = profiles.count { it.pinned }
         ids = shown.map { it.id }
         return shown
     }
@@ -106,6 +108,7 @@ internal class ProfileOrder(
         // The list is not laid out in the new order yet: its places are still the old ones.
         if (mine.index != at) return
         val to = list.layoutInfo.visibleItemsInfo.filter { row ->
+            if ((row.index < pinnedCount) != (at < pinnedCount)) return@filter false
             val middle = row.offset + row.size / 2f
             if (row.index > at) top + mine.size > middle else row.index < at && top < middle
         }.let { passed -> if (passed.any { it.index > at }) passed.maxBy { it.index } else passed.minByOrNull { it.index } } ?: return
@@ -125,7 +128,7 @@ internal class ProfileOrder(
     /** By [step] places without a finger: TalkBack. */
     fun step(id: String, step: Int): Boolean {
         val to = ids.indexOf(id) + step
-        if (to !in ids.indices) return false
+        if (to !in ids.indices || (to < pinnedCount) != (ids.indexOf(id) < pinnedCount)) return false
         move(id, to)
         save(ids)
         return true

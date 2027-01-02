@@ -788,7 +788,7 @@ fun ArdttNavigationBar(
 /** 0..1, looping: a slow neon drift, or the sheen cycle (one pass, then a long rest). */
 @Composable
 private fun rememberNavAccentClock(accent: NavAccent): () -> Float {
-    if (accent is NavAccent.Plain) return { 0f }
+    if (accent is NavAccent.Plain || com.wdtt.client.ui.LocalSimpleMode.current) return { 0f }
     val motion = com.wdtt.client.ui.home.rememberMotionScale()
     if (motion <= 0.01f) return { 0.3f }
     val periodMs = if (accent is NavAccent.Neon) NavAccentNeonPeriodMs else NavAccentSheenPeriodMs

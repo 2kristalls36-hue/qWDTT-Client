@@ -10,8 +10,8 @@
     <color name="widget_night">#0C1020</color>
     <color name="widget_night_text">#F4F7FF</color>
     <color name="widget_night_faint">#8C97B8</color>
-    <color name="widget_neon_1">#B026FF</color>
-    <color name="widget_neon_2">#00E5FF</color>
-    <color name="widget_neon_3">#FF2BD6</color>
+    <color name="widget_neon_1">#7A4DFF</color>
+    <color name="widget_neon_2">#10B3B8</color>
+    <color name="widget_neon_3">#1FC07A</color>
     <color name="widget_max_text">#8E24FF</color>
 </resources>

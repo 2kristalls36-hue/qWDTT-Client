@@ -31,7 +31,7 @@ class ButtonBeat(private val scope: CoroutineScope) {
         haptics.perform(kind)
         job?.cancel()
         if (!move) { scale = 1f; return }
-        val way = way(kind, haptics.motor)
+        val way = way(kind, haptics.motor, haptics.slowRise)
         val from = scale
         job = scope.launch {
             var start = 0L
@@ -61,8 +61,8 @@ class ButtonBeat(private val scope: CoroutineScope) {
         }
 
         /** Where the button is at which moment (ms), from the first beat to the last. */
-        fun way(kind: Haptic, motor: Motor): List<Pair<Int, Float>> {
-            val beats = beatTimes(kind, motor)
+        fun way(kind: Haptic, motor: Motor, slowRise: Boolean = true): List<Pair<Int, Float>> {
+            val beats = beatTimes(kind, motor, slowRise)
             return when (kind) {
                 Haptic.Pulse -> buildList {
                     beats.forEachIndexed { i, b ->

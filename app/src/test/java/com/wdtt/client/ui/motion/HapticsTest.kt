@@ -27,6 +27,58 @@ class HapticsTest {
 
     @org.junit.After fun reset() = org.robolectric.shadows.ShadowVibrator.reset()
 
+    @Test fun disabledFeedbackDoesNotFallBackToASystemClick() {
+        var calls = 0
+        val view = object : View(app) {
+            override fun performHapticFeedback(feedbackConstant: Int): Boolean { calls++; return true }
+        }
+        val offered = mutableListOf<Haptic>()
+        var enabled = false
+        val haptics = AppHaptics(view, { offered += it }) { enabled }
+        haptics.perform(Haptic.Click)
+        enabled = true
+        view.isHapticFeedbackEnabled = false
+        haptics.perform(Haptic.Click)
+        view.isHapticFeedbackEnabled = true
+        @Suppress("DEPRECATION")
+        val key = android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED
+        val settings = app.contentResolver
+        val old = android.provider.Settings.System.getString(settings, key)
+        try {
+            android.provider.Settings.System.putInt(settings, key, 0)
+            haptics.perform(Haptic.Click)
+            assertTrue(offered.isEmpty())
+            assertEquals(0, calls)
+            android.provider.Settings.System.putInt(settings, key, 1)
+            haptics.perform(Haptic.Click)
+            assertEquals(listOf(Haptic.Click), offered)
+            assertEquals(1, calls)
+        } finally {
+            android.provider.Settings.System.putString(settings, key, old)
+        }
+    }
+
+    @Test fun connectionOnAmplitudeMotorIncludesTheFullRise() {
+        val shadow = shadowOf(vibrator)
+        shadow.setHasAmplitudeControl(true)
+        val haptics = AppHaptics(View(app), null) { true }
+        haptics.perform(Haptic.Connected)
+        val expected = beatTimes(Haptic.Connected, Motor.Amplitude).last()
+        assertEquals(500, beatTimes(Haptic.Connected, Motor.Amplitude).first().ms)
+        assertEquals((expected.at + expected.ms).toLong(), shadow.pattern.sum())
+    }
+
+    @Test fun unsupportedSlowRiseKeepsButtonAndMotorInStep() {
+        val shadow = shadowOf(vibrator)
+        shadow.setSupportedPrimitives(PRIMITIVE_LIST)
+        val haptics = AppHaptics(View(app), null) { true }
+        haptics.perform(Haptic.Connected)
+        assertEquals(Motor.Rich, haptics.motor)
+        assertEquals(P_RISE, shadow.primitiveSegmentsInPrimitiveEffects.first().id)
+        val beats = beatTimes(Haptic.Connected, haptics.motor, haptics.slowRise)
+        assertEquals(150, beats[1].at)
+    }
+
     /** A fast drag across stops: ticks a frame apart are felt as one. */
     @Test fun ticksTooCloseAreThinnedOut() {
         val felt = mutableListOf<Haptic>()

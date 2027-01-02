@@ -20,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -112,21 +111,36 @@ object ServerPing {
     private const val TRIES = 3
     private const val TIMEOUT_MS = 2500
 
-    private val measuredAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private class Target(val port: Int, val network: Network?) {
+        val lock = Mutex()
+        var last: Pair<Long, Result>? = null
+    }
+
+    private val targets = mutableMapOf<String, Target>()
 
     /**
      * Measures [host] and keeps the result; one measured a moment ago (two screens asking
      * for the same server) is given as it is.
      */
     suspend fun measure(host: String, port: Int = ProfileStatusClient.API_PORT, network: Network? = DefaultNetwork.info.value.network): Result {
-        val now = android.os.SystemClock.elapsedRealtime()
-        val last = measuredAt[host]
-        state.value[host]?.let { if (last != null && now - last < FRESH_MS) return it }
-        measuredAt[host] = now
-        val r = withContext(Dispatchers.IO) { probe(host, port, network) }
-        // Several servers are measured at once.
-        state.update { it + (host to r) }
-        return r
+        val target = synchronized(targets) {
+            targets[host]?.takeIf { it.port == port && it.network == network }
+                ?: Target(port, network).also {
+                    if (targets.put(host, it) != null) state.value = state.value - host
+                }
+        }
+        // Share concurrent probes of one endpoint. A new network never waits for the old socket.
+        return target.lock.withLock {
+            target.last?.let { (at, result) ->
+                if (android.os.SystemClock.elapsedRealtime() - at < FRESH_MS) return@withLock result
+            }
+            val result = withContext(Dispatchers.IO) { probe(host, port, network) }
+            target.last = android.os.SystemClock.elapsedRealtime() to result
+            synchronized(targets) {
+                if (targets[host] === target) state.value = state.value + (host to result)
+            }
+            result
+        }
     }
 
     private const val FRESH_MS = 5_000L
@@ -154,9 +168,9 @@ object ServerPing {
 
     /** Tests: forget what was measured. */
     @androidx.annotation.VisibleForTesting
-    internal fun forget() {
+    internal fun forget() = synchronized(targets) {
         state.value = emptyMap()
-        measuredAt.clear()
+        targets.clear()
     }
 }
 
@@ -190,7 +204,9 @@ object Whitelists {
     @Volatile private var attempt: Attempt? = null
     private var simulated = false
 
-    private fun updateNotice(context: Context, info: DefaultNetwork.Info) {
+    private fun updateNotice(
+        context: Context, info: DefaultNetwork.Info, needCached: Boolean = false,
+    ): Pair<Boolean, Long>? {
         val phone = context.getSystemService(android.telephony.TelephonyManager::class.java)
         val hasSim = simulated || runCatching {
             context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY) &&
@@ -199,15 +215,17 @@ object Whitelists {
         val op = operator(context)
         val last = attempt?.takeIf { simulated || it.operator == op }
         val recent = last?.takeIf { System.currentTimeMillis() - it.at in 0L..REMEMBER_MS }
-        val result = recent ?: remembered(context, info)?.let { (found, at) ->
+        val dataEnabled = mobileDataOn(phone) ?: info.cellular
+        val cached = if (recent == null || needCached) remembered(context, info, op, dataEnabled) else null
+        val result = recent ?: cached?.let { (found, at) ->
             Attempt(op, if (found) Verdict.Detected else Verdict.None, at, !info.cellular)
         }
-        val dataEnabled = runCatching { phone?.isDataEnabled }.getOrNull() ?: info.cellular
         val available = info.network != null && (simulated || dataEnabled) &&
             (info.cellular || result == null || result.verdict != null)
         notice.value = classify(hasSim, available, result?.verdict)?.let {
             Notice(it, result?.at ?: last?.at ?: 0L, result?.wifi ?: false)
         }
+        return cached
     }
 
     /** Allowed in every list: if these do not answer either, there is simply no internet. */
@@ -369,25 +387,32 @@ object Whitelists {
      */
     fun request(context: Context, info: DefaultNetwork.Info = DefaultNetwork.info.value): Job? {
         synchronized(this) {
-            updateNotice(context, info)
+            val changed = seen != info.network
+            val cached = updateNotice(context, info, needCached = changed && info.network != null)
             // Tests set the finding with pretend(); a real check would overwrite it.
             if (simulated) return null
+            if (running?.isActive == true && runningFor == info) return running
+            // Do not let a wait for the old Wi-Fi/cellular path hold the probe mutex
+            // for another ten seconds. withCellular releases its callback in finally.
+            running?.cancel()
             if (info.network == null) {
+                running = null
+                runningFor = null
                 state.value = false
                 seen = null
                 return null
             }
-            if (seen != info.network) {
+            if (changed) {
+                // Never attribute the previous operator's result to a new network.
+                if (cached == null || !cached.first) state.value = false
+                foundOverWifi = !info.cellular
+                foundAt = cached?.second ?: 0L
                 seen = info.network
-                remembered(context, info)?.let { (found, at) ->
-                    state.value = found
-                    foundAt = at
-                    foundOverWifi = !info.cellular
-                }
+                if (cached?.first == true) state.value = true
             }
-            if (running?.isActive == true && runningFor == info) return running
             runningFor = info
-            running = scope.launch { check(context.applicationContext, info) }
+            val app = context.applicationContext
+            running = scope.launch { check(app, info) }
             return running
         }
     }
@@ -445,7 +470,7 @@ object Whitelists {
 
     /** Still the network the check is about. */
     private fun current(info: DefaultNetwork.Info) =
-        DefaultNetwork.info.value.network == info.network || DefaultNetwork.override != null
+        DefaultNetwork.info.value.network == info.network
 
     /** The services asked; with no answer at all, asked again up to [retries] times while [wanted]. */
     private suspend fun ask(network: Network?, retries: Int, wanted: () -> Boolean): Verdict {
@@ -474,10 +499,10 @@ object Whitelists {
                 null
             }
         } ?: if (inCall(context)) return@withLock else null
-        // Done (also without a mobile network): not asked again at once.
-        checkedAt = android.os.SystemClock.elapsedRealtime()
         // Still on Wi‑Fi (the device may have moved to the mobile network meanwhile).
         if (!simulated && current(info)) {
+            // Done (also without a mobile network): not asked again at once.
+            checkedAt = android.os.SystemClock.elapsedRealtime()
             state.value = v == Verdict.Detected
             checkedFor = over
             checkedEmpty = v == Verdict.NoInternet
@@ -522,11 +547,13 @@ object Whitelists {
 
     /** A phone call rings or goes on (not a call in an app: the data works then). */
     internal fun inCall(context: Context): Boolean = runCatching {
-        val mode = context.getSystemService(android.media.AudioManager::class.java)?.mode
+        phoneCallMode(context.getSystemService(android.media.AudioManager::class.java)?.mode)
+    }.getOrDefault(false)
+
+    internal fun phoneCallMode(mode: Int?): Boolean =
         mode == android.media.AudioManager.MODE_RINGTONE ||
             mode == android.media.AudioManager.MODE_IN_CALL ||
             mode == 4 /* MODE_CALL_SCREENING */ || mode == 5 /* MODE_CALL_REDIRECT */
-    }.getOrDefault(false)
 
     private fun said(v: Verdict) = when (v) {
         Verdict.Detected -> "белые списки"
@@ -569,9 +596,13 @@ object Whitelists {
      * The last finding for the operator, if recent; on Wi‑Fi only with mobile data on (the
      * mobile network is not checked otherwise).
      */
-    private fun remembered(context: Context, info: DefaultNetwork.Info): Pair<Boolean, Long>? {
-        if (!info.cellular && !mobileDataOn(context)) return null
-        val op = operator(context).ifBlank { return null }
+    private fun remembered(
+        context: Context,
+        info: DefaultNetwork.Info,
+        op: String,
+        dataEnabled: Boolean,
+    ): Pair<Boolean, Long>? {
+        if ((!info.cellular && !dataEnabled) || op.isBlank()) return null
         val p = runCatching { prefs(context) }.getOrNull() ?: return null
         val at = p.getLong("$op.at", 0L)
         val age = System.currentTimeMillis() - at
@@ -579,9 +610,15 @@ object Whitelists {
         return p.getBoolean("$op.detected", false) to at
     }
 
-    private fun mobileDataOn(context: Context): Boolean = runCatching {
-        context.getSystemService(android.telephony.TelephonyManager::class.java)?.isDataEnabled == true
-    }.getOrDefault(false)
+    private fun mobileDataOn(phone: android.telephony.TelephonyManager?): Boolean? = try {
+        phone?.isDataEnabled
+    } catch (_: SecurityException) {
+        // Some versions restrict this query. Never request phone access just for the badge.
+        null
+    } catch (_: RuntimeException) {
+        // Radio service unavailable, e.g. while a head unit wakes up.
+        null
+    }
 
     private suspend fun withCellular(context: Context, use: suspend (Network) -> Verdict): Verdict? {
         val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return null
@@ -608,13 +645,22 @@ object Whitelists {
      * the rest, and what has not answered within [DEADLINE_MS] counts as not answering.
      */
     private suspend fun probeAll(network: Network?): Verdict {
-        val answers = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-        (ALLOWED + OUTSIDE).forEach { url -> scope.launch { answers[url] = reaches(url, network) } }
-        val end = android.os.SystemClock.elapsedRealtime() + DEADLINE_MS
-        while (android.os.SystemClock.elapsedRealtime() < end) {
-            if (OUTSIDE.any { answers[it] == true }) break
-            if (answers.size == ALLOWED.size + OUTSIDE.size) break
-            delay(50)
+        val urls = ALLOWED + OUTSIDE
+        val results = kotlinx.coroutines.channels.Channel<Pair<String, Boolean>>(urls.size)
+        // URLConnection may block past the UI deadline. Do not wait for late responses.
+        val jobs = urls.map { url -> scope.launch { results.trySend(url to reaches(url, network)) } }
+        val answers = mutableMapOf<String, Boolean>()
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(DEADLINE_MS) {
+                repeat(urls.size) {
+                    val (url, ok) = results.receive()
+                    answers[url] = ok
+                    if (ok && url in OUTSIDE) return@withTimeoutOrNull
+                }
+            }
+        } finally {
+            results.cancel()
+            jobs.forEach { it.cancel() }
         }
         return verdict(ALLOWED.map { answers[it] == true }, OUTSIDE.map { answers[it] == true })
     }

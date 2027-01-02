@@ -14,6 +14,12 @@ class GlowColorsTest {
         }
         check(PowerLevel.Stable, 0xFF2465D4, 0xFF2476AA, 0xFF129AAE)
         check(PowerLevel.Balanced, 0xFF14834E, 0xFF167565, 0xFF35A977)
-        check(PowerLevel.Maximum, 0xFFB026FF, 0xFF3D5AFE, 0xFFFF2BD6)
+        check(PowerLevel.Maximum, 0xFF6D6BFF, 0xFF12B5B0, 0xFF25C274)
+    }
+
+    /** The New Year decoration keeps the wallpaper it had (the owner's choice). */
+    @Test fun newYearKeepsItsOwn() {
+        assertEquals(GlowColors(Color(0xFFB026FF), Color(0xFF3D5AFE), Color(0xFFFF2BD6)), glowColors(PowerLevel.Maximum, festive = true))
+        for (level in listOf(PowerLevel.Stable, PowerLevel.Balanced)) assertEquals(glowColors(level), glowColors(level, festive = true))
     }
 }

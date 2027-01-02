@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import com.wdtt.client.ui.motion.hapticClick
 import com.wdtt.client.ui.theme.ArdttAlpha
 import com.wdtt.client.ui.theme.ArdttElevation
 import com.wdtt.client.ui.theme.ArdttShapes
@@ -75,7 +76,7 @@ fun ArdttOverflowMenuItem(
         leadingIcon = leadingIcon?.let { icon ->
             { Icon(icon, contentDescription = null, tint = contentColor) }
         },
-        onClick = onClick,
+        onClick = hapticClick(onClick),
         enabled = enabled,
         colors = MenuDefaults.itemColors(
             textColor = colors.onSurface,

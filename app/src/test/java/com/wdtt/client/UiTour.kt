@@ -130,7 +130,7 @@ class UiTour {
         shot(dir, "01_home")
 
         // Profile sheet from the chip, top and bottom.
-        compose.onAllNodesWithText("Дом")[0].performClick()
+        compose.onNodeWithContentDescription("Выбрать профиль").performClick()
         settle(10)
         shot(dir, "02_profile_menu")
         pressBack(); settle(8)
@@ -140,10 +140,10 @@ class UiTour {
         compose.onNode(androidx.compose.ui.test.hasText("Дом") and androidx.compose.ui.test.hasText("Активный")).performClick()
         settle(10)
         shot(dir, "02_profile_sheet")
-        // Swipes, not performScrollTo: that waits for idle, which never comes while connected.
-        swipeSheetUp("ПОДПИСКА")
-        shot(dir, "03_profile_sheet_bottom")
-        compose.onNodeWithText("Перенести на другое устройство").performClick()
+        compose.onNodeWithContentDescription("Действия с профилем").performClick()
+        settle(8)
+        shot(dir, "03_profile_actions")
+        compose.onNodeWithText("Перенести").performClick()
         settle(10)
         shot(dir, "04_transfer")
         swipeSheetUp("Перенос на другое устройство", optional = true)

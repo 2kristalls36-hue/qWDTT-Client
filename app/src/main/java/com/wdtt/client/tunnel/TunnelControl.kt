@@ -14,6 +14,7 @@ object TunnelControl {
     const val EXTRA_PREPARED_OFFLINE = "prepared_offline"
 
     fun stop(context: Context) {
+        com.wdtt.client.lite.AutoConnect.forget(context)
         val stopIntent = Intent(context, TunnelService::class.java).apply { action = "STOP" }
         context.startService(stopIntent)
     }

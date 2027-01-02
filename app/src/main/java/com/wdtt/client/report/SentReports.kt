@@ -16,7 +16,7 @@ object SentReports {
     enum class Kind { Recording, Journal, Crash }
 
     /** [length] — of the recording, ms; 0 for the other kinds. */
-    data class Entry(val number: Int, val at: Long, val kind: Kind, val length: Long, val words: String)
+    data class Entry(val number: Int, val at: Long, val kind: Kind, val length: Long, val words: String, val previous: Int? = null)
 
     const val MAX = 50
     private const val FILE = "reports_sent.txt"
@@ -50,11 +50,11 @@ object SentReports {
         runCatching { File(context.filesDir, FILE).readLines() }.getOrDefault(emptyList()).mapNotNull(::entry)
 
     private fun line(e: Entry): String = JSONObject()
-        .put("n", e.number).put("at", e.at).put("kind", e.kind.name).put("length", e.length).put("words", e.words).toString()
+        .put("n", e.number).put("at", e.at).put("kind", e.kind.name).put("length", e.length).put("words", e.words).put("previous", e.previous).toString()
 
     /** A line that cannot be read is left out, the others stay. */
     private fun entry(line: String): Entry? = runCatching {
         val o = JSONObject(line)
-        Entry(o.getInt("n"), o.getLong("at"), Kind.valueOf(o.getString("kind")), o.optLong("length"), o.optString("words"))
+        Entry(o.getInt("n"), o.getLong("at"), Kind.valueOf(o.getString("kind")), o.optLong("length"), o.optString("words"), o.optInt("previous").takeIf { it > 0 })
     }.getOrNull()
 }

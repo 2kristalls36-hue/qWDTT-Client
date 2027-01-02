@@ -284,14 +284,16 @@ abstract class UiAuditBase(
             back()
             // Profile sheets.
             // Two profiles: the chip opens the list, the card is on «Профили».
-            step("profile_menu", 6) { shown(hasText("Дом", substring = true) and hasClickAction()).performClick() }
+            step("profile_menu", 6) { shown(hasContentDescription("Выбрать профиль") and hasClickAction()).performClick() }
             back()
             step("profiles_for_sheet", 6, look = false) { compose.tab("Профили").performClick() }
             step("profile_sheet", 10) { shown(hasText("Дом") and hasText("Активный") and hasClickAction()).performClick() }
-            step("profile_edit") { press("Изменить профиль") }
+            step("profile_edit_menu") { shown(hasContentDescription("Действия с профилем")).performClick() }
+            step("profile_edit") { press("Изменить") }
             back(); 
-            step("profile_sheet_again", 4, look = false) { if (compose.onAllNodes(hasText("Перенести на другое устройство")).fetchSemanticsNodes().isEmpty()) shown(hasText("Дом") and hasText("Активный") and hasClickAction()).performClick() }
-            step("transfer", 8) { press("Перенести на другое устройство") }
+            step("profile_sheet_again", 4, look = false) { if (compose.onAllNodes(hasContentDescription("Действия с профилем")).fetchSemanticsNodes().isEmpty()) shown(hasText("Дом") and hasText("Активный") and hasClickAction()).performClick() }
+            step("transfer_menu") { shown(hasContentDescription("Действия с профилем")).performClick() }
+            step("transfer", 8) { press("Перенести") }
             step("transfer_confirm") { press("Завершить перенос") }
             back(); back(); back()
             step("home_again", 6, look = false) { compose.tab("Главная").performClick() }
@@ -306,7 +308,8 @@ abstract class UiAuditBase(
             step("import_preview", 14) { MainActivity.pendingFileUri.value = Uri.parse("qwdtt://config?name=%D0%A2%D0%B5%D1%81%D1%82&peer=127.0.0.1%3A1&hashes=&workers=18&port=9000&pass=x") }
             back()
             step("other_profile", 8) { shown(hasText("Работа и длинное название профиля", substring = true) and hasClickAction()).performClick() }
-            step("profile_delete") { press("Удалить профиль") }
+            step("profile_delete_menu") { shown(hasContentDescription("Действия с профилем")).performClick() }
+            step("profile_delete") { press("Удалить") }
             back(); back()
             // Bypass.
             step("apps", 10) { compose.tab("Обход").performClick() }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,8 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,44 +52,47 @@ internal object GuideText {
     const val NEVER = "Больше не показывать"
 }
 
-private const val WORDS = "Дома не подключается"
+private const val WORDS = "Режим не переключается"
 
 /** Up: 0, away under the edge: 1. */
 private fun listDown(t: Float) = 1 - part(t, 0.65f, 1.15f) + part(t, 4.2f, 4.7f)
-private fun reportDown(t: Float) = 1 - part(t, 12.75f, 13.3f)
+private fun reportDown(t: Float) = 1 - part(t, 12.75f, 13.3f) + part(t, 17.9f, 18.4f)
+private fun answerDown(t: Float) = 1 - part(t, 18.6f, 19.1f)
 private fun recording(t: Float) = part(t, 4.6f, 4.95f) * (1 - part(t, 12.5f, 12.75f))
 
 internal val RecordingFilm = GuideFilm(
     title = GuideText.TITLE,
-    steps = listOf("Начните запись в настройках", "Повторите проблему", "Остановите запись", "Опишите проблему и отправьте отчёт"),
-    seconds = 19f,
-    starts = listOf(0f, 5.8f, 11.4f, 12.8f),
-    stills = listOf(4.0f, 10.8f, 12.3f, 14.8f),
+    steps = listOf("Начните запись в настройках", "Повторите проблему", "Опишите проблему и отправьте отчёт", "Получите ответ разработчика"),
+    seconds = 22.5f,
+    starts = listOf(0f, 5.8f, 12.8f, 18.0f),
+    stills = listOf(4.0f, 10.8f, 14.8f, 21.0f),
     taps = listOf(
-        GuideTap(218f, 342f, 0.5f), GuideTap(222f, 231f, 2.2f), GuideTap(218f, 397f, 4.1f), GuideTap(47f, 399f, 6.5f),
-        GuideTap(164f, 194f, 8.1f), GuideTap(182f, 27f, 12.4f), GuideTap(212f, 397f, 16.0f),
+        GuideTap(218f, 342f, 0.5f), GuideTap(188f, 262f, 2.2f), GuideTap(218f, 397f, 4.1f), GuideTap(47f, 399f, 6.5f),
+        GuideTap(130f, 323f, 8.2f, 9.3f, 196f, 323f), GuideTap(182f, 27f, 12.4f), GuideTap(212f, 397f, 16.0f), GuideTap(212f, 397f, 17.8f),
     ),
     tips = listOf(
-        GuideTip(1.2f, 2.4f, 250f, true, "Откройте вкладку «Запись»", 186f),
+        GuideTip(1.2f, 2.4f, 296f, true, "Выберите, что произошло", 186f),
         GuideTip(3.1f, 4.2f, 374f, false, "Начните запись"),
         GuideTip(5.0f, 6.3f, 42f, true, "Запись идёт", pinned = true),
-        GuideTip(10.1f, 11.4f, 252f, true, "Проблема попала в запись"),
+        GuideTip(9.6f, 11.2f, 286f, false, "Проблема попала в запись"),
         GuideTip(11.5f, 12.5f, 42f, true, "Остановите запись", pinned = true),
         GuideTip(13.5f, 15.0f, 316f, true, "Опишите, что произошло"),
         GuideTip(15.1f, 16.1f, 374f, false, "Отправьте отчёт"),
+        GuideTip(19.8f, 21.8f, 296f, true, "Здесь появится ответ разработчика"),
     ),
-    moves = listOf(GuideMove(0f, 0.01f, GuidePlace.BOTTOM), GuideMove(6.7f, 7.3f, GuidePlace.TOP), GuideMove(12.7f, 13.3f, GuidePlace.BOTTOM)),
-    focus = listOf(16.4f..17.7f),
+    moves = listOf(GuideMove(0f, 0.01f, GuidePlace.BOTTOM), GuideMove(6.7f, 7.3f, GuidePlace.HOME), GuideMove(11.2f, 11.6f, GuidePlace.TOP), GuideMove(12.7f, 13.3f, GuidePlace.BOTTOM)),
+    focus = listOf(16.4f..17.7f, 19.2f..22.3f),
     over = { at, corner -> RecordingPicture(at, corner) },
 ) { at ->
     // From the settings, scrolled to their end, to the main screen where the problem is.
     GuideTurn(at, 6.6f, 3, home = {
-        val state by remember { derivedStateOf { at().let { if (it < 8.2f) 0 else if (it < 9.8f) 1 else 3 } } }
-        GuideHome(at, state, listOf("Не подключено", "Подключение…", "", "Сервер не отвечает.")[state], 8.2f, 9.8f, { pressAt(it, 8.1f) })
+        // The slider does not follow the finger.
+        GuideHome(at, 0, "Не подключено", 99f, 99f, { 0f })
     }) { SettingsPicture(at) }
-    GuideDim { 1 - minOf(listDown(at()), reportDown(at())) }
+    GuideDim { 1 - minOf(listDown(at()), reportDown(at()), answerDown(at())) }
     GuideWindow({ listDown(at()) }) { ListPicture(at) }
     GuideWindow({ reportDown(at()) }) { ReportPicture(at) }
+    GuideWindow({ answerDown(at()) }) { AnswerPicture(at) }
 }
 
 @Composable
@@ -103,8 +104,15 @@ private fun BoxScope.SettingsPicture(at: () -> Float) {
         Modifier.align(Alignment.TopCenter).offset(y = (-31).dp).size(228.dp, 175.dp).background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(18.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
     ) {
-        for (w in listOf(120, 186, 150)) Bar(w.dp, 6.dp)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Label("Установлена версия", 11.sp, color = scheme.onSurfaceVariant)
+            Label(com.wdtt.client.BuildConfig.VERSION_NAME, 11.sp, weight = FontWeight.SemiBold)
+        }
         Box(Modifier.fillMaxWidth().height(36.dp)) { GuideButton("Проверить обновления", main = false) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Label("Сообщать о новых версиях", 11.sp, weight = FontWeight.SemiBold)
+            GuideSwitch()
+        }
     }
     Column(
         Modifier.align(Alignment.TopCenter).offset(y = 156.dp).size(228.dp, 104.dp).background(coffee.container, RoundedCornerShape(18.dp)).padding(12.dp),
@@ -123,35 +131,40 @@ private fun BoxScope.SettingsPicture(at: () -> Float) {
     Box(Modifier.align(Alignment.TopCenter).offset(y = 322.dp).size(228.dp, 40.dp).graphicsLayer { scaleX = 1 - 0.04f * pressAt(at(), 0.5f); scaleY = scaleX }) { GuideButton(ReportText.ENTRY, main = false) }
 }
 
-/** A row that opens something. */
-@Composable
-private fun OpenRow(text: String, height: Int) = Row(
-    Modifier.fillMaxWidth().height(height.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(12.dp)).padding(start = 11.dp, end = 7.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    Label(text, 12.sp, Modifier.weight(1f))
-    Picture(Icons.AutoMirrored.Filled.KeyboardArrowRight, 15.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
 @Composable
 private fun ColumnScope.ListPicture(at: () -> Float) {
     val scheme = MaterialTheme.colorScheme
-    Label(ReportText.ENTRY, 17.sp, weight = FontWeight.Bold)
-    val records by remember { derivedStateOf { at() >= 2.25f } }
-    Row(Modifier.fillMaxWidth().height(38.dp).border(1.dp, scheme.onSurface.copy(alpha = 0.18f), CircleShape).padding(2.dp)) {
-        for ((word, chosen) in listOf(ReportText.TAB_JOURNAL to !records, ReportText.TAB_RECORDS to records)) Box(
-            Modifier.weight(1f).fillMaxHeight().background(if (chosen) scheme.onSurface.copy(alpha = 0.1f) else Color.Transparent, CircleShape), Alignment.Center,
-        ) { Label(word, 13.sp, weight = if (chosen) FontWeight.SemiBold else FontWeight.Normal, color = if (chosen) mainColor() else scheme.onSurface) }
-    }
-    if (!records) {
-        // The lines of the journal.
-        Column(
-            Modifier.fillMaxWidth().weight(1f).background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(14.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
-        ) { for (w in listOf(180, 140, 196, 120, 168, 188, 104, 150)) Bar(w.dp, 6.dp) }
+    val chosen by remember { derivedStateOf { at() >= 2.3f } }
+    val topic = ReportTopic.Screen
+    if (!chosen) {
+        Label(ReportText.ENTRY, 17.sp, weight = FontWeight.Bold)
+        Label(ReportText.WORDS, 12.sp, weight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (pair in ReportTopic.entries.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach {
+                    val (icon, tint) = it.look()
+                    Column(
+                        Modifier.weight(1f).height(56.dp).graphicsLayer { if (it == topic) { scaleX = 1 - 0.04f * pressAt(at(), 2.2f); scaleY = scaleX } }
+                            .background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(12.dp)).padding(8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Picture(icon, 16.dp, tint)
+                        Label(it.title, 9.sp, weight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         return
     }
-    OpenRow(GuideText.TITLE, 36)
-    Label(ReportText.NONE, 12.sp, color = scheme.onSurfaceVariant)
+    Label(topic.title, 16.sp, weight = FontWeight.Bold)
+    Column(Modifier.fillMaxWidth().background(scheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(14.dp)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        ReportText.STEPS.forEachIndexed { i, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(20.dp).background(mainColor().copy(alpha = 0.16f), CircleShape), Alignment.Center) { Label("${i + 1}", 11.sp, weight = FontWeight.Bold, color = mainColor()) }
+                Label(step, 11.sp)
+            }
+        }
+    }
     Box(Modifier.weight(1f))
     GuideButton(ReportText.START)
 }
@@ -162,29 +175,46 @@ private fun ColumnScope.ReportPicture(at: () -> Float) {
     val sent by remember { derivedStateOf { at() >= 16.05f } }
     val typed by remember { derivedStateOf { (((at() - 13.5f) / 1.3f).coerceIn(0f, 1f) * WORDS.length).toInt() } }
     if (sent) {
-        val color = mainColor()
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Canvas(Modifier.size(64.dp)) {
-                    val k = part(at(), 16.05f, 16.55f)
-                    drawCircle(color.copy(alpha = 0.16f * k))
-                    val a = Offset(size.width * 0.29f, size.height * 0.52f); val b = Offset(size.width * 0.44f, size.height * 0.67f); val c = Offset(size.width * 0.72f, size.height * 0.36f)
-                    val pen = 4.dp.toPx()
-                    if (k > 0f) drawLine(color, a, a + (b - a) * (k / 0.4f).coerceAtMost(1f), pen, StrokeCap.Round)
-                    if (k > 0.4f) drawLine(color, b, b + (c - b) * ((k - 0.4f) / 0.6f), pen, StrokeCap.Round)
-                }
+                StateRing(ReportTone.Going, RingSign.Sent, 1, 64.dp) { part(at(), 16.05f, 16.55f) }
                 Label(ReportText.sent(12), 17.sp, weight = FontWeight.Bold)
-                Label(ReportText.NUMBER_HINT, 10.sp, color = scheme.onSurfaceVariant)
+                Label(ReportText.NUMBER_HINT, 10.sp, color = scheme.onSurfaceVariant, centered = true)
             }
         }
         GuideButton(ReportText.CLOSE)
         return
     }
     Label(ReportText.SHEET, 17.sp, weight = FontWeight.Bold)
-    Label(ReportText.WORDS, 12.sp, color = scheme.onSurfaceVariant)
+    Label(ReportText.COMMENT, 12.sp, color = scheme.onSurfaceVariant)
     Box(Modifier.fillMaxWidth().height(74.dp).border(1.5.dp, mainColor(), RoundedCornerShape(12.dp)).padding(11.dp)) { Label(WORDS.take(typed), 14.sp) }
     Box(Modifier.weight(1f))
     GuideButton(ReportText.SEND)
+}
+
+/** Later: the answer is over everything else in «Обратная связь». */
+@Composable
+private fun ColumnScope.AnswerPicture(at: () -> Float) {
+    val scheme = MaterialTheme.colorScheme
+    val simple = com.wdtt.client.ui.LocalSimpleMode.current
+    val color = ReportTone.Done.color()
+    val shape = RoundedCornerShape(16.dp)
+    Label(ReportText.ENTRY, 17.sp, weight = FontWeight.Bold)
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (simple) Modifier.background(scheme.onSurface.copy(alpha = 0.06f), shape)
+                else Modifier.background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.06f))), shape).border(1.dp, color.copy(alpha = 0.32f), shape),
+            ).padding(12.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        StateRing(ReportTone.Done, RingSign.Done, 3, 44.dp) { 3 * part(at(), 19.0f, 19.8f) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Label(ReportText.FRESH, 10.sp, weight = FontWeight.SemiBold, color = color)
+            Label(WORDS, 13.sp, weight = FontWeight.SemiBold)
+            Label("Исправлено в новой версии", 10.sp, color = scheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** The frame along the edge of the window, with its corners, and the island. */

@@ -13,7 +13,7 @@ app/build/
 app/release/
 
 # ===== Go =====
-go.sum
+go.work.sum
 
 # ===== Native Libraries (compiled) =====
 *.so

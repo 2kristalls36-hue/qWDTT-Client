@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.wdtt.client.report.ReportRecorder
 import com.wdtt.client.ui.LocalSimpleMode
 import com.wdtt.client.ui.components.layout.rememberScreenShape
+import com.wdtt.client.ui.motion.hapticClick
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -165,7 +166,7 @@ internal fun RecordingIsland(since: Long, now: () -> Long = System::currentTimeM
                     }
                 }
                 .heightIn(min = 48.dp)
-                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onStop)
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = hapticClick(onStop))
                 .clearAndSetSemantics {
                     contentDescription = ReportText.STOP
                     role = Role.Button

@@ -59,9 +59,7 @@ enum class RawSupport {
         }
 
         private suspend fun run(command: List<String>, dir: File, libs: String): RawSupport = coroutineScope {
-            val builder = ProcessBuilder(command).directory(dir).redirectErrorStream(true)
-            builder.environment()["LD_LIBRARY_PATH"] = libs
-            val process = builder.start()
+            val process = com.wdtt.client.tunnel.EngineProcess.builder(command, dir, libs).start()
             try {
                 val line = async(Dispatchers.IO) {
                     runCatching { process.inputStream.bufferedReader().useLines { all -> all.firstOrNull { it.startsWith(ANSWER) } } }.getOrNull()

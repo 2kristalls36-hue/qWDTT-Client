@@ -119,10 +119,11 @@ fun ArdttChoiceChip(
     height: Dp = ArdttSize.Chip,
     count: Int? = null,
     wrapLabel: Boolean = false,
+    canDeselect: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
-    val tapped = { if (!selected) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick); onClick() }
+    val tapped = { if (!selected || canDeselect) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick); onClick() }
     // Announced as one option of a group («выбрано» / «не выбрано»), not as a
     // plain button whose state the user has to infer from the fill.
     val sizeModifier = modifier
@@ -169,7 +170,7 @@ fun ArdttChoiceChip(
     // derived from the actual fill, never assumed white.
     val accentContent = selectedContainer?.let { ArdttSurface.contentColorOn(it) }
     Button(
-        onClick = onClick,
+        onClick = tapped,
         enabled = enabled,
         modifier = sizeModifier,
         shape = com.wdtt.client.ui.components.layout.fitShape(com.wdtt.client.ui.theme.ArdttRadius.Chip, inset = com.wdtt.client.ui.components.layout.ScreenFitInset * 2),

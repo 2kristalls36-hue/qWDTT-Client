@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,24 +37,46 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.wdtt.client.ui.motion.hapticClick
+import com.wdtt.client.ui.motion.Haptic
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.lite.LogErrors
 import com.wdtt.client.lite.RawLog
 import com.wdtt.client.ui.components.control.ArdttButton
-import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.theme.ArdttColors
 
 /**
- * Hidden raw connection log (long press on the app title): every line of the tunnel
- * client exactly as printed, plus start, stop and exit markers. Newest at the bottom.
- * Opens on «Ошибки»: the error lines only, with the markers of the runs they belong to;
- * «Все события» shows everything, with a red error indicator. Sharing always includes the full log.
+ * «Обратная связь» of the settings ([FeedbackPages]). A build without the key of the reports has
+ * nothing to send: only the journal.
  */
 @Composable
 fun LogsSheet(onDismiss: () -> Unit) {
+    val reports = com.wdtt.client.report.ReportSender.available
+    var path by rememberSaveable { mutableStateOf(FeedbackPage.MAIN) }
+    val report by com.wdtt.client.MainActivity.pendingReport
+    androidx.compose.runtime.LaunchedEffect(report) {
+        report?.let {
+            path = "${FeedbackPage.MAIN}/${FeedbackPage.REPORT}$it"
+            com.wdtt.client.MainActivity.pendingReport.value = null
+        }
+    }
+    ArdttBottomSheet(
+        onDismissRequest = onDismiss, scrollable = false, modifier = Modifier.padding(horizontal = 20.dp).height(reportSheetHeight()),
+        onBack = { FeedbackPage.back(path)?.let { path = it } != null }, verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { if (reports) FeedbackPages(path, { path = it }, onLeave = onDismiss) else JournalPane(null, null) }
+}
+
+/**
+ * Raw connection log: every line of the tunnel client exactly as printed, plus start, stop and
+ * exit markers. Newest at the bottom. Opens on «Ошибки»: the error lines only, with the markers of
+ * the runs they belong to; «Все события» shows everything, with a red error indicator. Sharing
+ * always includes the full log.
+ */
+@Composable
+internal fun ColumnScope.JournalPane(onBack: (() -> Unit)?, onSend: (() -> Unit)?) {
     val context = LocalContext.current
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -73,123 +100,84 @@ fun LogsSheet(onDismiss: () -> Unit) {
     LaunchedEffect(version) { if (follow && rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex) }
 
     val journal = if (com.wdtt.client.ui.LocalSimpleMode.current || com.wdtt.client.ui.theme.isDarkSurface()) JournalColors.Night else JournalColors.Day
-    // One height for both tabs: the lists in them take what the rest leaves.
-    val tall = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f, JOURNAL_SHEET_DP).dp
-    ArdttBottomSheet(onDismissRequest = onDismiss, scrollable = false, modifier = Modifier.padding(horizontal = 20.dp).height(tall)) {
-        val reports = com.wdtt.client.report.ReportSender.available
-        Text(if (reports) ReportText.ENTRY else "Журнал подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-        // Opens on the recording while one goes on.
-        var records by rememberSaveable { mutableStateOf(reports && com.wdtt.client.report.ReportRecorder.state.value != com.wdtt.client.report.ReportRecorder.State.Idle) }
-        if (reports) {
-            val saved by com.wdtt.client.report.ReportRecorder.saved.collectAsStateWithLifecycle()
-            com.wdtt.client.ui.components.control.SettingsChoices(
-                choices = listOf(
-                    com.wdtt.client.ui.components.control.ArdttChoice(false, ReportText.TAB_JOURNAL),
-                    com.wdtt.client.ui.components.control.ArdttChoice(true, ReportText.TAB_RECORDS, count = saved.size),
-                ),
-                selected = records,
-                onSelect = { records = it },
-            )
+    var menu by remember { mutableStateOf(false) }
+    PageHeader(ReportText.JOURNAL_SHORT, onBack) {
+        RoundAction(Icons.Outlined.ContentCopy, "Скопировать", enabled = lines.isNotEmpty()) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Журнал qWDTT Client", lines.joinToString("\n")))
+            haptics.perform(Haptic.Confirm)
+            Toast.makeText(context, if (errorsOnly) "Строки с ошибками скопированы." else "Журнал скопирован.", Toast.LENGTH_SHORT).show()
         }
-        if (records) {
-            RecordsPane(onLeave = onDismiss)
-            return@ArdttBottomSheet
-        }
-        com.wdtt.client.ui.components.control.SettingsChoices(
-            choices = listOf(
-                com.wdtt.client.ui.components.control.ArdttChoice(true, "Ошибки", count = errorCount),
-                com.wdtt.client.ui.components.control.ArdttChoice(false, "Все события"),
-            ),
-            selected = errorsOnly,
-            onSelect = { errorsOnly = it },
-        )
-        Text(
-            when {
-                all.isEmpty() -> "Журнал пуст: туннель ещё не запускался."
-                errorsOnly -> "Строки с ошибками и отметки запуска и остановки клиента."
-                else -> "Строк: ${all.size}. Вывод клиента без обработки."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        // The weight on a box of its own: SelectionContainer does not hand it to the column, and
-        // on a screen below 800 dp the lower buttons went off the sheet.
-        Box(Modifier.weight(1f)) { SelectionContainer {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(journal.ground)
-                    .padding(10.dp),
-            ) {
-                if (errorsOnly && lines.isEmpty() && all.isNotEmpty()) {
-                    item {
-                        Text(
-                            "Ошибок не обнаружено.",
-                            color = journal.text.copy(alpha = 0.7f),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                        )
+        RoundAction(Icons.Outlined.Share, "Поделиться", enabled = all.isNotEmpty()) {
+            haptics.perform(Haptic.Click)
+            scope.launch {
+                // The file goes to other people: without the server, the password and the names.
+                runCatching { com.wdtt.client.lite.JournalShare.share(context, com.wdtt.client.report.ReportBuilder.cleanJournal(context, all)) }
+                    .onFailure {
+                        haptics.perform(Haptic.Reject)
+                        Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show()
                     }
-                }
-                itemsIndexed(rows) { _, row -> JournalRowText(row, journal) }
             }
-        } }
-        if (reports) {
-            ArdttButton(
-                text = ReportText.JOURNAL,
-                enabled = all.isNotEmpty(),
-                onClick = { onDismiss(); ReportWindows.open.value = ReportSource.Journal },
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-        ArdttButton(
-            text = "Поделиться",
-            variant = if (reports) ArdttButtonVariant.Tonal else ArdttButtonVariant.Primary,
-            enabled = all.isNotEmpty(),
-            onClick = {
-                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                scope.launch {
-                    // The file goes to other people: without the server, the password and the names.
-                    runCatching { com.wdtt.client.lite.JournalShare.share(context, com.wdtt.client.report.ReportBuilder.cleanJournal(context, all)) }
-                        .onFailure { Toast.makeText(context, "Не удалось подготовить файл журнала.", Toast.LENGTH_SHORT).show() }
-                }
-            },
-            modifier = if (reports) Modifier.fillMaxWidth() else Modifier,
-        )
-        com.wdtt.client.ui.components.control.FitTogether {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArdttButton(
-                    text = "Скопировать",
-                    variant = ArdttButtonVariant.Tonal,
-                    enabled = lines.isNotEmpty(),
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Журнал qWDTT Client", lines.joinToString("\n")))
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                        Toast.makeText(context, if (errorsOnly) "Строки с ошибками скопированы." else "Журнал скопирован.", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                    fillMaxWidth = false,
-                )
-                ArdttButton(
-                    text = "Очистить",
-                    variant = ArdttButtonVariant.Outlined,
-                    // Always the whole journal.
-                    enabled = all.isNotEmpty(),
-                    onClick = { RawLog.clear() },
-                    modifier = Modifier.weight(1f),
-                    fillMaxWidth = false,
-                )
+        Box {
+            RoundAction(Icons.Rounded.MoreVert, ReportText.MORE, onClick = hapticClick { menu = true })
+            com.wdtt.client.ui.components.control.ArdttOverflowMenu(menu, { menu = false }) {
+                // Always the whole journal.
+                com.wdtt.client.ui.components.control.ArdttOverflowMenuItem("Очистить журнал", { menu = false; RawLog.clear() }, enabled = all.isNotEmpty())
             }
         }
     }
+    com.wdtt.client.ui.components.control.SettingsChoices(
+        choices = listOf(
+            com.wdtt.client.ui.components.control.ArdttChoice(true, "Ошибки", count = errorCount),
+            com.wdtt.client.ui.components.control.ArdttChoice(false, "Все события"),
+        ),
+        selected = errorsOnly,
+        onSelect = { errorsOnly = it },
+    )
+    Text(
+        when {
+            all.isEmpty() -> "Журнал пуст: туннель ещё не запускался."
+            errorsOnly -> "Строки с ошибками и отметки запуска и остановки клиента."
+            else -> "Строк: ${all.size}. Вывод клиента без обработки."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    // The weight on a box of its own: SelectionContainer does not hand it to the column, and
+    // on a screen below 800 dp the lower buttons went off the sheet.
+    Box(Modifier.weight(1f)) { SelectionContainer {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .background(journal.ground)
+                .padding(10.dp),
+        ) {
+            if (errorsOnly && lines.isEmpty() && all.isNotEmpty()) {
+                item {
+                    Text(
+                        "Ошибок не обнаружено.",
+                        color = journal.text.copy(alpha = 0.7f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+            itemsIndexed(rows) { _, row -> JournalRowText(row, journal) }
+        }
+    } }
+    if (onSend != null) {
+        ArdttButton(
+            text = ReportText.JOURNAL,
+            enabled = all.isNotEmpty(),
+            onClick = hapticClick(onSend),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
-
-/** On a tablet the window is not the whole screen. */
-private const val JOURNAL_SHEET_DP = 820f
 
 /** The window of the journal: dark, on the light theme of the normal mode light (1.6.0). */
 internal data class JournalColors(

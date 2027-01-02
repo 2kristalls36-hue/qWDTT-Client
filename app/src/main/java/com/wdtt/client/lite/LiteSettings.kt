@@ -36,6 +36,7 @@ class LiteSettings(context: Context) {
         private val transparencyPreview = MutableStateFlow<Float?>(null)
 
         private val POWER = intPreferencesKey("power_level")
+        private val PRECISE_CALLS = booleanPreferencesKey("precise_call_detection")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
         private val TUNNEL_NOTIFICATION = booleanPreferencesKey("tunnel_notification")
         private val REPORT_AGREEMENT = androidx.datastore.preferences.core.intPreferencesKey("report_agreement")
@@ -238,6 +239,9 @@ class LiteSettings(context: Context) {
     suspend fun updateToldFor(): String? = store.data.first()[UPDATE_TOLD_FOR]
     suspend fun saveUpdateToldFor(version: String) = store.edit { it[UPDATE_TOLD_FOR] = version }
 
+
+    val preciseCallDetection: Flow<Boolean> = store.data.map { it[PRECISE_CALLS] ?: false }
+    suspend fun savePreciseCallDetection(enabled: Boolean) = store.edit { it[PRECISE_CALLS] = enabled }
 
     val connectOnBoot: Flow<Boolean> = store.data.map { it[CONNECT_ON_BOOT] ?: false }
     suspend fun saveConnectOnBoot(enabled: Boolean) = store.edit { it[CONNECT_ON_BOOT] = enabled }

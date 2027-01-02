@@ -336,6 +336,12 @@ class SettingsStore(context: Context) {
         }
     }
 
+    suspend fun renameIfCurrent(id: String, name: String) {
+        dataStore.edit { prefs ->
+            if (prefs[CURRENT_PROFILE_ID] == id) prefs[CURRENT_PROFILE_NAME] = name
+        }
+    }
+
     suspend fun saveCurrentProfile(id: String, name: String) {
         dataStore.edit { prefs ->
             prefs[CURRENT_PROFILE_ID] = id

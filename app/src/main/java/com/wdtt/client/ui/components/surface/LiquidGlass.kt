@@ -146,6 +146,8 @@ fun LiquidGlassPanel(
     // code below is cast to its class before any check of the version, and before Android 13
     // there is no such class (1.6.0 closed on the first screen there).
     val lens = LiquidGlass.refracts
+    // The New Year decoration keeps the whole rainbow at the edge, otherwise it is without pink.
+    val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
     Box(modifier.onGloballyPositioned { position = it.positionInRoot() }) {
@@ -171,7 +173,7 @@ fun LiquidGlassPanel(
                             zoom = zoom,
                             blurPx = with(density) { blur.toPx() },
                             fringeK = fringe,
-                            rim = backdrop.rim,
+                            rim = backdrop.rim, pink = festive,
                             steep = steepRim,
                             dispersion = dispersion,
                             verticalBend = verticalBend,
@@ -205,7 +207,7 @@ fun LiquidGlassPanel(
                     dark = dark,
                     bezel = with(density) { bezel.toPx() },
                     fringeK = fringe,
-                    rim = backdrop.rim,
+                    rim = backdrop.rim, pink = festive,
                 )
             }
         }
@@ -221,7 +223,7 @@ fun LiquidGlassPanel(
  * brightest where the drifting light falls on it.
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.simpleGlass(
-    radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean, bezel: Float, fringeK: Float, rim: Color?,
+    radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean, bezel: Float, fringeK: Float, rim: Color?, pink: Boolean,
 ) {
     val r = radius.coerceAtMost(minOf(size.width, size.height) / 2f)
     fun outline(inset: Float) = androidx.compose.ui.graphics.Path().apply {
@@ -249,7 +251,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.simpleGlass(
         // The fringe, travelling round the rim (the gradient turns, the outline stays).
         val ang = 360f * time
         val hues = if (rim != null) listOf(rim, rim.copy(alpha = 0.5f), rim, rim.copy(alpha = 0.5f), rim)
-            else listOf(Color(0xFFFF5A8C), Color(0xFFFFD25A), Color(0xFF5AE0A0), Color(0xFF5AB4FF), Color(0xFFB45AFF), Color(0xFFFF5A8C))
+            else if (pink) listOf(Color(0xFFFF5A8C), Color(0xFFFFD25A), Color(0xFF5AE0A0), Color(0xFF5AB4FF), Color(0xFFB45AFF), Color(0xFFFF5A8C))
+            else listOf(Color(0xFF7A6CFF), Color(0xFF5AB4FF), Color(0xFF5AE0D0), Color(0xFF5AB4FF), Color(0xFF9A6CFF), Color(0xFF7A6CFF))
         val fringe = (if (dark) 0.30f else 0.38f) * fringeK * 0.55f
         val sweep = turnedSweep(center, ang, hues)
         val w = (bezel * 0.5f).coerceAtLeast(2f * dp)
@@ -331,6 +334,7 @@ internal object GlassShader {
         uniform float hBend;
         uniform half4 rimColor;
         uniform float rimMix;
+        uniform float pink;
 
         float sdRoundRect(float2 p, float2 b, float r) {
             float2 q = abs(p) - b + r;
@@ -409,6 +413,8 @@ internal object GlassShader {
             // Guarded: at the very centre of a round panel the normal is zero and atan is undefined.
             float edgeAngle = atan(n.y, n.x + 0.00001) / 6.2831853;
             half3 rainbow = 0.5 + 0.5 * cos(6.2831853 * (edgeAngle * 1.5 + time) + half3(0.0, 2.094, 4.188));
+            // Without pink (the owner's choice): little red is left, magenta turns into violet.
+            rainbow.r *= 1.0 - 0.9 * rainbow.b * (1.0 - pink);
             half3 iri = mix(rainbow, rimColor.rgb, rimMix);
             float fringe = smoothstep(bezel * 0.7, 0.0, inside) * (dark > 0.5 ? 0.30 : 0.38);
             col += iri * fringe * fringeK * (0.45 + 0.55 * (spec + spec2));
@@ -428,7 +434,7 @@ internal object GlassShader {
 
     fun effect(
         w: Float, h: Float, radius: Float, dp: Float, time: Float, tint: Color, dark: Boolean,
-        bezelPx: Float, depthPx: Float, zoom: Float, blurPx: Float, fringeK: Float, rim: Color?,
+        bezelPx: Float, depthPx: Float, zoom: Float, blurPx: Float, fringeK: Float, rim: Color?, pink: Boolean,
         steep: Boolean, dispersion: Float, verticalBend: Float, sideBend: Float, lensing: Float,
     ): RenderEffect {
         val shader = shared
@@ -450,6 +456,7 @@ internal object GlassShader {
         val rc = rim ?: Color.White
         shader.setFloatUniform("rimColor", rc.red, rc.green, rc.blue, 1f)
         shader.setFloatUniform("rimMix", if (rim == null) 0f else 1f)
+        shader.setFloatUniform("pink", if (pink) 1f else 0f)
         val lens = RenderEffect.createRuntimeShaderEffect(shader, "content")
         if (blurPx < 0.5f) return lens
         val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)

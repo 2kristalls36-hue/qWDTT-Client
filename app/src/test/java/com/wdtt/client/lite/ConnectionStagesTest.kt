@@ -24,7 +24,7 @@ class ConnectionStagesTest {
     @Test fun failedAndDone() {
         val f = ConnectionStages.view(raw(ConnectionStep.TURN, failed = ConnectionStep.TURN))!!
         assertTrue(f.failed)
-        assertEquals("Этап «Подключение через звонок» не выполнен.", ConnectionStages.line(f))
+        assertEquals("Не удалось подключиться через звонок. Попробуйте другую сеть.", ConnectionStages.line(f))
         assertEquals(6, ConnectionStages.view(raw(ConnectionStep.DONE))!!.index)
         assertNull(ConnectionStages.view(ConnectionPipelineState()))
     }

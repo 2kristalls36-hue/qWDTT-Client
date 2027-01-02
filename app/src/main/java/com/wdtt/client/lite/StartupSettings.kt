@@ -54,6 +54,11 @@ object StartupSettings {
     var ready by mutableStateOf(false)
         private set
 
+    @androidx.annotation.VisibleForTesting
+    internal fun resetLaunchForTest() {
+        ready = false
+    }
+
     /**
      * The welcome film is for a device that shows motion: not in simple mode, without
      * animations, in battery saver, or where the screen is read aloud.
@@ -84,7 +89,9 @@ object StartupSettings {
                 // application goes where it was asked to, and after a crash it offers the report:
                 // the film waits for the next time. So it does in battery saver.
                 val clear = opensPlain && CrashLog.read(context) == null && !saving(context)
-                if (films && clear && lite.takeWelcome() && welcomes(context, simpleMode == true)) com.wdtt.client.ui.welcome.WelcomeShow.start()
+                if (films && clear) {
+                    if (lite.takeWelcome() && welcomes(context, simpleMode == true)) com.wdtt.client.ui.welcome.WelcomeShow.start()
+                }
             }
         } finally {
             loading = false

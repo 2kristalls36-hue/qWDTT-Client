@@ -82,12 +82,27 @@ mkdir -p "$OUT_DIR"
 echo "Building $ABI -> $OUT_DIR/libclient.so"
 (
   cd "$GO_DIR"
+  flags=(-trimpath)
+  if [[ "$ABI" == x86_64 ]]; then
+    # Some Intel head units advertise RDTSCP but trap on it. Go 1.26 doesn't
+    # read GODEBUG early enough on Android. Use its own fenced RDTSC path
+    # for this build only, without modifying the installed toolchain.
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/asm_amd64.s" "$tmp/overlay.json"; rmdir "$tmp"' EXIT
+    python3 "$ROOT_DIR/scripts/x86-clock.py" "$(go env GOROOT)" "$tmp"
+    flags+=("-overlay=$tmp/overlay.json")
+  fi
   if needs_checklinkname_flag; then
-    GOOS=android GOARCH="$GOARCH" CGO_ENABLED=1 CC="$CC" \
-      go build -trimpath -ldflags="-s -w -checklinkname=0" -o "$OUT_DIR/libclient.so" .
+    flags+=("-ldflags=-s -w -checklinkname=0")
   else
-    GOOS=android GOARCH="$GOARCH" CGO_ENABLED=1 CC="$CC" \
-      go build -trimpath -ldflags="-s -w" -o "$OUT_DIR/libclient.so" .
+    flags+=("-ldflags=-s -w")
+  fi
+  GOOS=android GOARCH="$GOARCH" CGO_ENABLED=1 CC="$CC" \
+    go build "${flags[@]}" -o "$OUT_DIR/libclient.so" .
+  if [[ "$ABI" == x86_64 ]]; then
+    "$(dirname "$CC")/llvm-objdump" -d --no-show-raw-insn "$OUT_DIR/libclient.so" |
+      awk '$2 == "rdtscp" { bad=1 } $2 == "rdtsc" { ok=1 } END { exit (bad || !ok) }' ||
+      { echo "Expected RDTSC and no RDTSCP in the x86_64 engine" >&2; exit 1; }
   fi
 )
 

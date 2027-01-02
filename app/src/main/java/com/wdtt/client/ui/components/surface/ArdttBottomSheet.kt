@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import com.wdtt.client.report.recordTaps
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Dp
 import com.wdtt.client.ui.theme.ArdttLayout
@@ -79,6 +80,8 @@ fun ArdttBottomSheet(
     compact: Boolean = false,
     /** A sheet unlike the others: its own ground from edge to edge, under the handle and the navigation bar too. */
     ground: SheetGround? = null,
+    /** «Назад» inside the sheet: true — a step back was made, false — the sheet closes. */
+    onBack: (() -> Boolean)? = null,
     bottomPadding: Dp = if (compact) ArdttSheetDefaults.CompactBottomPadding else ArdttSheetDefaults.BottomPadding,
     verticalArrangement: Arrangement.Vertical =
         Arrangement.spacedBy(ArdttSheetDefaults.ItemSpacing),
@@ -93,6 +96,8 @@ fun ArdttBottomSheet(
         sheetState = sheetState,
         shape = sheetShape(),
         containerColor = ground?.color ?: sheetContainerColor(),
+        // Its own callback would come before the one below.
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null),
         contentWindowInsets = { if (ground != null) WindowInsets(0, 0, 0, 0) else BottomSheetDefaults.windowInsets },
         dragHandle = if (ground != null) null else ({
             val handle: @Composable () -> Unit = { if (compact) CompactHandle() else BottomSheetDefaults.DragHandle() }
@@ -100,6 +105,12 @@ fun ArdttBottomSheet(
         }),
     ) { LevelTheme {
         com.wdtt.client.ui.home.RecordingEdge()
+        if (onBack != null) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            androidx.activity.compose.BackHandler {
+                if (!onBack()) scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+            }
+        }
         Column(
             modifier = ceiling
                 .recordTaps(window = true)

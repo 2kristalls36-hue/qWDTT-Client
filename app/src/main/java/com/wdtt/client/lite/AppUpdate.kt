@@ -124,6 +124,7 @@ object AppUpdate {
             RawLog.add("[UPDATE] latest ${release.version}, installed ${installedVersion(context)}")
             if (isNewer(installedVersion(context), release.version)) {
                 available.value = release
+                NoticeHistory.record(context, NoticeHistory.Kind.Update, release.version)
                 Check.Available(release)
             } else {
                 available.value = null
@@ -356,7 +357,10 @@ object AppUpdate {
         throw last ?: IllegalStateException("no route")
     }
 
-    private fun get(url: String): String {
+    /** The text at [url], by the same routes. */
+    internal fun get(url: String): String {
+        // Unit tests never reach GitHub, see [check].
+        check(System.getProperty(NO_AUTO_CHECK) != "true") { "tests" }
         val conn = connect(url)
         try {
             return conn.inputStream.bufferedReader().use { it.readText() }

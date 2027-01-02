@@ -33,6 +33,7 @@ import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import com.wdtt.client.ui.components.surface.ArdttDialog
 import com.wdtt.client.ui.components.surface.ArdttDialogAction
 import com.wdtt.client.ui.components.surface.ArdttQrCode
+import com.wdtt.client.ui.motion.hapticClick
 import kotlinx.coroutines.launch
 
 /**
@@ -84,7 +85,7 @@ fun TransferSheet(profile: ConnectionProfile, onDismiss: () -> Unit, onFinished:
             variant = ArdttButtonVariant.Danger,
             enabled = !inUse && !busy,
             busy = busy,
-            onClick = { confirm = true },
+            onClick = hapticClick { confirm = true },
             modifier = Modifier.fillMaxWidth(),
         )
     }

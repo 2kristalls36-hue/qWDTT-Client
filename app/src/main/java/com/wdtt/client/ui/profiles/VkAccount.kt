@@ -95,10 +95,10 @@ fun VkAccountRow(profile: com.wdtt.client.VkAccountProfile.Profile, modifier: an
 
 /** Formal texts of the VK account features. */
 object VkAccountText {
-    const val SIGNED_IN = "Вход в аккаунт VK выполнен.\nПриложение подключается через звонки этого аккаунта."
-    const val SIGNED_OUT = "Вход в аккаунт VK не выполнен.\nДля подключения нужен вход в аккаунт VK."
-    const val SIGNED_IN_TEAMS = "Вход в аккаунт VK выполнен.\nАккаунт используется, если VK Teams недоступен."
-    const val SIGNED_OUT_TEAMS = "Вход в аккаунт VK не выполнен.\nДля подключения через VK Teams вход не требуется."
+    const val SIGNED_IN = "Подключение через звонки вашего аккаунта VK."
+    const val SIGNED_OUT = "Для подключения через звонки VK войдите в аккаунт."
+    const val SIGNED_IN_TEAMS = "Если VK Teams недоступен, приложение использует ваш аккаунт VK."
+    const val SIGNED_OUT_TEAMS = "VK Teams работает без аккаунта VK. Вход нужен только для резервного подключения."
 
     /** What the section says about the account: by the way of connecting. */
     fun status(signedIn: Boolean, method: com.wdtt.client.lite.ConnectMethod): String = when (method) {
@@ -113,14 +113,6 @@ object VkAccountText {
     const val METHOD_TITLE = "Способ подключения"
     const val ACCOUNT_TITLE = "Аккаунт VK"
     const val METHOD_LOCKED = "Изменение способа подключения доступно после отключения."
-
-    /** What each way of connecting does. */
-    fun methodHint(method: com.wdtt.client.lite.ConnectMethod): String = when (method) {
-        com.wdtt.client.lite.ConnectMethod.Teams ->
-            "Приложение подключается через звонки VK Teams без аккаунта VK.\n" +
-                "Если VK Teams недоступен, приложение подключается через аккаунт VK при выполненном входе."
-        com.wdtt.client.lite.ConnectMethod.Account -> "Приложение подключается через звонки аккаунта VK."
-    }
 
     const val PREPARING = "Подготовка звонков…"
     const val READY = "Звонки VK готовы."

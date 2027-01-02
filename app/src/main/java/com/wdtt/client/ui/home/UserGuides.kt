@@ -28,7 +28,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,12 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wdtt.client.ui.theme.mainColor
+import com.wdtt.client.ui.profiles.ProfileAction
 
 /** The films for those who are new to the application; [key] marks in the settings that the film has opened by itself. */
 internal enum class UserGuide(val key: String, val film: GuideFilm) {
     Start("start", StartFilm),
     Profiles("profiles", ProfilesFilm),
     Bypass("bypass", BypassFilm),
+    Access("access", AccessFilm),
 }
 
 /** The film a tab opens the first time it is tapped. */
@@ -110,7 +112,7 @@ private val StartFilm: GuideFilm by lazy {
         GuideTurn(at, 9.0f, 1, home = {
             val state by remember { derivedStateOf { at().let { if (it < 16.95f) 0 else if (it < 18.7f) 1 else 2 } } }
             val slid: () -> Float = { part(at(), 10.65f, 11.2f) }
-            GuideHome(at, state, listOf("Не подключено", "Подключение…", "Подключено")[state], 16.95f, 18.7f, { pressAt(it, 14.2f) }) {
+            GuideHome(at, state, listOf("Не подключено", "Подключение…", "Подключено")[state], 16.95f, 18.7f, { pressAt(it, 14.2f) }, multipleProfiles = false) {
                 val balanced by remember { derivedStateOf { slid() >= 0.5f } }
                 ModePicture(if (balanced) "Сбалансированный" else "Стабильный", locked = state != 0) { 0.5f * slid() }
             }
@@ -192,49 +194,51 @@ private fun BoxScope.SystemPicture(at: () -> Float) {
 private val ProfilesFilm: GuideFilm by lazy {
     GuideFilm(
         title = "Работа с профилями",
-        steps = listOf("Добавьте профиль", "Сделайте профиль активным", "Удерживайте строку и перетащите её", "Перенесите подписку на новый телефон"),
-        seconds = 30f,
+        steps = listOf("Добавьте профиль", "Сделайте профиль активным", "Удерживайте строку и перетащите её", "Откройте «⋯» и выберите «Перенести»"),
+        seconds = 32f,
         starts = listOf(0f, 5.2f, 10.0f, 14.5f),
-        stills = listOf(3.0f, 8.7f, 11.9f, 20.6f),
+        stills = listOf(3.0f, 8.7f, 11.9f, 17.15f),
         taps = listOf(
             GuideTap(224f, 346f, 1.6f), GuideTap(229f, 231f, 4.0f), GuideTap(150f, 198f, 6.3f), GuideTap(222f, 397f, 8.9f),
-            GuideTap(150f, 198f, 11.0f, 12.6f, 150f, 86f), GuideTap(150f, 86f, 15.4f), GuideTap(228f, 399f, 17.3f), GuideTap(228f, 399f, 25.7f),
+            GuideTap(150f, 198f, 11.0f, 12.6f, 150f, 86f), GuideTap(150f, 86f, 15.4f),
+            GuideTap(228f, 145f, 16.35f), GuideTap(194f, 267f, 17.3f),
+            GuideTap(210f, 399f, 25.7f), GuideTap(190f, 278f, 27.7f),
         ),
         tips = listOf(
             GuideTip(2.4f, 3.8f, 150f, false, "Выберите ссылку, QR-код или файл"),
             GuideTip(7.1f, 8.4f, 240f, true, "Срок задаёт владелец сервера"),
             GuideTip(12.9f, 14.3f, 222f, true, "Первые три — на главном экране"),
             GuideTip(17.9f, 19.3f, 320f, true, "Отсканируйте на новом телефоне"),
-            GuideTip(26.9f, 29.3f, 176f, true, "Профиль удалён с этого телефона"),
+            GuideTip(28.9f, 31.3f, 176f, true, "Профиль удалён с этого телефона"),
         ),
         moves = listOf(
             GuideMove(0f, 0.01f, GuidePlace.LIST), GuideMove(1.7f, 2.3f, GuidePlace.BOTTOM), GuideMove(4.1f, 4.7f, GuidePlace.LIST),
             GuideMove(6.4f, 7.0f, GuidePlace.BOTTOM), GuideMove(9.1f, 9.7f, GuidePlace.LIST), GuideMove(15.5f, 16.1f, GuidePlace.BOTTOM),
-            GuideMove(26.0f, 26.6f, GuidePlace.LIST),
+            GuideMove(28.0f, 28.6f, GuidePlace.LIST),
         ),
         // The scan and what came of it.
-        focus = listOf(9.7f..10.2f, 20.0f..21.7f, 22.3f..23.6f),
+        focus = listOf(9.7f..10.2f, 16.45f..17.3f, 20.0f..21.7f, 22.3f..23.6f, 25.85f..27.7f),
     ) { at ->
         val work by remember { derivedStateOf { at() >= 8.95f } }
         ListScreen("Профили") {
             // The third goes up under the finger and pushes the other two one row down, one after the other.
             val up: (Float) -> Float = { 112f * part(it, 11.15f, 12.5f) }
-            val moved by remember { derivedStateOf { at() >= 26.5f } }
+            val moved by remember { derivedStateOf { at() >= 28.5f } }
             // Moved to the new phone, it leaves this one: the others take its place.
-            val gone: (Float) -> Float = { part(it, 26.5f, 26.9f) }
+            val gone: (Float) -> Float = { part(it, 28.5f, 28.9f) }
             ProfilePicture("Дом", "30 дней", 64f, { !work || moved }) { translationY = (56f * (part(up(at()), 60f, 110f) - gone(at()))).dp.toPx() }
             ProfilePicture("Дача", "12 дней", 120f, { false }) { translationY = (56f * (part(up(at()), 10f, 55f) - gone(at()))).dp.toPx() }
             val held: (Float) -> Float = { during(it, 10.95f, 12.85f) }
             ProfilePicture("Работа", "24 дня", 176f, { work }, lift = { held(at()) }) {
                 val t = at()
-                translationY = -up(t).dp.toPx(); alpha = part(t, 4.4f, 4.8f) * (1 - part(t, 26.3f, 26.6f)); scaleX = 1 + 0.03f * held(t); scaleY = scaleX
+                translationY = -up(t).dp.toPx(); alpha = part(t, 4.4f, 4.8f) * (1 - part(t, 28.3f, 28.6f)); scaleX = 1 + 0.03f * held(t); scaleY = scaleX
                 shadowElevation = 10.dp.toPx() * held(t); shape = RowShape
             }
             BarButton("Добавить профиль")
         }
         GuideTabs(1)
         val add: (Float) -> Float = { part(it, 1.75f, 2.25f) * (1 - part(it, 4.15f, 4.55f)) }
-        val card: (Float) -> Float = { maxOf(part(it, 6.45f, 6.95f) * (1 - part(it, 9.1f, 9.5f)), part(it, 15.55f, 16.05f) * (1 - part(it, 25.9f, 26.3f))) }
+        val card: (Float) -> Float = { maxOf(part(it, 6.45f, 6.95f) * (1 - part(it, 9.1f, 9.5f)), part(it, 15.55f, 16.05f) * (1 - part(it, 27.9f, 28.3f))) }
         GuideDim { maxOf(add(at()), card(at())) }
         GuideWindow({ 1 - add(at()) }) { AddPicture() }
         GuideWindow({ 1 - card(at()) }, 334.dp) {
@@ -242,7 +246,11 @@ private val ProfilesFilm: GuideFilm by lazy {
             val active by remember { derivedStateOf { at() >= 12f } }
             if (code) CodePicture(at) else CardPicture(active)
         }
+        val menu by remember { derivedStateOf { at() in 16.45f..<17.4f } }
+        if (menu) ProfileMenuPicture()
         NewPhone(at)
+        val confirm by remember { derivedStateOf { at() in 25.8f..<27.8f } }
+        if (confirm) TransferConfirmationPicture()
     }
 }
 
@@ -252,6 +260,10 @@ private fun ColumnScope.CardPicture(active: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Label("Работа", 17.sp, weight = FontWeight.Bold)
         if (active) Label("Активный", 11.sp, Modifier.background(mainColor().copy(alpha = 0.14f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), FontWeight.SemiBold, mainColor())
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(28.dp).background(scheme.onSurface.copy(alpha = 0.06f), CircleShape), Alignment.Center) {
+            Picture(Icons.Rounded.MoreHoriz, 18.dp, mainColor())
+        }
     }
     Row(
         Modifier.fillMaxWidth().background(scheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).padding(10.dp),
@@ -263,15 +275,52 @@ private fun ColumnScope.CardPicture(active: Boolean) {
         }
         Column { Label("24 дня", 14.sp, weight = FontWeight.SemiBold); Label("Подписка активна.", 11.sp, color = scheme.onSurfaceVariant) }
     }
-    if (active) Row(Modifier.fillMaxWidth().background(scheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.SpaceBetween) {
-        Label("Устройства", 12.sp, color = scheme.onSurfaceVariant)
-        Label("1 из 3", 12.sp, weight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().background(scheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).padding(12.dp), Arrangement.spacedBy(6.dp)) {
+        Label("СЕРВЕР", 10.sp, weight = FontWeight.SemiBold, color = scheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Label("Пинг", 12.sp, color = scheme.onSurfaceVariant)
+            Label("43 мс", 12.sp, weight = FontWeight.SemiBold)
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Label("Устройства", 12.sp, color = scheme.onSurfaceVariant)
+            Label("1 из 3", 12.sp, weight = FontWeight.SemiBold)
+        }
     }
     Box(Modifier.weight(1f))
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GuideButton("Изменить профиль")
-        GuideButton("Перенести на другое устройство", main = false, icon = Icons.Rounded.Devices)
-        if (!active) GuideButton("Сделать активным")
+    if (!active) GuideButton("Сделать активным")
+}
+
+@Composable
+private fun BoxScope.ProfileMenuPicture() {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.align(Alignment.TopEnd).offset((-18).dp, 165.dp).size(158.dp, 156.dp)
+        .background(scheme.surfaceVariant, RoundedCornerShape(14.dp))
+        .border(1.dp, scheme.outlineVariant, RoundedCornerShape(14.dp)).padding(vertical = 6.dp)) {
+        for (action in ProfileAction.entries) {
+            val color = if (action == ProfileAction.Delete) scheme.error else scheme.onSurface
+            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+                Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Picture(action.icon, 16.dp, color)
+                Label(action.label, 12.sp, weight = FontWeight.Medium, color = color)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.TransferConfirmationPicture() {
+    val scheme = MaterialTheme.colorScheme
+    GuideDim { .45f }
+    Column(Modifier.align(Alignment.TopCenter).offset(y = 156.dp).size(226.dp, 146.dp)
+        .background(scheme.surface, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label("Завершить перенос?", 15.sp, weight = FontWeight.Bold)
+        Label("Проверьте профиль на новом телефоне. На этом он удалится.", 11.sp)
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp, Alignment.End)) {
+            Label("Отмена", 12.sp)
+            Label("Завершить", 12.sp, weight = FontWeight.Bold, color = scheme.error)
+        }
     }
 }
 

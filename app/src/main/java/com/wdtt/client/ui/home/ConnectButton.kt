@@ -6,11 +6,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -70,10 +66,8 @@ enum class TunnelUiState { Off, Connecting, On, Paused }
  * Round connect button, «Затмение» (1.6.0, the owner's choice): a round core and light from
  * behind it that melts into the wallpaper ([EclipseLight]): when off, a source of light moves
  * about behind the disc and shows as crescents; while connecting the light goes round by the
- * stages; connected, the whole corona. In the simple mode the button stays as it was before
- * 1.6.0: a flat core and a ring round it with a progress arc, radiating rings when connected
- * and, at the maximum level, a rotating neon rim, a soft glow and orbiting sparks. Decorative
- * speeds ease smoothly between «off» and «on» instead of jumping.
+ * stages; connected, the whole corona. Simple mode keeps the flat core and a static rim.
+ * Only a tap, the transition and the progress arc need motion there.
  */
 @Composable
 fun ConnectButton(
@@ -107,10 +101,11 @@ internal fun ConnectButton(
     val stableColors = levelColors(PowerLevel.Stable)
     val balancedColors = levelColors(PowerLevel.Balanced)
     val neon = levelColors(PowerLevel.Maximum).neon
+    val festive = com.wdtt.client.ui.festive.LocalFestive.current.active
+    val deep = if (festive) Neon.Brand else Neon.Deep
     fun accent() = lerp(stableColors.accent, balancedColors.accent, g())
     fun onAccent() = lerp(stableColors.onAccent, balancedColors.onAccent, g())
     // What is there at all: these change only as the thumb passes a level.
-    val moved by remember(blend) { androidx.compose.runtime.derivedStateOf { blend() > 0f } }
     val between by remember(blend) { androidx.compose.runtime.derivedStateOf { blend().let { it > 0f && it < 1f } } }
     val neonOn by remember(blend) { androidx.compose.runtime.derivedStateOf { blend() > 0.5f } }
     val live = state == TunnelUiState.Connecting || state == TunnelUiState.On
@@ -128,15 +123,13 @@ internal fun ConnectButton(
 
     // Shared clock for every rotating layer. Speed (turns per second) eases toward the target.
     val speed by animateFloatAsState(
-        targetValue = if (live) 1f else 0.24f,
+        targetValue = if (live || !eclipse) 1f else 0.24f,
         animationSpec = tween(1400),
         label = "speed",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    // Only while the main screen is in view and something turns or breathes: out of view the
-    // rings stay where they were, and at the stable level, not connected, nothing moves.
-    val turning = com.wdtt.client.ui.motion.LocalScreenShown.current &&
-        if (eclipse) !reduced else (moved || state == TunnelUiState.Connecting || paused || stopping)
+    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
+    val turning = shown && !reduced && (eclipse || state == TunnelUiState.Connecting || stopping)
     // The corona only drifts: a step 30 times a second does not show. The source of light
     // moves about by itself: the slower it goes, the fewer steps it needs.
     val roaming = eclipse && state == TunnelUiState.Off && stages?.failed != true
@@ -147,13 +140,12 @@ internal fun ConnectButton(
     }
     // The main screen opens — a tab chosen, the app brought back: the source sets out from the
     // middle anew. Not while the light shows the stages: they would jump to another place.
-    val shown = com.wdtt.client.ui.motion.LocalScreenShown.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val roams by androidx.compose.runtime.rememberUpdatedState(roaming)
-    LaunchedEffect(shown, owner) {
+    LaunchedEffect(shown, owner, eclipse) {
         if (shown && eclipse) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (roams) wander.open() }
     }
-    LaunchedEffect(turning, pause, roaming, state) {
+    LaunchedEffect(turning, pause, roaming, state, eclipse) {
         if (!turning) return@LaunchedEffect
         var last = 0L
         while (true) {
@@ -187,14 +179,19 @@ internal fun ConnectButton(
         tween(400), label = "on",
     )
     // Maximum level: a night core in the dark theme. In the light theme a light core with a
-    // violet glyph; connected, it fills with the flowing neon of the brand mark (the app
-    // icon) under a white glyph, instead of a black spot on a light screen.
+    // violet glyph; connected, it fills with the flowing neon under a white glyph (the simple
+    // mode and the New Year), instead of a black spot on a light screen.
     val night = neonPanel()
+    // The northern lights on a light ground: the disc stays light when connected too, the ring
+    // of light round it is what shows the state (the owner's choice, 1.6.2).
+    val aurora = eclipse && !festive
+    val open = aurora && !night.dark
+    val pale = if (open) surface else night.panel
     fun onF() = onState.value
     fun lightNeon() = if (night.dark) 0f else k()
     fun core(): Color {
         val k = k()
-        return lerp(lerp(surface, night.panel, k), lerp(accent(), if (night.dark) night.panel else Neon.Brand[1], k), onF())
+        return lerp(lerp(surface, night.panel, k), lerp(accent(), if (night.dark) night.panel else deep[1], k), onF())
     }
     // The glyph takes the colour for a filled core only once the core is filled well enough:
     // paused (a pale core) it keeps the colour of the level, so it reads.
@@ -211,7 +208,7 @@ internal fun ConnectButton(
         return if (night.dark) {
             lerp(lerp(accent(), Neon.NightFaint, k), lerp(onAccent(), Neon.NightText, k), filled + (onF - filled) * k)
         } else {
-            lerp(lerp(accent(), night.ink, k), lerp(onAccent(), Color.White, k), filled)
+            lerp(lerp(accent(), night.ink, k), lerp(onAccent(), Color.White, k), if (open) filled * (1f - k) else filled)
         }
     }
     // The icon and the word are cut through the disc: this is the hole, almost unlit; the source
@@ -220,7 +217,7 @@ internal fun ConnectButton(
     fun glyph(): Color {
         if (!eclipse) return fullGlyph()
         val full = fullGlyph()
-        val hole = lerp(lerp(surface, night.panel, k()), full, if (night.dark) 0.2f else 0.28f)
+        val hole = lerp(lerp(surface, pale, k()), full, if (night.dark) 0.2f else 0.28f)
         return lerp(hole, full, EclipseLight.smooth((onF() / 0.3f).coerceIn(0f, 1f)))
     }
     fun coreFlow() = lightNeon() * onF()
@@ -349,9 +346,6 @@ internal fun ConnectButton(
         depth = if (reduced) LightWander.EDGE else wander.depth,
     )
 
-    val rippling = !eclipse && on && !reduced && !stopping
-    val ripplePhase by com.wdtt.client.ui.motion.loopWhileShown(2700, "ripple", active = rippling)
-
     val label = when {
         stopping -> "Отключение"
         state == TunnelUiState.Off -> "Подключиться"
@@ -399,30 +393,14 @@ internal fun ConnectButton(
                 )
             }
         }
-        // Radiating rings, three staggered.
-        if (rippling) {
-            Canvas(Modifier.size(236.dp)) {
-                for (i in 0 until 3) {
-                    val p = (ripplePhase + i / 3f) % 1f
-                    val r = size.minDimension / 2f * (0.71f + 0.29f * p)
-                    drawCircle(
-                        color = lerp(accent(), neon[1], k()),
-                        radius = r,
-                        alpha = 0.7f * (1f - p),
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
-            }
-        }
-        // Balanced: soft breathing halo while connected.
+        // A steady tint for the connected state.
         if (!eclipse && between && lit && !reduced) {
             Canvas(Modifier.size(236.dp)) {
-                val breath = 0.5f + 0.5f * sin(phase * 2.4f)
                 val r = size.minDimension / 2f
                 drawCircle(
                     Brush.radialGradient(
                         0f to Color.Transparent, 0.6f to Color.Transparent,
-                        0.72f to accent().copy(alpha = 0.22f * bal() * onF() * (0.55f + 0.45f * breath)),
+                        0.72f to accent().copy(alpha = 0.17f * bal() * onF()),
                         1f to Color.Transparent,
                         center = center, radius = r,
                     ),
@@ -544,7 +522,7 @@ internal fun ConnectButton(
                     val base = if (i == 1) 2.5.dp.toPx() else 3.5.dp.toPx()
                     val p = c + Offset((radius * cos(rad)).toFloat(), (radius * sin(rad)).toFloat())
                     // White inner sparks would vanish on a light screen: the brand blue there.
-                    val color = if (radius == inner) (if (night.dark) Color.White else Neon.Brand[1]) else neon[colorIndex]
+                    val color = if (radius == inner) (if (night.dark) Color.White else deep[1]) else neon[colorIndex]
                     drawCircle(color.copy(alpha = 0.35f), radius = base * (1.4f + 1.6f * twinkle), center = p)
                     drawCircle(color, radius = base * (0.6f + 0.9f * twinkle), center = p, alpha = 0.45f + 0.55f * twinkle)
                 }
@@ -561,7 +539,7 @@ internal fun ConnectButton(
                 }
                 .then(if (eclipse) Modifier else Modifier.graphicsLayer {
                     val lift = (14f * onF() * (1f - k()) + 12f * coreFlow()).dp.toPx()
-                    val glow = lerp(accent(), Neon.Brand[0], lightNeon())
+                    val glow = lerp(accent(), deep[0], lightNeon())
                     shadowElevation = lift
                     shape = CircleShape
                     clip = lift > 0f
@@ -575,14 +553,16 @@ internal fun ConnectButton(
                     val k = k()
                     val onF = onF()
                     // Dark: the disc stays dark, that is what makes it an eclipse. Light: it fills
-                    // with the colour of the level up to the corona, a little deeper in the middle.
-                    val off = lerp(surface, night.panel, k)
+                    // with the colour of the level up to the corona, a little deeper in the middle
+                    // ([open] — stays light).
+                    val off = lerp(surface, pale, k)
+                    val filled = if (open) onF * (1f - k) else onF
                     val rim = if (night.dark) lerp(off, lerp(lerp(night.panel, surface, 0.3f), night.panel, k), onF)
-                    else lerp(off, lerp(accent(), EclipseFill, k), onF)
-                    val middle = if (night.dark) lerp(rim, Color.White, 0.05f) else lerp(rim, Color.Black, 0.12f * onF)
+                    else lerp(off, lerp(accent(), if (open) off else EclipseFill, k), onF)
+                    val middle = if (night.dark) lerp(rim, Color.White, 0.05f) else lerp(rim, Color.Black, 0.12f * filled)
                     drawCircle(Brush.radialGradient(0f to middle, 0.45f to middle, 1f to rim))
                     with(eclipsePainter) {
-                        over(night.dark, onF, if (night.dark) 0f else k * onF)
+                        over(night.dark, if (night.dark) onF else filled, if (night.dark || open) 0f else k * onF)
                     }
                 })
                 .then(if (eclipse) Modifier else Modifier.drawBehind {
@@ -591,7 +571,7 @@ internal fun ConnectButton(
                     // The brand gradient turning slowly inside the core.
                     if (flow > 0.01f) rotate(phase * 40f) {
                         drawCircle(
-                            Brush.linearGradient(Neon.Brand, start = Offset(0f, 0f), end = Offset(size.width, size.height)),
+                            Brush.linearGradient(deep, start = Offset(0f, 0f), end = Offset(size.width, size.height)),
                             alpha = flow,
                         )
                     }
@@ -624,6 +604,8 @@ internal fun ConnectButton(
                                 share = (offF.value + runF.value).coerceAtMost(1f) * (1f - onF()),
                                 angle = if (reduced) EclipseLight.START else wander.angle,
                                 depth = if (reduced) LightWander.EDGE else wander.depth,
+                                // The word does not change its colour with the light that goes round.
+                                hue = if (aurora) lerp(accent(), if (night.dark) Neon.Letters else night.ink, k()) else null,
                             )
                         }
                         canvas.restore()
@@ -685,7 +667,7 @@ internal fun ConnectButton(
                                     layout,
                                     color = glyph(),
                                     shadow = when {
-                                        k <= 0.5f || !on -> null
+                                        k <= 0.5f || !on || open -> null
                                         night.dark -> Shadow(neon[1].copy(alpha = k), blurRadius = 16f)
                                         // White on the brand gradient: a soft dark shade keeps it legible.
                                         else -> Shadow(Color(0xFF2A0A5E).copy(alpha = 0.35f * k), blurRadius = 8f)
@@ -700,7 +682,7 @@ internal fun ConnectButton(
     }
 }
 
-/** Middle of the filled disc at the maximum level on a light ground, under the neon of its edge. */
+/** New Year: middle of the filled disc at the maximum level on a light ground, under the neon of its edge. */
 private val EclipseFill = Color(0xFF5B45F5)
 
 /** The light where a stage was not done. */

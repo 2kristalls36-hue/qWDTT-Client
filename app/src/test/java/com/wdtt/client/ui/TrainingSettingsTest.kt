@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.wdtt.client.ui.home.CallRecoveryText
 import com.wdtt.client.ui.home.TrainingEntry
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Assert.assertTrue
@@ -66,9 +67,39 @@ class TrainingSettingsTest {
         compose.onNode(isDialog()).assertDoesNotExist()
     }
 
+    private fun phone(available: Boolean) {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app.packageManager)
+            .setSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_CALLING, available)
+    }
+
+    @Test fun callLessonOpensAndGoesBackToTheList() {
+        phone(true)
+        show()
+        tap(CallRecoveryText.GUIDE)
+        // The saved choice is read asynchronously before the sheet appears.
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeBy(80)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            compose.onAllNodes(hasText(CallRecoveryText.PRIVACY) and inWindow).fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
+        compose.onNode(hasText(CallRecoveryText.PRIVACY) and inWindow).assertExists()
+        picture("calls")
+        tap(CallRecoveryText.SKIP)
+        compose.onNode(hasText(CallRecoveryText.GUIDE) and hasClickAction()).assertExists()
+    }
+
+    @Test fun noCallLessonOnADeviceWithoutVoiceCalls() {
+        phone(false)
+        show()
+        compose.onNode(hasText(CallRecoveryText.GUIDE)).assertDoesNotExist()
+    }
+
     @Test fun first() = opens("Первое подключение")
     @Test fun profiles() = opens("Работа с профилями")
     @Test fun bypass() = opens("Настройка обхода")
+    @Test fun access() = opens("Подключение и разрешения")
     @Test fun recording() = opens("Как работает запись")
 
     @Test fun withoutRecordingThereIsNoFilmAboutIt() {

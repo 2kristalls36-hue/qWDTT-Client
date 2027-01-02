@@ -14,6 +14,43 @@ import java.net.ServerSocket
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class NetworkProbeTest {
+    @Test fun oldWifiCheckDoesNotHoldNewMobileRequest() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val wifi = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(41), cellular = false)
+        DefaultNetwork.override = wifi
+        Whitelists.busy = { false }
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        Whitelists.overCellular = { _, _ -> entered.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        val old = Whitelists.request(context, wifi)!!
+        kotlinx.coroutines.withTimeout(5000) { entered.await() }
+        assertTrue(Whitelists.request(context, wifi) === old)
+        val mobile = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(42), cellular = true)
+        DefaultNetwork.override = mobile
+        Whitelists.probe = { Whitelists.Verdict.None }
+        val next = Whitelists.request(context, mobile)!!
+        kotlinx.coroutines.withTimeout(5000) { next.join(); old.join() }
+        assertTrue(old.isCancelled)
+        assertTrue(!next.isCancelled)
+    }
+
+    @Test fun newOperatorDoesNotInheritPreviousFinding() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val radio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.telephony.TelephonyManager::class.java))
+        radio.setNetworkOperator("25001")
+        val first = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(45), cellular = true)
+        DefaultNetwork.override = first
+        Whitelists.busy = { false }
+        Whitelists.probe = { Whitelists.Verdict.Detected }
+        Whitelists.request(context, first)!!.join()
+        assertTrue(Whitelists.shownFor(first.network))
+        radio.setNetworkOperator("25002")
+        val second = DefaultNetwork.Info(org.robolectric.shadows.ShadowNetwork.newInstance(46), cellular = true)
+        DefaultNetwork.override = second
+        Whitelists.probe = { kotlinx.coroutines.awaitCancellation() }
+        Whitelists.request(context, second)
+        assertEquals(false, Whitelists.shownFor(second.network))
+    }
+
     @Test fun badgeByMobileState() {
         assertEquals(null, Whitelists.classify(false, true, Whitelists.Verdict.Detected))
         assertEquals(Whitelists.Badge.Unavailable, Whitelists.classify(true, false, Whitelists.Verdict.None))
@@ -224,6 +261,16 @@ class NetworkProbeTest {
             val r = kotlinx.coroutines.runBlocking { ServerPing.measure("127.0.0.1", server.localPort, network = null) }
             assertTrue("got $r", r is ServerPing.Result.Ms)
             assertEquals(r, ServerPing.results.value["127.0.0.1"])
+        }
+    }
+
+    @Test fun switchingPortsDoesNotReuseTheOldPing() = kotlinx.coroutines.runBlocking<Unit> {
+        val host = "127.0.0.1"
+        ServerSocket(0).use { server ->
+            val closedPort = ServerSocket(0).use { it.localPort }
+            assertTrue(ServerPing.measure(host, server.localPort, network = null) is ServerPing.Result.Ms)
+            assertEquals(ServerPing.Result.Unreachable, ServerPing.measure(host, closedPort, network = null))
+            assertEquals(ServerPing.Result.Unreachable, ServerPing.results.value[host])
         }
     }
 

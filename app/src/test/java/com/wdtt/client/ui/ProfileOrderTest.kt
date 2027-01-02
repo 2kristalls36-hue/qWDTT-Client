@@ -165,11 +165,11 @@ class ProfileOrderTest {
     @Test fun theChipOpensTheCard() {
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
-            compose.onAllNodes(hasText("Дом") and hasClickAction()).onFirst().performClick()
+            compose.onAllNodes(hasText("Дом") and hasClickAction() and !hasText("Активный")).onFirst().performClick()
             settle()
             captureScreenRoboImage("build/outputs/roborazzi/profile_card_from_home.png")
             compose.onAllNodes(menuLine and hasText("Работа")).assertCountEquals(0)
-            compose.onNodeWithText("Перенести на другое устройство").assertExists()
+            compose.onNodeWithContentDescription("Действия с профилем").assertExists()
         }
     }
 
@@ -190,7 +190,7 @@ class ProfileOrderTest {
             settle()
             assertEquals(listOf("Работа", "Дом", "Дача", "Гараж"), order())
             // A hold is not a tap: its card did not open.
-            compose.onNodeWithText("Перенести на другое устройство").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Действия с профилем").assertDoesNotExist()
         }
     }
 
@@ -235,7 +235,7 @@ class ProfileOrderTest {
             compose.onNode(hasText("Дача")).performTouchInput { up() }
             settle()
             assertEquals(listOf("Дом", "Работа", "Дача", "Гараж"), order())
-            compose.onNodeWithText("Перенести на другое устройство").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Действия с профилем").assertDoesNotExist()
         }
     }
 }

@@ -53,6 +53,11 @@ class RecordingGuideFilm {
     @Test fun settings() = sheet("settings", "light", 900)
     @Test fun journal() = sheet("journal", "dark", 2_200)
 
+    @Test fun answer() = sheet("answer", "dark", 21_000)
+    @Test fun answerLight() = sheet("answer_light", "light", 21_000)
+    @Test fun answerSimple() = sheet("answer_simple", "light", 21_000, simple = true)
+    @Test fun sent() = sheet("sent", "dark", 17_200)
+
     @Test fun still() {
         compose.setContent { ArdttTheme("dark") { Box(Modifier.fillMaxWidth().background(com.wdtt.client.ui.home.TrainingColors.Ground).testTag("still").padding(20.dp)) { GuidePlayer(RecordingFilm, still = true) } } }
         compose.onNodeWithTag("still").captureRoboImage("build/outputs/roborazzi/guide_still.png")

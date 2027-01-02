@@ -25,7 +25,7 @@ val LocalScreenShown = compositionLocalOf { true }
 /**
  * An endless animation from [from] to [to] (as `rememberInfiniteTransition().animateFloat`)
  * that runs only while its screen is in view and it is [active] (something on screen shows
- * it); otherwise it rests at [from] and costs no frames. Read the value while drawing, not in
+ * it). Decorative loops rest at [from] in simple mode. Read the value while drawing, not in
  * composition: read there, it composes its reader again in every frame.
  */
 @Composable
@@ -38,7 +38,7 @@ fun loopWhileShown(
     repeat: RepeatMode = RepeatMode.Restart,
     active: Boolean = true,
 ): State<Float> =
-    if (active && LocalScreenShown.current) {
+    if (active && LocalScreenShown.current && !com.wdtt.client.ui.LocalSimpleMode.current) {
         rememberInfiniteTransition(label).animateFloat(from, to, infiniteRepeatable(tween(periodMs, easing = easing), repeat), label)
     } else {
         remember(from) { mutableFloatStateOf(from) }

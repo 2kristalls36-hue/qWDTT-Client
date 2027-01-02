@@ -186,12 +186,12 @@ private fun PowerCardBody(
                 when {
                     !neonOn || festive || !simple -> Modifier
                     night.dark -> Modifier.fadingEdge(shape, SolidColor(colors.neon[1])) { 0.45f * k() }
-                    // Light: the gradient of the brand mark along the edge.
-                    else -> Modifier.fadingEdge(shape, Brush.linearGradient(Neon.Brand)) { 0.55f * k() }
+                    // Light: the deep neon along the edge.
+                    else -> Modifier.fadingEdge(shape, Brush.linearGradient(Neon.Deep)) { 0.55f * k() }
                 },
             ),
     ) {
-        if (neonOn && !festive && !com.wdtt.client.ui.LocalSimpleMode.current) NeonAura(colors.neon, { ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f) * (if (night.dark) 1f else 0.7f) }) { puck.center(pos.value) - cardRoot }
+        if (neonOn && !festive && !com.wdtt.client.ui.LocalSimpleMode.current) NeonAura(colors.neon, { ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f) * (if (night.dark) 1f else 0.6f) }) { puck.center(pos.value) - cardRoot }
         // The normal look is a little tighter: the room goes to the larger connect button.
         val gap = if (simple) 16.dp else 12.dp
         Column(
@@ -217,7 +217,7 @@ private fun PowerCardBody(
                         },
                         label = "title",
                     ) { l ->
-                        if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.neon, night, festive)
+                        if (l == PowerLevel.Maximum) NeonTitle(l.title, colors.letters, night)
                         else SheenTitle(l.title, titleBlend, sheen)
                     }
                 }
@@ -491,15 +491,13 @@ private fun LiveTitle(text: String, paint: DrawScope.(TextLayoutResult) -> Unit)
  * Light theme: the title itself is filled with the flowing neon of the brand mark.
  */
 @Composable
-private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive: Boolean) {
+private fun NeonTitle(text: String, flow: List<Color>, night: NeonPanel) {
     val motion = rememberMotionScale()
     val shift = com.wdtt.client.ui.motion.loopWhileShown((2600 / motion).toInt(), "neonShift")
     val pulse = com.wdtt.client.ui.motion.loopWhileShown(
         (1600 / motion).toInt(), "neonPulse",
         easing = androidx.compose.animation.core.FastOutSlowInEasing, repeat = RepeatMode.Reverse,
     )
-    // On a light panel the pale cyan of the neon does not read as text: the brand colours.
-    val flow = if (night.dark || festive) neon else Neon.Brand
     LiveTitle(text) { layout ->
         val period = 220.dp.toPx()
         val from = shift.value * period
@@ -512,7 +510,7 @@ private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive
         if (night.dark) {
             drawText(
                 layout, brush = brush,
-                shadow = Shadow(neon[1].copy(alpha = 0.33f + 0.2f * beat), blurRadius = 14f + 10f * beat),
+                shadow = Shadow(flow[1].copy(alpha = 0.33f + 0.2f * beat), blurRadius = 14f + 10f * beat),
                 drawStyle = Stroke(width = 1.6.dp.toPx()),
             )
             drawText(layout, color = Neon.NightText, shadow = Shadow.None, drawStyle = Fill)
@@ -524,7 +522,8 @@ private fun NeonTitle(text: String, neon: List<Color>, night: NeonPanel, festive
 
 /**
  * Neon light of the maximum level, coming from the thumb: the colours turn slowly around
- * it and fade with the distance from it. Follows the thumb while it is dragged.
+ * it and fade close to it: spread over the whole card they looked like a stain. Follows the
+ * thumb while it is dragged.
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.NeonAura(neon: List<Color>, strength: () -> Float, source: () -> Offset) {
@@ -546,7 +545,7 @@ private fun androidx.compose.foundation.layout.BoxScope.NeonAura(neon: List<Colo
         drawRect(
             Brush.radialGradient(
                 0f to Color.Black, 0.25f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent,
-                center = c, radius = size.maxDimension * 0.85f,
+                center = c, radius = size.maxDimension * 0.32f,
             ),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )

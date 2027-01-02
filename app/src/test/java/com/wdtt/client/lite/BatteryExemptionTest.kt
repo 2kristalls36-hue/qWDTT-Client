@@ -1,7 +1,6 @@
 package com.wdtt.client.lite
 
 import android.app.Application
-import android.content.Context
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -21,37 +20,26 @@ class BatteryExemptionTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
 
     @Before fun clean() {
-        app.getSharedPreferences("battery", Context.MODE_PRIVATE).edit().clear().commit()
         while (shadowOf(app).nextStartedActivity != null) Unit
     }
 
     private fun exempt(on: Boolean) =
         shadowOf(app.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(app.packageName, on)
 
-    /** «Запретить» is not met again at every start: the dialog opens once in the app's life. */
-    @Test fun askedOnlyOnce() {
+    @Test fun readingStatusNeverAsksForPermission() {
         exempt(false)
-        assertTrue(BatteryExemption.askOnce(app))
-        val opened = shadowOf(app).nextStartedActivity
-        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, opened.action)
-        assertEquals("package:${app.packageName}", opened.dataString)
-        assertFalse(BatteryExemption.askOnce(app))
-        assertNull(shadowOf(app).nextStartedActivity)
-    }
-
-    @Test fun notAskedWhenExempt() {
+        assertFalse(BatteryExemption.exempt(app))
         exempt(true)
-        assertFalse(BatteryExemption.askOnce(app))
+        assertTrue(BatteryExemption.exempt(app))
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
-    /** The settings switch still opens the dialog after a refusal, and the list to take it back. */
     @Test fun settingsOpenSystemScreens() {
         exempt(false)
-        BatteryExemption.askOnce(app)
-        shadowOf(app).nextStartedActivity
         assertTrue(BatteryExemption.ask(app))
-        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, shadowOf(app).nextStartedActivity.action)
+        val intent = shadowOf(app).nextStartedActivity
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, intent.action)
+        assertEquals("package:${app.packageName}", intent.dataString)
         assertTrue(BatteryExemption.openList(app))
         assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, shadowOf(app).nextStartedActivity.action)
     }

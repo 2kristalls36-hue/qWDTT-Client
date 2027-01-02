@@ -73,6 +73,7 @@ import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -300,7 +301,10 @@ object VkAuthWebViewManager {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingTurnResult = AtomicReference<CompletableDeferred<Result<VkTurnCreds>>?>(null)
     private val pendingTokenResult = AtomicReference<CompletableDeferred<Result<String>>?>(null)
-    var activeActivity: VkAuthActivity? = null
+    @Volatile private var activeRef: WeakReference<VkAuthActivity>? = null
+    var activeActivity: VkAuthActivity?
+        get() = activeRef?.get()
+        set(value) { activeRef = value?.let { WeakReference(it) } }
     var pendingIntentToStart: Intent? = null
 
     /**
